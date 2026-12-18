@@ -1,4 +1,5 @@
 import type { AuthRepository } from './AuthRepository';
+import type { PupilCloudGateway } from './PupilCloudGateway';
 import type { SessionScopedStudyRepository } from './StudyRepository';
 import type { AccessLostReason, StudyAccessScope } from './SupabaseStudyRepository';
 
@@ -16,4 +17,9 @@ export interface DatabaseServices {
     scope: StudyAccessScope,
     onAccessLost: (reason: AccessLostReason) => void,
   ): SessionScopedStudyRepository;
+  /**
+   * הגישה ל-Pupil Cloud דרך השירות המאובטח בצד השרת. כל עוד השירות לא הוגדר –
+   * `NotConfiguredPupilCloudGateway`, שאינו שולח בקשות.
+   */
+  pupilCloud: PupilCloudGateway;
 }

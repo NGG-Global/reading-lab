@@ -14,13 +14,17 @@ children with Pupil Labs eye tracking.
 > update, administrators also archive (Phase 8). The database may hold synthetic
 > data only until the security and ethics review has approved real data. See
 > [`docs/authentication.md`](./docs/authentication.md) and
-> [`docs/shared-data.md`](./docs/shared-data.md).
+> [`docs/shared-data.md`](./docs/shared-data.md). There is no connection to
+> Pupil Cloud yet: the integrations page shows it as not configured, and its
+> synchronisation preview runs on synthetic data in the demo only
+> ([`docs/pupil-cloud-integration.md`](./docs/pupil-cloud-integration.md)).
 
 ## What is included
 
 - Hebrew RTL application shell: header, collapsible right-side navigation, and a
   drawer on small screens.
-- Five sections: סקירה כללית, נבדקים, משימות, ייבוא וייצוא, הגדרות.
+- Seven sections: סקירה כללית, נבדקים, הקלטות, משימות, ייבוא וייצוא, חיבורי
+  מערכת, הגדרות.
 - Overview dashboard with six study metrics, a "דורש טיפול" list of open
   issues, progress by workflow stage, a child-by-stage coverage map that opens
   the participant's details, a weekly sessions chart (each chart has a table
@@ -62,6 +66,20 @@ children with Pupil Labs eye tracking.
   other silently; connection states in Hebrew (מחובר, מסנכרן, נשמר בהצלחה,
   שגיאה בשמירה, אין חיבור), last synchronisation time and a refresh button;
   CSV import into the database after preview, validation and confirmation.
+- Recording management (Phase 9B): a table of every recording reference with
+  search, sorting, multi-select and status filters, a duration range, quality
+  flags, grouping by child or condition, a filtered count and (demo only) CSV
+  export of the rows shown; six summary cards; missing expected recordings
+  listed separately and never counted as recordings; and a side drawer with
+  the recording, its child, quality review (status and structured flags,
+  editable by researchers and administrators), processing statuses and change
+  history.
+- Integrations page (Phase 9B): a Pupil Labs card with connection status,
+  authorised study, workspace configuration, last synchronisation and linked and
+  unlinked counts, and a synchronisation preview in which each candidate match
+  is approved or rejected individually. Ambiguous participant codes are never
+  matched automatically. It works on synthetic data in the demo; in the
+  database workspace it shows a not-configured state and sends no request.
 
 ## Research data model
 
@@ -159,9 +177,9 @@ the build is configured (see [Connecting the application](#connecting-the-applic
 | File | Purpose |
 | ---- | ------- |
 | `supabase/setup.sql` | Complete schema for a new project, one transaction (generated from the migrations) |
-| `supabase/migrations/` | The same schema in four reviewed steps: tables, security policies, audit log and indexes, transactional saves |
+| `supabase/migrations/` | The same schema in five reviewed steps: tables, security policies, audit log and indexes, transactional saves, recording quality flags |
 | `supabase/bootstrap-admin.example.sql` | Creates the first study ("Daniel Test") and its first administrator |
-| `supabase/tests/rls-tests.sql` | 199 security and integrity tests; rolls back everything it creates |
+| `supabase/tests/rls-tests.sql` | 201 security and integrity tests; rolls back everything it creates |
 
 - Setup instructions (Hebrew, written for work from a tablet):
   [`docs/supabase-setup.md`](./docs/supabase-setup.md).
@@ -193,8 +211,9 @@ variables** (Settings → Secrets and variables → Actions → Variables):
 - Both unset: a demo-only build, exactly as before.
 - Both set: sign-in, membership check and the study's data, editable according
   to the role. The Content-Security-Policy allows connections to that one origin
-  only. Migration `0004_transactional_writes.sql` must have been run on the
-  project ([`docs/supabase-setup.md`](./docs/supabase-setup.md), section 11).
+  only. Migrations `0004_transactional_writes.sql` and
+  `0005_recording_quality_flags.sql` must have been run on the project
+  ([`docs/supabase-setup.md`](./docs/supabase-setup.md), sections 11 and 12).
 - One missing, a secret key (`sb_secret_…`), a legacy JWT key or a URL with a
   path: the build fails and nothing is published.
 
@@ -337,14 +356,16 @@ src/
                   Supabase implementations
   services/       pure business logic and the synthetic data generator
   hooks/          React hooks and context
-  components/     reusable UI (auth, sync, layout, ui, dashboard, participants, tasks)
+  components/     reusable UI (auth, sync, layout, ui, dashboard, participants,
+                  recordings, integrations, tasks)
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers
 scripts/          build validation, setup.sql generator, local database test runner
 supabase/         database migrations, setup.sql, bootstrap example and tests
 docs/             project documentation (data model, database schema, Supabase setup,
-                  authentication, shared data, acceptance checklist)
+                  authentication, shared data, acceptance checklist, Pupil Cloud
+                  integration)
 .github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 
@@ -362,7 +383,9 @@ privacy restrictions and the phased development plan.
   selected for import are read in the browser and are never uploaded; in the
   database workspace only the validated, allowlisted records the user confirmed
   are saved to the study.
-- No Pupil Labs API integration and no API tokens in this phase.
+- No Pupil Labs API connection and no API tokens. The browser never contacts
+  Pupil Cloud; the future connection will run through a Supabase Edge Function
+  that holds the token on the server.
 - The database design holds no names or contact details of participants, and no
   key, password or service-role key is stored in the repository.
 - No participant information in URLs or console output.

@@ -32,7 +32,8 @@ is [`acceptance-phase8.md`](acceptance-phase8.md).
 
 - **`StudyRepository`** – what every page uses: `storage` (`local` or `shared`),
   `getSnapshot()`, `getDataset()`, the `list*` readers, `refresh()`,
-  `save(operations)` and `subscribe()`.
+  `save(operations)`, `getRecordHistory(entity, id)` (Phase 9B, see section 12)
+  and `subscribe()`.
 - **`LocalStudyRepository`** – adds `replaceDataset`, `applyChanges` and `clear`.
   Only the in-memory repository implements it; `isLocalRepository()` guards every
   call. The Supabase repository has **no** method that replaces or empties the
@@ -193,6 +194,9 @@ database enforces the same rules independently.
 | - | - | - | - | - |
 | Read | ✓ | ✓ | ✓ | ✓ |
 | Create and update participants, sessions, conditions, recordings, CDI-III, tasks | – | ✓ | ✓ | – |
+| Quality review and quality flags in the recording drawer (Phase 9B) | – | ✓ | ✓ | – |
+| Approve Pupil Cloud matches and save references (demo only until configured) | – | ✓ | ✓ | – |
+| Read a record's audit history | – | – | ✓ | – |
 | Import new records from CSV | – | ✓ | ✓ | – |
 | Archive / restore participants, archive recording references | – | – | ✓ | – |
 | Export, backup, restore, undo, demo data | – | – | – | – |
@@ -224,14 +228,19 @@ In the database workspace:
   cookies (unchanged ESLint rules and tests).
 - Sign-out, an expired session, revoked access and **switching study** dispose
   the repository and unmount the research interface before anything else.
-- No Pupil Labs integration.
+- No Pupil Labs connection. The integrations page reports the connection as
+  not configured in the database workspace and sends no request; see
+  [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+- The recordings filters, grouping and the selected recording are component and
+  context state, like the participant filters; none of them appears in the URL.
 
 ## 10. Remaining manual configuration
 
-1. Run `supabase/migrations/0004_transactional_writes.sql` in the Supabase SQL
-   Editor of the project, after 0001–0003 (or run the regenerated
-   `supabase/setup.sql` on a new project). Steps in Hebrew:
-   [`supabase-setup.md`](supabase-setup.md).
+1. Run `supabase/migrations/0004_transactional_writes.sql` and then
+   `0005_recording_quality_flags.sql` in the Supabase SQL Editor of the project,
+   after 0001–0003 (or run the regenerated `supabase/setup.sql` on a new
+   project). Steps in Hebrew: [`supabase-setup.md`](supabase-setup.md),
+   sections 11 and 12.
 2. Re-run the RLS test suite locally (`npm run test:db`) and the manual checks of
    `supabase-setup.md` on the project.
 3. Create two test accounts with active memberships in the same synthetic study
@@ -250,3 +259,33 @@ In the database workspace:
 - Export and backup of database data (requires an approved procedure).
 - The maximum import size per call (2,000 operations). The Data API's request
   size limit on the hosted project was not verified.
+- Whether researchers should also see a record's change history. The audit log
+  is readable by administrators only (Phase 6 rule); widening it is a database
+  policy change that needs a migration and the review.
+
+## 12. Recordings workspace (Phase 9B)
+
+- **Quality review.** The recording drawer edits the quality review status and
+  the quality flags of one recording as one versioned update
+  (`buildQualityReviewChanges`, `services/recordingEditing.ts`). It uses the
+  same form hooks as every other form: `useDraft` with the version the edit
+  started from, `useSaveAction`, `SaveFeedback` on conflict or network
+  failure, and an unsaved-changes guard on closing the drawer. A flag never
+  changes the status by itself and never excludes the recording.
+- **History.** `StudyRepository.getRecordHistory(entity, id)` returns
+  `{ status: 'available', source, entries }` or `{ status: 'restricted' }`.
+  - In-memory repository: the changes saved during the current visit (source
+    `session`), with action, time, version and field names.
+  - Supabase repository: for an administrator, up to 50 `audit_log` entries of
+    the record, newest first (source `audit_log`); the actor is shown as the
+    researcher code of the study member, never a name or address, and only
+    column names are read. For every other role the method returns
+    `restricted` without sending a request, and the drawer shows the version.
+    A `delete` entry is never shown, because the application performs none.
+- **Synchronisation.** A save in the drawer goes through the provider like any
+  other save; the table, the summary cards and the dashboard are recomputed from
+  the confirmed snapshot. The history is re-read when the version changes.
+- **Pupil Cloud references.** Approved matches from the synchronisation preview
+  are saved as new recording references in one all-or-nothing save, after an
+  explicit confirmation, and only after the match was re-checked against the
+  current data. See [`pupil-cloud-integration.md`](pupil-cloud-integration.md).

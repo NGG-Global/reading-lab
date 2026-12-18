@@ -5,21 +5,25 @@ import { vi } from 'vitest';
 import { App } from '../App';
 import type {
   AuthenticatedUser,
+  RecordHistory,
   SaveReceipt,
   StudyDataset,
   StudyMembership,
   StudyRecord,
   StudySnapshot,
+  WriteEntity,
   WriteFailureReason,
   WriteOperation,
 } from '../models';
 import {
   AccessError,
   InMemoryStudyRepository,
+  NotConfiguredPupilCloudGateway,
   WriteError,
   type AccessLostReason,
   type AuthRepository,
   type DatabaseServices,
+  type PupilCloudGateway,
   type SessionScopedStudyRepository,
   type SignInResult,
   type StudyAccessScope,
@@ -305,6 +309,14 @@ export class FakeStudyRepository implements SessionScopedStudyRepository {
     }
   }
 
+  /** כמו במסד האמיתי: יומן הביקורת זמין למנהלי מחקר בלבד. */
+  async getRecordHistory(entity: WriteEntity, id: string): Promise<RecordHistory> {
+    if (this.isDisposed) throw new AccessError('session_expired');
+    if (this.scope.role !== 'admin') return { status: 'restricted' };
+    const history = await this.database.store.getRecordHistory(entity, id);
+    return history.status === 'available' ? { ...history, source: 'audit_log' } : history;
+  }
+
   subscribe(listener: () => void): Unsubscribe {
     this.listeners.add(listener);
     return () => {
@@ -336,6 +348,8 @@ interface RenderDatabaseAppOptions {
   databases?: Map<string, FakeDatabase>;
   /** מכין את המאגר לפני הטעינה הראשונה (למשל תקלה). */
   prepareRepository?: (repository: FakeStudyRepository) => void;
+  /** השער ל-Pupil Cloud. ברירת המחדל – כמו במערכת: השירות לא הוגדר. */
+  pupilCloud?: PupilCloudGateway;
 }
 
 /** מרנדר את האפליקציה במצב מסד נתונים, מעל מאגרים מדומים. */
@@ -345,6 +359,7 @@ export function renderDatabaseApp({
   dataset = studyDataset,
   databases = new Map<string, FakeDatabase>(),
   prepareRepository,
+  pupilCloud = new NotConfiguredPupilCloudGateway(),
 }: RenderDatabaseAppOptions = {}) {
   const repositories: FakeStudyRepository[] = [];
   const databaseOf = (studyId: string) => {
@@ -364,7 +379,7 @@ export function renderDatabaseApp({
       return repository as SessionScopedStudyRepository;
     },
   );
-  const services: DatabaseServices = { auth, createStudyRepository };
+  const services: DatabaseServices = { auth, createStudyRepository, pupilCloud };
   const user = userEvent.setup();
   const view = render(
     <MemoryRouter initialEntries={[route]}>

@@ -4,6 +4,8 @@ import type {
   Participant,
   Questionnaire,
   Recording,
+  RecordHistory,
+  RecordHistoryEntry,
   ResearchTask,
   SaveReceipt,
   Session,
@@ -30,6 +32,17 @@ const LIST_OF: Record<WriteEntity, 'participants' | 'sessions' | 'conditions' | 
   task: 'tasks',
 };
 
+/** שמות השדות שערכם השתנה בין שתי גרסאות של רשומה (ללא הערכים עצמם). */
+function changedFields(before: object | undefined, after: object): string[] {
+  if (!before) return [];
+  const previous = before as Record<string, unknown>;
+  const next = after as Record<string, unknown>;
+  const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+  return [...keys].filter(
+    (key) => key !== 'id' && JSON.stringify(previous[key]) !== JSON.stringify(next[key]),
+  );
+}
+
 function recordIds(dataset: StudyDataset): string[] {
   return [
     ...dataset.participants,
@@ -55,6 +68,8 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
   readonly storage = 'local' as const;
   private dataset: StudyDataset | null;
   private versions = new Map<string, number>();
+  /** היסטוריית השינויים מאז שנטענו הנתונים. בזיכרון בלבד. */
+  private history = new Map<string, RecordHistoryEntry[]>();
   private syncedAt = new Date().toISOString();
   private readonly listeners = new Set<() => void>();
 
@@ -145,6 +160,7 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
     }
 
     this.dataset = applyDatasetChanges(dataset, changes);
+    this.recordHistory(dataset, operations);
     for (const operation of operations) {
       if (operation.kind === 'archive') {
         this.versions.delete(operation.id);
@@ -163,6 +179,7 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
 
   replaceDataset(dataset: StudyDataset): Promise<void> {
     this.dataset = structuredClone(dataset);
+    this.history.clear();
     this.bumpVersions();
     this.notify();
     return Promise.resolve();
@@ -180,6 +197,7 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
 
   clear(): Promise<void> {
     this.dataset = null;
+    this.history.clear();
     this.bumpVersions();
     this.notify();
     return Promise.resolve();
@@ -189,7 +207,44 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
   dispose(): void {
     this.dataset = null;
     this.versions.clear();
+    this.history.clear();
     this.listeners.clear();
+  }
+
+  getRecordHistory(_entity: WriteEntity, id: string): Promise<RecordHistory> {
+    const entries = this.history.get(id) ?? [];
+    return Promise.resolve({
+      status: 'available',
+      source: 'session',
+      entries: structuredClone([...entries].reverse()),
+    });
+  }
+
+  /** רושם את השינויים שנשמרו. בהדגמה אין זהות משתמש, ולכן המבצע/ת אינו/ה ידוע/ה. */
+  private recordHistory(before: StudyDataset, operations: readonly WriteOperation[]): void {
+    const at = new Date().toISOString();
+    for (const operation of operations) {
+      const id = operation.kind === 'archive' ? operation.id : operation.record.id;
+      const version = (this.versions.get(id) ?? 0) + 1;
+      let entry: RecordHistoryEntry;
+      if (operation.kind === 'archive') {
+        entry = { at, action: 'archive', fields: [], actor: null, version };
+      } else if (operation.kind === 'create') {
+        entry = { at, action: 'insert', fields: [], actor: null, version };
+      } else {
+        const previous = (before[LIST_OF[operation.entity]] as readonly { id: string }[]).find(
+          (record) => record.id === id,
+        );
+        entry = {
+          at,
+          action: 'update',
+          fields: changedFields(previous, operation.record),
+          actor: null,
+          version,
+        };
+      }
+      this.history.set(id, [...(this.history.get(id) ?? []), entry]);
+    }
   }
 
   subscribe(listener: () => void): Unsubscribe {

@@ -10,15 +10,23 @@ export type MappingStatus = 'not_started' | 'in_progress' | 'completed' | 'faile
 /** סימון אזורי עניין (AOI). */
 export type AoiAnnotationStatus = 'not_started' | 'in_progress' | 'completed' | 'not_applicable';
 
-/** דגל איכות מובנה. */
+/**
+ * דגל איכות מובנה. דגל מתעד ממצא לבדיקה בלבד: הוא אינו מוציא את ההקלטה מהמחקר
+ * ואינו משנה את סטטוס בקרת האיכות.
+ */
 export type QualityFlag =
+  | 'short_duration'
+  | 'glasses_removed'
+  | 'glasses_displaced'
+  | 'book_partially_visible'
+  | 'book_out_of_view'
+  | 'tracking_interrupted'
+  | 'recording_interrupted'
+  | 'incomplete_reading'
   | 'poor_calibration'
   | 'gaze_data_loss'
-  | 'glasses_displaced'
   | 'scene_camera_obstructed'
-  | 'book_out_of_view'
-  | 'recording_interrupted'
-  | 'short_duration'
+  | 'manual_review_required'
   | 'other';
 
 /**
@@ -42,3 +50,12 @@ export interface Recording {
   /** רשימה ריקה – לא סומנו דגלים. */
   qualityFlags: QualityFlag[];
 }
+
+/** קישור ההקלטה ל-Pupil Cloud: מזהה ההקלטה בענן תועד ברשומה, או לא. */
+export type PupilCloudLinkStatus = 'linked' | 'not_linked';
+
+/** אילו שורות מוצגות בטבלת ההקלטות: הקלטות, הקלטות צפויות חסרות, או שתיהן. */
+export type RecordingRowScope = 'recordings' | 'missing' | 'all';
+
+/** קיבוץ שורות בטבלת ההקלטות. */
+export type RecordingGrouping = 'none' | 'participant' | 'condition';

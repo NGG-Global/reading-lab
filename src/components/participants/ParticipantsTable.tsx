@@ -1,15 +1,11 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import type { Story } from '../../models';
-import type {
-  ParticipantSort,
-  ParticipantSortKey,
-  VisibleRow,
-} from '../../services/participantTable';
+import type { ParticipantSort, VisibleRow } from '../../services/participantTable';
 import { cn } from '../../utils/cn';
 import { formatAgeMonths, formatDate, MISSING_VALUE } from '../../utils/format';
 import { SEX_LABELS } from '../../utils/labels';
 import { LtrText } from '../ui/LtrText';
+import { SortableHeader } from '../ui/SortableHeader';
 import { ConditionBadge } from './ConditionBadge';
 import { getSessionLabel } from './SessionPicker';
 import { QuestionnaireBadge } from './QuestionnaireBadge';
@@ -17,54 +13,6 @@ import { ResearchStatusBadge } from './ResearchStatusBadge';
 
 const HEADER_CELL = 'px-3 py-1.5 text-start font-medium whitespace-nowrap';
 const BODY_CELL = 'px-3 py-2 align-middle';
-
-interface SortableHeaderProps {
-  label: ReactNode;
-  sortKey: ParticipantSortKey;
-  sort: ParticipantSort;
-  onSortChange: (sort: ParticipantSort) => void;
-  /** העמודה נשארת במקומה בגלילה אופקית של הטבלה. */
-  isPinned?: boolean;
-}
-
-function SortableHeader({
-  label,
-  sortKey,
-  sort,
-  onSortChange,
-  isPinned = false,
-}: SortableHeaderProps) {
-  const isActive = sort.key === sortKey;
-  const Icon = !isActive ? ArrowUpDown : sort.direction === 'asc' ? ArrowUp : ArrowDown;
-  return (
-    <th
-      scope="col"
-      aria-sort={isActive ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={cn(
-        'px-1 py-1 text-start font-medium whitespace-nowrap',
-        isPinned && 'sticky start-0 z-10 bg-surface-sunken',
-      )}
-    >
-      <button
-        type="button"
-        onClick={() => {
-          onSortChange({
-            key: sortKey,
-            direction: isActive && sort.direction === 'asc' ? 'desc' : 'asc',
-          });
-        }}
-        className="inline-flex min-h-10 items-center gap-1.5 rounded-sm px-2 hover:bg-navy-100 hover:text-ink"
-      >
-        {label}
-        <Icon
-          size={14}
-          className={isActive ? 'text-accent' : 'text-ink-3'}
-          aria-hidden="true"
-        />
-      </button>
-    </th>
-  );
-}
 
 function Missing({ label }: { label: string }) {
   return (

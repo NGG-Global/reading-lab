@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { SupabaseConfig } from '../utils/supabaseConfig';
 import type { DatabaseServices } from './DatabaseServices';
 import { SupabaseAuthRepository } from './SupabaseAuthRepository';
+import { NotConfiguredPupilCloudGateway } from './PupilCloudGateway';
 import { SupabaseStudyRepository } from './SupabaseStudyRepository';
 
 /**
@@ -31,5 +32,7 @@ export function createSupabaseServices(config: SupabaseConfig): DatabaseServices
     auth: new SupabaseAuthRepository(client),
     createStudyRepository: (scope, onAccessLost) =>
       new SupabaseStudyRepository(client, scope, onAccessLost),
+    // השירות בצד השרת (Edge Function) טרם הוגדר: אין בקשות ל-Pupil Cloud, ישירות או בעקיפין.
+    pupilCloud: new NotConfiguredPupilCloudGateway(),
   };
 }

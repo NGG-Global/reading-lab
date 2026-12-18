@@ -17,6 +17,7 @@ import type {
 import {
   buildRecordingChanges,
   createRecordingDraft,
+  QUALITY_FLAGS,
   validateRecordingDraft,
 } from '../../services/recordingEditing';
 import { hasErrors } from '../../services/validationErrors';
@@ -61,16 +62,7 @@ const AOI_OPTIONS = toOptions<AoiAnnotationStatus>(AOI_ANNOTATION_LABELS, [
   'completed',
   'not_applicable',
 ]);
-const FLAG_OPTIONS = toOptions<QualityFlag>(QUALITY_FLAG_LABELS, [
-  'poor_calibration',
-  'gaze_data_loss',
-  'glasses_displaced',
-  'scene_camera_obstructed',
-  'book_out_of_view',
-  'recording_interrupted',
-  'short_duration',
-  'other',
-]);
+const FLAG_OPTIONS = toOptions<QualityFlag>(QUALITY_FLAG_LABELS, QUALITY_FLAGS);
 
 interface RecordingFormDialogProps {
   dataset: StudyDataset;

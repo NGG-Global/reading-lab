@@ -186,10 +186,49 @@ discriminated union on `role`.
 
   An approved recording can still fail mapping. Mapping progress is measured
   against available, approved recordings for which mapping applies.
-- `qualityFlags` holds structured observations (`poor_calibration`,
-  `gaze_data_loss`, `recording_interrupted`, …).
-- `pupilCloudId` is an opaque optional string. There is no Pupil Cloud
-  integration in this phase.
+- `qualityFlags` holds structured observations (`short_duration`,
+  `glasses_removed`, `book_partially_visible`, `tracking_interrupted`,
+  `incomplete_reading`, `manual_review_required`, `poor_calibration`, …; 13 in
+  all, listed in the data dictionary below). A flag is a finding for review. It
+  does not exclude the recording from the research and does not change its
+  quality review status; only a researcher's explicit decision does.
+- `pupilCloudId` is an opaque optional string, compared exactly. There is no
+  live Pupil Cloud connection; the synchronisation preview and its matching
+  rules are described in [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+
+### Missing expected recordings
+
+A condition is *expected to have a recording* when it was presented
+(participation `full` or `partial`) in a completed session. When no recording
+with availability `available` belongs to it, the recordings workspace reports
+a missing expected recording (`services/recordingTable.ts`). This is a finding
+about a condition, not a recording: it has no identifier, duration or status,
+is listed only when the user asks for it, and is never counted among the
+recordings. A recording whose file is `missing`, `pending_transfer` or
+`corrupted` is a recording reference and is counted as one; its condition is
+also reported as missing an available recording.
+
+### Recordings workspace
+
+The recordings page (`#/recordings`) lists one row per recording reference,
+with the child, session date, story, printed language, condition, duration and
+the four statuses. Search, sorting, filters (multi-select, status, quality
+flags, duration range), grouping by child or condition and the summary cards
+are pure functions in `services/recordingTable.ts`. Each summary card opens the
+table with the filter that reproduces its count. A status, flag or duration
+filter never matches a missing expected recording, and a recording of unknown
+duration is excluded once a duration range is set.
+
+The detail drawer shows the recording, its child and session, the quality
+review, the processing statuses and the change history. Researchers and
+administrators edit the quality review status and the quality flags there, as
+one versioned save. Mapping and annotation are edited in the participant card,
+as before. No eye-tracking measure is computed or shown.
+
+The change history comes from `StudyRepository.getRecordHistory`: in the demo
+workspace, the changes made during the current visit; in the database, the
+audit log, which only administrators may read (other roles see the record's
+version). The audit log stores column names, never values.
 
 ### CDI-III questionnaire
 
@@ -415,6 +454,13 @@ with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading
 apostrophe so that a spreadsheet does not run it as a formula. The coded values
 of the model are available in the JSON backup.
 
+The recordings workspace adds a fifth file, built by
+`buildRecordingTableExport`: the rows currently shown in the table (after
+search and filters), including missing expected recordings when they are
+listed, marked as such in the first column. It holds metadata and statuses
+only – no free text and no eye-tracking measures – and, like the other
+exports, is available in the demo workspace only.
+
 ### JSON backup
 
 `services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 2,
@@ -515,6 +561,17 @@ These points were decided provisionally and should be confirmed:
 20. **Shared editing.** Changes by another researcher appear after a manual
     refresh, after one's own next save, or when a save conflicts with them.
     Confirm whether a periodic background refresh is wanted.
+21. **Quality flags.** Five flags were added in Phase 9B (recording too short,
+    glasses removed, book partly visible, tracking interrupted, reading not
+    completed, manual review required). Confirm the list and whether "short"
+    should have an agreed threshold; the application sets no threshold.
+22. **Missing expected recordings.** Defined as a presented condition of a
+    completed session without an available recording. Confirm that a
+    condition with `partial` participation is expected to have a recording.
+23. **Pupil Cloud matching.** See the open decisions in
+    [`pupil-cloud-integration.md`](pupil-cloud-integration.md): uniqueness of
+    the Pupil Cloud identifier, the status of a synchronised reference, the
+    duration tolerance and the study label.
 
 ## מילון נתונים
 
@@ -623,11 +680,20 @@ These points were decided provisionally and should be confirmed:
 איכות ההקלטה והצלחת המיפוי הן שני משתנים נפרדים: הקלטה שאושרה בבקרת האיכות
 עשויה להיכשל במיפוי.
 
-**הערות איכות (`QualityFlag`):** `poor_calibration` – כיול לקוי; `gaze_data_loss` –
-אובדן נתוני מבט; `glasses_displaced` – המשקפיים זזו ממקומם;
-`scene_camera_obstructed` – מצלמת הסצנה הוסתרה; `book_out_of_view` – הספר מחוץ
-לשדה הצילום; `recording_interrupted` – ההקלטה נקטעה; `short_duration` – הקלטה
-קצרה; `other` – אחר.
+**הערות איכות (`QualityFlag`):** `short_duration` – הקלטה קצרה; `glasses_removed` –
+המשקפיים הוסרו; `book_partially_visible` – הספר נראה באופן חלקי;
+`tracking_interrupted` – הפסקה במעקב העיניים; `incomplete_reading` – הקריאה לא
+הושלמה; `manual_review_required` – נדרשת בדיקה ידנית; `poor_calibration` – כיול
+לקוי; `gaze_data_loss` – אובדן נתוני מבט; `glasses_displaced` – המשקפיים זזו
+ממקומם; `scene_camera_obstructed` – מצלמת הסצנה הוסתרה; `book_out_of_view` – הספר
+מחוץ לשדה הצילום; `recording_interrupted` – ההקלטה נקטעה; `other` – אחר.
+
+הערת איכות היא ממצא לבדיקה בלבד: היא אינה מוציאה את ההקלטה מהמחקר ואינה משנה
+את סטטוס בקרת האיכות.
+
+**הקלטה צפויה חסרה** אינה רשומה במודל. זהו ממצא על תנאי ניסוי שהוצג (השתתפות
+מלאה או חלקית) במפגש שהתקיים, ואין לו הקלטה זמינה. היא מוצגת בנפרד ואינה נספרת
+כהקלטה.
 
 ### שאלון CDI-III – `Questionnaire`
 

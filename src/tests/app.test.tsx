@@ -10,7 +10,15 @@ import { setViewportWidth } from './viewport';
 
 const dataset = generateDemoDataset({ referenceDate: '2026-12-18' });
 
-const NAVIGATION_LABELS = ['סקירה כללית', 'נבדקים', 'משימות', 'ייבוא וייצוא', 'הגדרות'];
+const NAVIGATION_LABELS = [
+  'סקירה כללית',
+  'נבדקים',
+  'הקלטות',
+  'משימות',
+  'ייבוא וייצוא',
+  'חיבורי מערכת',
+  'הגדרות',
+];
 
 describe('document shell', () => {
   it('declares Hebrew and right-to-left direction on the html element', () => {
@@ -30,7 +38,7 @@ describe('application layout', () => {
     await screen.findByText('עדיין אין נתונים להצגה');
   });
 
-  it('lists the five sections in the main navigation, in order', async () => {
+  it('lists the seven sections in the main navigation, in order', async () => {
     renderApp();
     const navigation = screen.getByRole('navigation', { name: 'ניווט ראשי' });
     const links = within(navigation).getAllByRole('link');
@@ -51,6 +59,10 @@ describe('application layout', () => {
     expect(await screen.findByRole('region', { name: 'טבלת הנבדקים' })).toBeInTheDocument();
     expect(document.title).toBe('נבדקים | Daniel Test');
 
+    await user.click(within(navigation).getByRole('link', { name: 'הקלטות' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'הקלטות' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'טבלת ההקלטות' })).toBeInTheDocument();
+
     await user.click(within(navigation).getByRole('link', { name: 'משימות' }));
     expect(screen.getByRole('heading', { level: 1, name: 'משימות' })).toBeInTheDocument();
 
@@ -58,6 +70,10 @@ describe('application layout', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'ייבוא מקובץ CSV' }),
     ).toBeInTheDocument();
+
+    await user.click(within(navigation).getByRole('link', { name: 'חיבורי מערכת' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'חיבורי מערכת' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: /Pupil Cloud/ })).toBeInTheDocument();
 
     await user.click(within(navigation).getByRole('link', { name: 'הגדרות' }));
     expect(screen.getByRole('heading', { level: 2, name: 'נתוני הדגמה' })).toBeInTheDocument();

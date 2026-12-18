@@ -623,6 +623,14 @@ begin
           'error=23505'),
         (918, '9. Data integrity', 'the server-side role writes research records without DELETE', 'service_role', null,
           $t$insert into public.tasks (study_id, title, category) values ('{study_a}', 'rls test server', 'sessions')$t$, 'affected=1'),
+        (919, '9. Data integrity', 'the structured quality flags of migration 0005 are accepted', 'researcher_a', null,
+          $t$update public.recordings
+             set quality_flags = array['glasses_removed', 'book_partially_visible', 'tracking_interrupted',
+                                       'incomplete_reading', 'manual_review_required', 'short_duration']
+             where id = '{recording_a}'$t$, 'affected=1'),
+        (920, '9. Data integrity', 'a quality flag outside the vocabulary is refused', 'researcher_a', null,
+          $t$update public.recordings set quality_flags = array['excluded_from_research'] where id = '{recording_a}'$t$,
+          'error=23514'),
 
         -- ---------------------------------------------------------------- 10
         (1000, '10. Saving changes', 'save_study_changes is SECURITY INVOKER with an empty search_path', 'owner', null,

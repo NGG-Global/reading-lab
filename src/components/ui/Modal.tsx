@@ -126,7 +126,9 @@ export function Modal({
             <X size={22} aria-hidden="true" />
           </button>
         </div>
-        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">{children}</div>
+        <div className="scroll-thin relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
+          {children}
+        </div>
         {footer ? (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-line bg-surface-sunken px-4 py-3 md:px-5">
             {footer}

@@ -3,54 +3,89 @@ import { Route, Routes } from 'react-router';
 import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
+import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
+import { PupilCloudContext } from './hooks/pupilCloudContext';
 import { WorkspaceContext, type Workspace } from './hooks/workspaceContext';
 import { DashboardPage } from './pages/DashboardPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ParticipantsPage } from './pages/ParticipantsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TasksPage } from './pages/TasksPage';
-import type { StudyRepository } from './repositories';
+import type { PupilCloudGateway, StudyRepository } from './repositories';
 
 // עמוד הייבוא והייצוא נטען בנפרד, כדי שספריות קריאת הקבצים והבדיקה שלהם לא יכבידו
 // על הטעינה הראשונית. הקוד נטען מאותו מקור של האתר בלבד.
 const ImportExportPage = lazy(() =>
   import('./pages/ImportExportPage').then((module) => ({ default: module.ImportExportPage })),
 );
+// עמודי ההקלטות וחיבורי המערכת נטענים בנפרד מאותה סיבה.
+const RecordingsPage = lazy(() =>
+  import('./pages/RecordingsPage').then((module) => ({ default: module.RecordingsPage })),
+);
+const IntegrationsPage = lazy(() =>
+  import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
+);
+
+function PageFallback() {
+  return <FixationLoader className="py-16" />;
+}
 
 interface ResearchAppProps {
   repository: StudyRepository;
   workspace: Workspace;
+  /** השער ל-Pupil Cloud: מדומה בהדגמה בלבד; במסד הנתונים – השירות בצד השרת. */
+  pupilCloud: PupilCloudGateway;
 }
 
 /**
  * ממשק המחקר: מעטפת, עמודים ומצב הנתונים. כל המצב שבזיכרון (נתונים, ביטול, סינונים)
  * שייך לרכיב זה ונמחק כשהוא מוסר – למשל ביציאה מהמערכת.
  */
-export function ResearchApp({ repository, workspace }: ResearchAppProps) {
+export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppProps) {
   return (
     <WorkspaceContext value={workspace}>
+      <PupilCloudContext value={pupilCloud}>
       <StudyDataProvider repository={repository}>
         <ParticipantFiltersProvider>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<DashboardPage />} />
-              <Route path="participants" element={<ParticipantsPage />} />
-              <Route path="tasks" element={<TasksPage />} />
-              <Route
-                path="import-export"
-                element={
-                  <Suspense fallback={<FixationLoader className="py-16" />}>
-                    <ImportExportPage />
-                  </Suspense>
-                }
-              />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
-          </Routes>
+          <RecordingFiltersProvider>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route index element={<DashboardPage />} />
+                <Route path="participants" element={<ParticipantsPage />} />
+                <Route
+                  path="recordings"
+                  element={
+                    <Suspense fallback={<PageFallback />}>
+                      <RecordingsPage />
+                    </Suspense>
+                  }
+                />
+                <Route path="tasks" element={<TasksPage />} />
+                <Route
+                  path="import-export"
+                  element={
+                    <Suspense fallback={<PageFallback />}>
+                      <ImportExportPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="integrations"
+                  element={
+                    <Suspense fallback={<PageFallback />}>
+                      <IntegrationsPage />
+                    </Suspense>
+                  }
+                />
+                <Route path="settings" element={<SettingsPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+            </Routes>
+          </RecordingFiltersProvider>
         </ParticipantFiltersProvider>
       </StudyDataProvider>
+      </PupilCloudContext>
     </WorkspaceContext>
   );
 }

@@ -8,6 +8,7 @@ import {
   PARTICIPANT_STATUS_LABELS,
   PARTICIPATION_STATUS_LABELS,
   PRINTED_LANGUAGE_LABELS,
+  PUPIL_CLOUD_LINK_LABELS,
   QUALITY_FLAG_LABELS,
   QUALITY_REVIEW_LABELS,
   QUESTIONNAIRE_STATUS_LABELS,
@@ -20,6 +21,7 @@ import {
 import { toCsv, type CsvCell } from './csv';
 import { buildParticipantTableRows } from './participantTable';
 import { listChildren } from './participants';
+import type { RecordingRow } from './recordingTable';
 import { CONDITION_TYPES } from './studyProtocol';
 
 /** קובץ שנוצר בזיכרון הדפדפן להורדה. דבר אינו נשלח לשרת. */
@@ -269,5 +271,58 @@ export function buildCsvExport(
     filename: `reading-lab-${kind}-${exportedOn}.csv`,
     mimeType: CSV_MIME_TYPE,
     content: toCsv(sheet.headers, sheet.rows),
+  };
+}
+
+/**
+ * ייצוא השורות המוצגות בטבלת ההקלטות (לאחר סינון ומיון). הקובץ כולל רק את שדות
+ * המטא-דאטה שבטבלה: קודים, תאריך, תנאי, סטטוסים ודגלים. שורת "הקלטה צפויה חסרה"
+ * מסומנת ככזו ואין בה ערכי הקלטה.
+ */
+export function buildRecordingTableExport(
+  rows: readonly RecordingRow[],
+  stories: readonly Story[],
+  exportedOn: IsoDate,
+): ExportFile {
+  const headers = [
+    'סוג השורה',
+    'קוד נבדק',
+    'מספר מפגש',
+    'תאריך הניסוי',
+    'תנאי הניסוי',
+    'ספר',
+    'שפת הטקסט המודפס',
+    'מזהה הקלטה',
+    'משך (שניות)',
+    'זמינות הקובץ',
+    'בקרת איכות',
+    'מיפוי',
+    'סימון אזורי עניין',
+    'דגלי איכות',
+    'קישור ל-Pupil Cloud',
+  ];
+  const body: CsvCell[][] = rows.map((row) => [
+    row.kind === 'recording' ? 'הקלטה' : 'הקלטה צפויה חסרה',
+    row.participantCode,
+    row.sessionSequence,
+    row.experimentDate,
+    row.conditionType === null ? null : CONDITION_TYPE_LABELS[row.conditionType],
+    storyTitle(stories, row.storyId),
+    row.printedLanguage === null ? null : PRINTED_LANGUAGE_LABELS[row.printedLanguage],
+    row.recordingId,
+    row.durationSeconds,
+    row.availability === null ? null : RECORDING_AVAILABILITY_LABELS[row.availability],
+    row.qualityReview === null ? null : QUALITY_REVIEW_LABELS[row.qualityReview],
+    row.mapping === null ? null : MAPPING_STATUS_LABELS[row.mapping],
+    row.aoiAnnotation === null ? null : AOI_ANNOTATION_LABELS[row.aoiAnnotation],
+    row.qualityFlags.length === 0
+      ? null
+      : row.qualityFlags.map((flag) => QUALITY_FLAG_LABELS[flag]).join(LIST_SEPARATOR),
+    row.pupilCloud === null ? null : PUPIL_CLOUD_LINK_LABELS[row.pupilCloud],
+  ]);
+  return {
+    filename: `reading-lab-recordings-view-${exportedOn}.csv`,
+    mimeType: CSV_MIME_TYPE,
+    content: toCsv(headers, body),
   };
 }

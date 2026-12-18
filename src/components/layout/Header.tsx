@@ -44,7 +44,7 @@ export function Header({
               <Menu size={22} aria-hidden="true" />
             </button>
             <Brand variant="mark" />
-            <span className="h-6 w-px shrink-0 bg-line" aria-hidden="true" />
+            <span className="hidden h-6 w-px shrink-0 bg-line sm:block" aria-hidden="true" />
           </>
         ) : null}
 

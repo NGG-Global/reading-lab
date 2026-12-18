@@ -7,9 +7,11 @@ import {
 import { useBeforeUnloadWarning } from '../hooks/useBeforeUnloadWarning';
 import type {
   DatasetChanges,
+  RecordHistory,
   SaveOutcome,
   StudyDataset,
   StudySnapshot,
+  WriteEntity,
   WriteFailureReason,
 } from '../models';
 import {
@@ -412,6 +414,12 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
 
   const lastChange = isLocal ? (undoState?.description ?? null) : null;
 
+  const getRecordHistory = useCallback(
+    (entity: WriteEntity, id: string): Promise<RecordHistory> =>
+      repository.getRecordHistory(entity, id),
+    [repository],
+  );
+
   const value = useMemo<StudyDataContextValue>(
     () => ({
       status: state.status,
@@ -437,6 +445,7 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
       markExported,
       reportUnsavedForm,
       hasUnsavedWork,
+      getRecordHistory,
     }),
     [
       state,
@@ -460,6 +469,7 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
       markExported,
       reportUnsavedForm,
       hasUnsavedWork,
+      getRecordHistory,
     ],
   );
 

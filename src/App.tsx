@@ -4,7 +4,14 @@ import { AuthProvider } from './components/auth/AuthProvider';
 import { ConfigurationErrorScreen } from './components/auth/ConfigurationErrorScreen';
 import { StartupErrorScreen } from './components/auth/StartupErrorScreen';
 import type { Workspace } from './hooks/workspaceContext';
-import type { DatabaseServices, SessionScopedStudyRepository, StudyRepository } from './repositories';
+import {
+  MockPupilCloudGateway,
+  type DatabaseServices,
+  type PupilCloudGateway,
+  type SessionScopedStudyRepository,
+  type StudyRepository,
+  type SyntheticListingBuilder,
+} from './repositories';
 import { ResearchApp } from './ResearchApp';
 import type { SupabaseConfigProblem } from './utils/supabaseConfig';
 
@@ -34,26 +41,68 @@ interface AppProps {
 
 const DEMO_ONLY_WORKSPACE: Workspace = { kind: 'demo', onExit: null };
 
-function renderWorkspace(repository: StudyRepository, workspace: Workspace) {
-  return <ResearchApp repository={repository} workspace={workspace} />;
+/** השהיה מדומה בפעולות Pupil Cloud במצב הדגמה, כדי שמצבי הטעינה ייראו. */
+const DEMO_PUPIL_CLOUD_DELAY_MS = 300;
+
+// הרשימה הסינתטית נטענת רק כשמבקשים אותה, כדי שלא תגדיל את הקוד הראשי.
+const buildDemoListing: SyntheticListingBuilder = async (dataset) => {
+  const { buildDemoCloudListing } = await import('./services/pupilCloudDemoListing');
+  return buildDemoCloudListing(dataset);
+};
+
+// שער מדומה אחד לכל מאגר הדגמה, כך שמצבו נשמר לאורך ההפעלה ונמחק איתו.
+const demoGateways = new WeakMap<StudyRepository, PupilCloudGateway>();
+
+/**
+ * השער ל-Pupil Cloud נבחר כאן בלבד: במצב הדגמה – מימוש מדומה מעל נתוני ההדגמה;
+ * במסד הנתונים – השער של שירותי מסד הנתונים. מצב הדגמה לעולם אינו מקבל את השער
+ * החי, ומסד הנתונים לעולם אינו מקבל את המדומה.
+ */
+function demoPupilCloud(repository: StudyRepository): PupilCloudGateway {
+  let gateway = demoGateways.get(repository);
+  if (!gateway) {
+    gateway = new MockPupilCloudGateway(repository, buildDemoListing, {
+      delayMs: DEMO_PUPIL_CLOUD_DELAY_MS,
+    });
+    demoGateways.set(repository, gateway);
+  }
+  return gateway;
 }
 
 /** עץ האפליקציה, ללא ה-Router – כדי שבדיקות יוכלו לעטוף אותו ב-MemoryRouter. */
 export function App({ mode }: AppProps) {
   switch (mode.kind) {
     case 'demo_only':
-      return <ResearchApp repository={mode.repository} workspace={DEMO_ONLY_WORKSPACE} />;
+      return (
+        <ResearchApp
+          repository={mode.repository}
+          workspace={DEMO_ONLY_WORKSPACE}
+          pupilCloud={demoPupilCloud(mode.repository)}
+        />
+      );
     case 'configuration_error':
       return <ConfigurationErrorScreen problems={mode.problems} />;
     case 'loading':
       return <AuthLoadingScreen label="טוען…" />;
     case 'startup_error':
       return <StartupErrorScreen />;
-    case 'database':
+    case 'database': {
+      const { services } = mode;
       return (
-        <AuthProvider services={mode.services} createDemoRepository={mode.createDemoRepository}>
-          <AuthGate renderWorkspace={renderWorkspace} />
+        <AuthProvider services={services} createDemoRepository={mode.createDemoRepository}>
+          <AuthGate
+            renderWorkspace={(repository, workspace) => (
+              <ResearchApp
+                repository={repository}
+                workspace={workspace}
+                pupilCloud={
+                  workspace.kind === 'database' ? services.pupilCloud : demoPupilCloud(repository)
+                }
+              />
+            )}
+          />
         </AuthProvider>
       );
+    }
   }
 }

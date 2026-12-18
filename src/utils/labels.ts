@@ -37,6 +37,16 @@ import type {
   ValidationErrorCode,
   WorkflowStage,
   WriteFailureReason,
+  HistoryAction,
+  PupilCloudConnection,
+  PupilCloudFailure,
+  PupilCloudLinkStatus,
+  PupilCloudWorkspaceState,
+  RecordingGrouping,
+  RecordingRowScope,
+  SyncDecision,
+  SyncPreviewCategory,
+  SyncPreviewReason,
 } from '../models';
 import type { SupabaseConfigProblem } from './supabaseConfig';
 
@@ -157,6 +167,11 @@ export const AOI_ANNOTATION_LABELS: Record<AoiAnnotationStatus, string> = {
 };
 
 export const QUALITY_FLAG_LABELS: Record<QualityFlag, string> = {
+  glasses_removed: 'המשקפיים הוסרו',
+  book_partially_visible: 'הספר נראה באופן חלקי',
+  tracking_interrupted: 'הפסקה במעקב העיניים',
+  incomplete_reading: 'הקריאה לא הושלמה',
+  manual_review_required: 'נדרשת בדיקה ידנית',
   poor_calibration: 'כיול לקוי',
   gaze_data_loss: 'אובדן נתוני מבט',
   glasses_displaced: 'המשקפיים זזו ממקומם',
@@ -481,4 +496,113 @@ export const SAVE_FAILURE_MESSAGES: Record<WriteFailureReason, string> = {
   too_large:
     'השינוי גדול מדי לשמירה אחת (יותר מ־2,000 רשומות), ולא נשמר דבר. יש לפצל את הקובץ לכמה קבצים קטנים יותר.',
   failed: 'השמירה נכשלה, והשינויים נשארים בטופס. אפשר לנסות שוב.',
+};
+
+/** קישור ההקלטה ל-Pupil Cloud, לפי המזהה שתועד ברשומה. */
+export const PUPIL_CLOUD_LINK_LABELS: Record<PupilCloudLinkStatus, string> = {
+  linked: 'מקושרת',
+  not_linked: 'לא מקושרת',
+};
+
+export const RECORDING_ROW_SCOPE_LABELS: Record<RecordingRowScope, string> = {
+  recordings: 'הקלטות',
+  missing: 'הקלטות צפויות חסרות',
+  all: 'הכול',
+};
+
+export const RECORDING_GROUPING_LABELS: Record<RecordingGrouping, string> = {
+  none: 'ללא קיבוץ',
+  participant: 'לפי נבדק',
+  condition: 'לפי תנאי',
+};
+
+export const HISTORY_ACTION_LABELS: Record<HistoryAction, string> = {
+  insert: 'נוצרה',
+  update: 'עודכנה',
+  archive: 'הועברה לארכיון',
+  restore: 'שוחזרה מהארכיון',
+};
+
+/** שמות השדות של הקלטה בהיסטוריית השינויים. שדה שאינו כאן מוצג בשמו הטכני. */
+export const RECORDING_FIELD_LABELS: Readonly<Record<string, string>> = {
+  pupilCloudId: 'מזהה Pupil Cloud',
+  sessionId: 'מפגש',
+  conditionId: 'תנאי הניסוי',
+  durationSeconds: 'משך',
+  availability: 'זמינות',
+  qualityReview: 'בקרת איכות',
+  mapping: 'מיפוי',
+  aoiAnnotation: 'סימון אזורי עניין',
+  qualityFlags: 'דגלי איכות',
+  archivedAt: 'העברה לארכיון',
+};
+
+/** מצב החיבור ל-Pupil Cloud. "מחובר" מוצג רק לאחר בדיקה אמיתית של השירות בצד השרת. */
+export const PUPIL_CLOUD_CONNECTION_LABELS: Record<PupilCloudConnection, string> = {
+  not_configured: 'לא הוגדר',
+  simulated: 'מצב הדגמה – ללא חיבור',
+  connected: 'מחובר',
+  unavailable: 'השירות אינו זמין',
+  unauthorized: 'אין הרשאה',
+};
+
+export const PUPIL_CLOUD_WORKSPACE_LABELS: Record<PupilCloudWorkspaceState, string> = {
+  configured: 'מוגדרת',
+  not_configured: 'לא הוגדרה',
+  simulated: 'סימולציה בנתונים סינתטיים',
+  unknown: 'לא ידוע',
+};
+
+export const PUPIL_CLOUD_FAILURE_MESSAGES: Record<PupilCloudFailure, string> = {
+  not_configured:
+    'החיבור ל-Pupil Cloud טרם הוגדר. החיבור יפעל דרך שירות מאובטח בצד השרת, לאחר אישור הצוות.',
+  unavailable: 'השירות אינו זמין כעת, ולא התקבלו נתונים. אפשר לנסות שוב מאוחר יותר.',
+  unauthorized: 'השירות דחה את הבקשה: אין הרשאה לסביבת העבודה של המחקר.',
+  failed: 'הפעולה נכשלה, ולא התקבלו נתונים. אפשר לנסות שוב.',
+};
+
+export const SYNC_PREVIEW_CATEGORY_LABELS: Record<SyncPreviewCategory, string> = {
+  new: 'הקלטות חדשות',
+  linked: 'הקלטות שכבר מקושרות',
+  duplicate: 'כפילויות אפשריות',
+  unmatched_participant: 'נבדקים שלא נמצאו',
+  ambiguous: 'התאמות עמומות',
+  metadata_conflict: 'סתירות בפרטי ההקלטה',
+};
+
+export const SYNC_PREVIEW_CATEGORY_DESCRIPTIONS: Record<SyncPreviewCategory, string> = {
+  new: 'התאמה מדויקת לנבדק, למפגש ולתנאי. ניתן לאשר או לדחות כל הקלטה בנפרד.',
+  linked: 'מזהה ההקלטה כבר רשום במחקר, והפרטים תואמים. לא יבוצע שינוי.',
+  duplicate: 'ההקלטה חוזרת ברשימה או תואמת הפניה קיימת. לא תיווצר הפניה נוספת.',
+  unmatched_participant: 'קוד הנבדק שבהקלטה אינו רשום במחקר. לא יבוצע שיוך.',
+  ambiguous: 'לא ניתן לשייך בוודאות. השיוך אינו נעשה אוטומטית ויש לבדוק ידנית.',
+  metadata_conflict: 'ההקלטה מקושרת, אך פרטיה בענן שונים מהרשום במחקר. דבר אינו מתוקן אוטומטית.',
+};
+
+export const SYNC_PREVIEW_REASON_LABELS: Record<SyncPreviewReason, string> = {
+  exact_match: 'קוד הנבדק, תאריך המפגש והתנאי תואמים במדויק',
+  condition_has_other_recordings: 'לתנאי יש כבר הקלטות אחרות (למשל הקלטה שנקטעה)',
+  already_linked: 'מזהה ההקלטה כבר רשום במחקר',
+  repeated_in_listing: 'אותה הקלטה מופיעה ברשימה יותר מפעם אחת',
+  matches_existing_recording: 'לתנאי יש הפניה קיימת באותו משך',
+  participant_label_missing: 'בהקלטה לא נרשם קוד נבדק',
+  participant_not_found: 'קוד הנבדק אינו רשום במחקר',
+  code_differs_by_case: 'הקוד שונה מקוד רשום באותיות גדולות/קטנות בלבד',
+  code_differs_by_leading_zeros: 'הקוד שונה מקוד רשום באפסים מובילים',
+  twin_suffix_missing: 'חסרה סיומת התאומים (למשל A או B)',
+  recording_date_missing: 'תאריך ההקלטה אינו ידוע',
+  no_session_on_date: 'אין לנבדק/ת מפגש בתאריך ההקלטה',
+  several_sessions_on_date: 'לנבדק/ת כמה מפגשים בתאריך ההקלטה',
+  condition_not_tagged: 'בהקלטה לא סומן תנאי ניסוי',
+  condition_not_in_session: 'התנאי שסומן אינו רשום במפגש',
+  participant_differs: 'קוד הנבדק שונה מהרשום במחקר',
+  date_differs: 'התאריך שונה מתאריך המפגש',
+  condition_differs: 'התנאי שונה מהרשום במחקר',
+  duration_differs: 'המשך שונה מהרשום במחקר',
+};
+
+export const SYNC_DECISION_LABELS: Record<SyncDecision | 'pending', string> = {
+  approved: 'אושרה',
+  rejected: 'נדחתה',
+  pending: 'ממתינה להחלטה',
 };

@@ -19,6 +19,11 @@ the schema implements is described in [`data-model.md`](data-model.md).
   caller's rights under the same policies, grants and triggers, in one
   transaction per user action, with optimistic locking on `version`. See
   [`shared-data.md`](shared-data.md) and [below](#transactional-saves-migration-0004).
+- **Phase 9B extends the quality flag vocabulary** (migration 0005: one check
+  constraint, nothing else) and lets administrators read a record's audit
+  history in the recordings workspace. No table, column, policy, grant or
+  function was added. There is still no connection to Pupil Cloud; see
+  [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
 - **Synthetic data only.** Every study is created with `data_origin =
   'synthetic'`, and the API cannot change that value. Real research data requires
   the security and ethics review named in `CLAUDE.md`.
@@ -31,7 +36,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0002_security_policies.sql` | Membership helpers, guard triggers, RLS policies, grants |
 | `supabase/migrations/0003_audit_and_indexes.sql` | Audit log, append-only protection, indexes |
 | `supabase/migrations/0004_transactional_writes.sql` | `public.save_study_changes`: one transaction per user action, version checks |
-| `supabase/setup.sql` | The four migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0005_recording_quality_flags.sql` | Five further quality flags in the `recordings.quality_flags` check constraint |
+| `supabase/setup.sql` | The five migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -39,7 +45,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `scripts/supabase-setup.test.mjs` | Static checks, part of `npm run test` |
 
 Run **either** `setup.sql` **or** the migrations in order, never both. A project
-that already ran 0001–0003 needs only 0004.
+that already ran 0001–0003 needs 0004 and 0005; one that already ran 0001–0004
+needs only 0005.
 
 ## Entity-relationship diagram
 
@@ -172,9 +179,10 @@ A reference with statuses; no media is stored.
 | `quality_review` | `not_reviewed`, `approved`, `requires_review`, `unusable` |
 | `mapping_status` | `not_started`, `in_progress`, `completed`, `failed`, `not_applicable` |
 | `aoi_status` | `not_started`, `in_progress`, `completed`, `not_applicable` |
-| `quality_flags` | `text[]` restricted to the known flags |
+| `quality_flags` | `text[]` restricted to the 13 known flags (eight from 0001, five added in 0005) |
 
-The four statuses are independent columns; none is derived from another.
+The four statuses are independent columns; none is derived from another. A
+quality flag records a finding for review and changes no status.
 
 ### 8. `questionnaires`
 
@@ -322,7 +330,11 @@ Protection:
 - Triggers reject `UPDATE`, `DELETE` and `TRUNCATE` for **every** role,
   including the database owner. (The owner could still drop those triggers; that
   is a deliberate administrative act, not something a client can do.)
-- Only administrators of a study can read its entries.
+- Only administrators of a study can read its entries. The recordings
+  workspace reads them for one record at a time (at most 50 entries, newest
+  first) and shows the action, time, version, the actor's researcher code and
+  the names of the changed columns. Other roles are not offered the history,
+  and the application sends no request for them.
 - The table has no foreign keys, so an entry outlives the record it describes.
 
 ## Row stamping and optimistic concurrency
@@ -440,13 +452,14 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 199 tests in eleven groups: installation
+`supabase/tests/rls-tests.sql` holds 201 tests in eleven groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
 `save_study_changes` (roles, suspended and anonymous members, cross-study
 identifiers, version conflicts, rollback of a failing call, condition
-initialisation, archive rules, server-managed columns). Each test runs with the database role and JWT
+initialisation, archive rules, server-managed columns, the extended quality
+flag vocabulary). Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 

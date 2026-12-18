@@ -4,12 +4,14 @@ import type {
   Participant,
   Questionnaire,
   Recording,
+  RecordHistory,
   ResearchTask,
   SaveReceipt,
   Session,
   Story,
   StudyDataset,
   StudySnapshot,
+  WriteEntity,
   WriteOperation,
 } from '../models';
 
@@ -58,6 +60,12 @@ export interface StudyRepository {
    * לאחר שמירה מוצלחת הרשומות שהשתנו נקראות מחדש, והמאזינים מקבלים הודעה.
    */
   save(operations: readonly WriteOperation[]): Promise<SaveReceipt>;
+
+  /**
+   * היסטוריית השינויים של רשומה: מי שינה, מתי ואילו שדות – ללא ערכים.
+   * במסד הנתונים יומן הביקורת זמין למנהלי מחקר בלבד (`restricted` לאחרים).
+   */
+  getRecordHistory(entity: WriteEntity, id: string): Promise<RecordHistory>;
 
   /** רושם מאזין שיופעל לאחר כל שינוי בנתונים. מחזיר פונקציה לביטול הרישום. */
   subscribe(listener: () => void): Unsubscribe;

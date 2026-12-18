@@ -68,3 +68,18 @@ export function formatClockTime(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? MISSING_VALUE : clockFormatter.format(date);
 }
+
+const dateTimeFormatter = new Intl.DateTimeFormat('he-IL', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/** תאריך ושעה מקומיים של מועד (ISO, כולל שעה), למשל 18.12.2026, 14:05. */
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? MISSING_VALUE : dateTimeFormatter.format(date);
+}

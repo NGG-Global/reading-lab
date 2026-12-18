@@ -26,6 +26,14 @@ before changing the Supabase repositories, the provider's save path or the
 forms. The database may hold synthetic data only until the security and ethics
 review has approved real data.
 
+Phase 9B adds the recordings workspace (`#/recordings`) and the integrations
+page (`#/integrations`). It works without any connection to Pupil Cloud: the
+database workspace shows the integration as not configured, and the
+synchronisation preview runs on a synthetic listing in the demo only. Read
+`docs/pupil-cloud-integration.md` before changing anything under
+`src/components/integrations/`, the `PupilCloudGateway` implementations or
+`services/pupilCloudSync.ts`.
+
 ## Tech stack
 
 | Area      | Choice                                                        |
@@ -75,7 +83,9 @@ src/
   models/         Domain types only. No logic, no React.
   repositories/   StudyRepository and AuthRepository interfaces; InMemoryStudyRepository
                   (demo); Supabase implementations, imported only by
-                  createSupabaseServices.ts, which main.tsx loads lazily.
+                  createSupabaseServices.ts, which main.tsx loads lazily;
+                  PupilCloudGateway with NotConfiguredPupilCloudGateway
+                  (database) and MockPupilCloudGateway (demo).
   services/       Pure functions over models (summaries, sorting, demo data).
   hooks/          React hooks and the study-data context.
   components/     Reusable UI.
@@ -87,6 +97,8 @@ src/
     workflow/       Stage markers and legend shared by every screen.
     dashboard/      Overview widgets, attention list, coverage map and charts.
     participants/   Participants table, filters, forms and the detail workspace.
+    recordings/     Recordings table, filters, summary cards, detail drawer, history.
+    integrations/   Pupil Cloud card and the synchronisation preview dialog.
     importExport/   Import wizard, CSV export and JSON backup cards.
     tasks/          Task form dialog.
   pages/          One component per route.
@@ -97,7 +109,7 @@ scripts/          Node scripts run in CI (build validation, setup.sql generator)
 supabase/         Database: migrations, generated setup.sql, bootstrap example, tests.
 docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `supabase-setup.md`, `authentication.md`, `shared-data.md`,
-                  `acceptance-phase8.md`).
+                  `acceptance-phase8.md`, `pupil-cloud-integration.md`).
 ```
 
 Dependency direction: `App/ResearchApp → pages → components → hooks → services →
@@ -128,6 +140,12 @@ The rules below are binding.
   names live only in the story catalogue (`services/studyProtocol.ts`).
 - **Recordings carry four independent statuses:** `availability`,
   `qualityReview`, `mapping`, `aoiAnnotation`. Do not derive one from another.
+- **Quality flags are findings, not decisions.** A flag never changes the
+  quality review status and never excludes a recording from the research.
+- **A missing expected recording is not a recording.** A presented condition of
+  a completed session without an available recording is reported by
+  `buildRecordingRows` (`services/recordingTable.ts`) as a separate row kind,
+  listed only on request and never counted among the recordings.
 - **Null is not zero.** Unavailable values are `null` in models, `null` in
   calculations and "–" (`MISSING_VALUE`) on screen. Never default a missing
   number to `0`.
@@ -160,6 +178,25 @@ The rules below are binding.
   session ends, so a late response can never reach the interface.
 - Derived figures (dashboard metrics, table rows) are computed by pure functions
   in `services/` and unit-tested there, not inside components.
+- `getRecordHistory(entity, id)`: the in-memory repository returns the changes of
+  the current visit; the Supabase repository reads `audit_log` for
+  administrators only (column names, researcher codes, at most 50 entries) and
+  returns `restricted` without a request for every other role.
+- **Pupil Cloud gateway.** Components reach Pupil Cloud only through
+  `usePupilCloud()` (`PupilCloudGateway`). The gateway is chosen in `App.tsx`
+  only: `MockPupilCloudGateway` (synthetic listing from
+  `buildDemoCloudListing`) for the demo, `DatabaseServices.pupilCloud`
+  (`NotConfiguredPupilCloudGateway`, which sends no request) for the database.
+  The browser never calls Pupil Cloud and never holds a Pupil Labs token; the
+  future live gateway calls Supabase Edge Functions only. Never show
+  `connected` unless a real server-side check returned it; the demo reports
+  `simulated`.
+- **Matching never guesses.** `buildSyncPreview` matches a participant label to
+  a child only on an identical code with no similar code in the study (case,
+  leading zeros, twin suffix); otherwise the item is ambiguous and can only be
+  rejected. Only `new` items can be approved, individually, and
+  `buildSyncChanges` re-checks them against the current data before one
+  all-or-nothing save; an outdated preview saves nothing.
 - The dashboard's workflow stages, coverage map and "דורש טיפול" list are derived
   in `services/childWorkflow.ts` from the participant table rows. The unit is the
   child, and the recording, quality and mapping stages follow the same session
@@ -211,7 +248,9 @@ The rules below are binding.
 - Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
   The selected participant is component state. Neither appears in the URL.
 - Recordings are edited as references and statuses. Do not add any upload of
-  video files. The only file inputs are on the import/export page (CSV and
+  video files. The recording drawer edits only the quality review status and
+  quality flags (`buildQualityReviewChanges`); mapping and AOI annotation are
+  edited in the participant card. Never show eye-tracking measures. The only file inputs are on the import/export page (CSV and
   JSON backup), and they read the file in the browser.
 - No calculated questionnaire scores, percentiles or attention metrics.
 
@@ -246,7 +285,9 @@ backup"). The points below are binding.
   `services/importRows.ts`.
 - **CSV output** goes through `toCsv` (`services/csv.ts`): UTF-8 byte order
   mark, CRLF, and formula neutralisation of every text cell. Never build CSV
-  text by hand.
+  text by hand. The recordings workspace exports the rows shown
+  (`buildRecordingTableExport`), metadata and statuses only, in the demo only
+  (`canExport`).
 - **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
@@ -338,15 +379,17 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
 
 ### Routing
 
-Hash-based routes: `#/`, `#/participants`, `#/tasks`, `#/import-export`,
-`#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/tasks`,
+`#/import-export`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
 open in a panel (`ParticipantDetailPanel`) on the current page, from the table
 or from the dashboard's coverage map; no route identifies a participant.
+Recordings open in a drawer (`RecordingDetailDrawer`) in the same way; the
+recordings filters live in `RecordingFiltersProvider` (memory only).
 Navigation entries live in `src/components/layout/navigation.ts`;
-add a page by adding an entry there and a `<Route>` in `src/App.tsx`.
+add a page by adding an entry there and a `<Route>` in `src/ResearchApp.tsx`.
 The production build uses the base path `/reading-lab/`, taken from the
 `homepage` field in `package.json` (the deployment workflow overrides it with the
 path GitHub Pages reports). Reference public assets with a leading slash in
@@ -408,7 +451,11 @@ explicit decision by the research team, not a code change alone.
    Supabase project origin. `scripts/validate-dist.mjs` blocks publication of
    data files, media, secrets, privileged keys and source maps.
 7. **No Pupil Labs API integration and no API tokens** in this phase. Never
-   commit secrets; `.env*` files are git-ignored.
+   commit secrets; `.env*` files are git-ignored. Phase 9B adds only the
+   `PupilCloudGateway` interface, a not-configured implementation that sends no
+   request, and a demo mock over synthetic data. Never ask users to paste a
+   token into the frontend, and never add a request from the browser to
+   Pupil Cloud.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
 9. **Database: synthetic data only.** The frontend-only restriction was revised
@@ -541,6 +588,16 @@ The visual system is defined as tokens in `src/index.css`:
   database and error classification in `supabaseWrites.test.ts`
   (`fakeSupabase.ts` records `rpc` calls); versioned saves in
   `versionedWrites.test.ts`.
+- Recordings and integrations (Phase 9B): filters, sorting, grouping, missing
+  expected recordings, summary presets and the recordings export in
+  `recordingTable.test.ts`; the page, drawer, quality review and roles in
+  `recordingsPage.test.tsx`; record history in `recordHistory.test.ts`; the
+  flag vocabulary against migration 0005 in `qualityFlags.test.ts`; matching,
+  duplicates, ambiguous codes, twin suffixes, sync changes and both gateways in
+  `pupilCloudSync.test.ts`; the integrations page (not-configured and
+  unavailable states, permission-based actions, demo versus live separation) in
+  `integrationsPage.test.tsx`. `renderDatabaseApp` takes a `pupilCloud`
+  gateway option (default: not configured).
 
 ## Incremental development strategy
 
@@ -558,6 +615,7 @@ branch for review. Nothing is merged automatically.
 | 6     | Database architecture on Supabase: schema, RLS, audit log, tests (SQL only) | Done |
 | 7     | Connecting the application: authentication, Supabase repository (read)  | In review |
 | 8     | Shared research data: role-based writes, versions, synchronisation, tasks | In review |
+| 9B    | Recordings workspace, integrations page, sync preview (no live connection) | In review |
 | 9     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
@@ -569,7 +627,10 @@ Migration 0004 must be run on the Supabase project (`docs/supabase-setup.md`,
 section 11) and the two-account checklist in `docs/acceptance-phase8.md` passed.
 Both phases must pass the security and ethics review before the repository
 variables are set for the published site, and before any real data is stored.
-Phase 9 requires the same review before implementation.
+Phase 9B was implemented on the same branch; migration 0005 must be run on the
+Supabase project (`docs/supabase-setup.md`, section 12). Phase 9 – the live
+Pupil Cloud connection through Supabase Edge Functions – requires the same
+review before implementation.
 
 ### Open questions for the research team
 
@@ -602,5 +663,9 @@ These were decided provisionally in Phase 1 and should be confirmed:
 - Phase 8: one CDI-III questionnaire per child (not enforced by the database),
   archiving of tasks, sessions and questionnaires from the interface, and
   whether a periodic background refresh is wanted (see `docs/shared-data.md`).
+- Phase 9B: the new quality flags, the definition of a missing expected
+  recording, uniqueness of the Pupil Cloud identifier, the status given to a
+  synchronised reference, the 1-second duration tolerance and the study label
+  (see `docs/pupil-cloud-integration.md`).
 
 The complete list is in `docs/data-model.md`.

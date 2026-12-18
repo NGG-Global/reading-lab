@@ -29,6 +29,7 @@ import type {
   StudyRole,
   TaskCategory,
   TaskStatus,
+  WriteEntity,
 } from '../models';
 import { toIsoDate } from '../utils/dates';
 import { AccessError } from './AccessError';
@@ -115,6 +116,11 @@ const aoiStatus = vocabulary<AoiAnnotationStatus>({
   not_applicable: true,
 });
 const qualityFlag = vocabulary<QualityFlag>({
+  glasses_removed: true,
+  book_partially_visible: true,
+  tracking_interrupted: true,
+  incomplete_reading: true,
+  manual_review_required: true,
   poor_calibration: true,
   gaze_data_loss: true,
   glasses_displaced: true,
@@ -204,6 +210,68 @@ export const WRITABLE_TABLES = {
 } as const;
 
 export type WritableTable = keyof typeof WRITABLE_TABLES;
+
+/** הטבלה של כל סוג רשומה. */
+export const ENTITY_TABLES = {
+  participant: 'participants',
+  session: 'sessions',
+  condition: 'experimental_conditions',
+  recording: 'recordings',
+  questionnaire: 'questionnaires',
+  task: 'tasks',
+} as const satisfies Record<WriteEntity, WritableTable>;
+
+/** עמודות יומן הביקורת שהאפליקציה קוראת (ללא `details`). */
+export const AUDIT_COLUMNS = 'occurred_at, actor_id, action, changed_columns, record_version';
+
+export const auditRow = z.object({
+  occurred_at: z.string(),
+  actor_id: z.string().nullable(),
+  action: z.enum(['insert', 'update', 'archive', 'restore', 'delete']),
+  changed_columns: z.array(z.string()).nullable(),
+  record_version: z.number().int().nullable(),
+});
+
+export const memberUserRow = z.object({
+  user_id: z.string(),
+  researcher_code: z.string().nullable(),
+});
+
+/** עמודות ניהול שאינן מוצגות בהיסטוריה. */
+const BOOKKEEPING_COLUMNS = new Set([
+  'id',
+  'study_id',
+  'version',
+  'created_at',
+  'created_by',
+  'updated_at',
+  'updated_by',
+  'archived_by',
+]);
+
+/** שמות העמודות של הקלטה לפי שמות השדות במודל. */
+const RECORDING_FIELDS: Readonly<Record<string, string>> = {
+  session_id: 'sessionId',
+  condition_id: 'conditionId',
+  pupil_cloud_recording_id: 'pupilCloudId',
+  duration_seconds: 'durationSeconds',
+  availability: 'availability',
+  quality_review: 'qualityReview',
+  mapping_status: 'mapping',
+  aoi_status: 'aoiAnnotation',
+  quality_flags: 'qualityFlags',
+  archived_at: 'archivedAt',
+};
+
+/**
+ * ממיר שמות עמודות שהשתנו לשמות השדות במודל. עמודות ניהול מושמטות. בהקלטות השמות
+ * ממופים במלואם; בשאר הרשומות נשמר שם העמודה.
+ */
+export function toHistoryFields(entity: WriteEntity, columns: readonly string[] | null): string[] {
+  return (columns ?? [])
+    .filter((column) => !BOOKKEEPING_COLUMNS.has(column))
+    .map((column) => (entity === 'recording' ? (RECORDING_FIELDS[column] ?? column) : column));
+}
 
 export const membershipRow = z.object({
   id,

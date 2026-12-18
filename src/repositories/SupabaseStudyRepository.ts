@@ -7,6 +7,7 @@ import type {
   Participant,
   Questionnaire,
   Recording,
+  RecordHistory,
   ResearchTask,
   SaveReceipt,
   Session,
@@ -14,6 +15,7 @@ import type {
   StudyDataset,
   StudyRole,
   StudySnapshot,
+  WriteEntity,
   WriteOperation,
 } from '../models';
 import { toIsoDate } from '../utils/dates';
@@ -25,8 +27,13 @@ import {
 } from './AccessError';
 import type { SessionScopedStudyRepository, Unsubscribe } from './StudyRepository';
 import {
+  AUDIT_COLUMNS,
+  auditRow,
   COLUMNS,
+  ENTITY_TABLES,
   mapStudyRows,
+  memberUserRow,
+  toHistoryFields,
   membershipCheckRow,
   parseRows,
   studyRow,
@@ -45,6 +52,9 @@ const MAX_ROWS_PER_TABLE = 200_000;
 export const TARGETED_REFRESH_LIMIT = 150;
 /** מספר המזהים בבקשה אחת של קריאה לפי מזהים (אורך הכתובת מוגבל). */
 const IDS_PER_REQUEST = 50;
+/** מספר הרשומות המרבי בהיסטוריה של רשומה אחת. */
+export const HISTORY_LIMIT = 50;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** שם הפונקציה במסד (מיגרציה 0004). */
 export const SAVE_FUNCTION = 'save_study_changes';
 
@@ -235,6 +245,49 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       // גם לאחר כישלון: בהתנגשות נטענה הגרסה העדכנית של הנתונים.
       this.notify();
     }
+  }
+
+  /**
+   * היסטוריית השינויים מיומן הביקורת. מדיניות ה-RLS מתירה למנהלי מחקר בלבד לקרוא
+   * את היומן, ולכן לתפקידים אחרים לא נשלחת בקשה כלל. היומן שומר שמות עמודות בלבד.
+   */
+  async getRecordHistory(entity: WriteEntity, id: string): Promise<RecordHistory> {
+    this.assertActive();
+    if (this.scope.role !== 'admin') return { status: 'restricted' };
+    if (!UUID_PATTERN.test(id)) return { status: 'available', source: 'audit_log', entries: [] };
+    return this.withAccessHandling(async () => {
+      const { studyId } = this.scope;
+      const [log, members] = await Promise.all([
+        this.client
+          .from('audit_log')
+          .select(AUDIT_COLUMNS)
+          .eq('study_id', studyId)
+          .eq('entity_type', ENTITY_TABLES[entity])
+          .eq('record_id', id)
+          .order('occurred_at', { ascending: false })
+          .limit(HISTORY_LIMIT),
+        this.client.from('study_members').select('user_id, researcher_code').eq('study_id', studyId),
+      ]);
+      if (log.error) throw classifyDataApiError(log.error, log.status);
+      if (members.error) throw classifyDataApiError(members.error, members.status);
+      const codeByUser = new Map(
+        parseRows(memberUserRow, members.data, 'study_members').map((member) => [
+          member.user_id,
+          member.researcher_code,
+        ]),
+      );
+      const entries = parseRows(auditRow, log.data, 'audit_log')
+        .filter((row) => row.action !== 'delete')
+        .map((row) => ({
+          at: row.occurred_at,
+          action: row.action as Exclude<typeof row.action, 'delete'>,
+          fields: row.action === 'update' ? toHistoryFields(entity, row.changed_columns) : [],
+          actor: row.actor_id === null ? null : (codeByUser.get(row.actor_id) ?? null),
+          version: row.record_version,
+        }))
+        .sort((a, b) => b.at.localeCompare(a.at));
+      return { status: 'available' as const, source: 'audit_log' as const, entries };
+    });
   }
 
   subscribe(listener: () => void): Unsubscribe {

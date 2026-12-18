@@ -14,6 +14,23 @@ import type { ValidationErrors } from './validationErrors';
 
 const MAX_CLOUD_ID_LENGTH = 64;
 
+/** כל דגלי האיכות, בסדר התצוגה בטפסים ובמסננים. */
+export const QUALITY_FLAGS: readonly QualityFlag[] = [
+  'short_duration',
+  'glasses_removed',
+  'glasses_displaced',
+  'book_partially_visible',
+  'book_out_of_view',
+  'tracking_interrupted',
+  'recording_interrupted',
+  'incomplete_reading',
+  'poor_calibration',
+  'gaze_data_loss',
+  'scene_camera_obstructed',
+  'manual_review_required',
+  'other',
+];
+
 /**
  * מצב הטופס של הפניה להקלטה. הטופס מתעד מטא־נתונים בלבד:
  * קובצי וידאו אינם מועלים ואינם נקראים.
@@ -103,4 +120,37 @@ export function buildRecordingChanges(
 /** הסרת הפניה להקלטה. מוסרת רשומת ההפניה בלבד; המערכת אינה מחזיקה קבצים. */
 export function buildRemoveRecordingChanges(recordingId: string): DatasetChanges {
   return { removedRecordingIds: [recordingId] };
+}
+
+/**
+ * בקרת האיכות של הקלטה: הסטטוס והדגלים בלבד. דגל אינו משנה את הסטטוס ואינו
+ * מוציא את ההקלטה מהמחקר – ההחלטה נשארת בידי הצוות.
+ */
+export interface QualityReviewDraft {
+  qualityReview: QualityReviewStatus;
+  qualityFlags: QualityFlag[];
+}
+
+export function createQualityReviewDraft(recording: Recording): QualityReviewDraft {
+  return {
+    qualityReview: recording.qualityReview,
+    // סדר קבוע, כדי שסימון והסרה של אותו דגל לא ייראו כשינוי.
+    qualityFlags: QUALITY_FLAGS.filter((flag) => recording.qualityFlags.includes(flag)),
+  };
+}
+
+/** בונה את השינוי של בקרת האיכות. שאר שדות ההקלטה נשמרים כפי שהם. */
+export function buildQualityReviewChanges(
+  recording: Recording,
+  draft: QualityReviewDraft,
+): DatasetChanges {
+  return {
+    recordings: [
+      {
+        ...recording,
+        qualityReview: draft.qualityReview,
+        qualityFlags: QUALITY_FLAGS.filter((flag) => draft.qualityFlags.includes(flag)),
+      },
+    ],
+  };
 }

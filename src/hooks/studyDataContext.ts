@@ -1,10 +1,12 @@
 import { createContext } from 'react';
 import type {
   DatasetChanges,
+  RecordHistory,
   RecordVersions,
   SaveOutcome,
   StudyDataset,
   SyncStatus,
+  WriteEntity,
   WriteFailureReason,
 } from '../models';
 
@@ -68,6 +70,11 @@ export interface StudyDataContextValue {
   reportUnsavedForm: (formId: string, isDirty: boolean) => void;
   /** יש טופס עם שינויים שלא נשמרו, או ששמירה מתבצעת כעת. */
   hasUnsavedWork: boolean;
+  /**
+   * היסטוריית השינויים של רשומה. בנתונים מקומיים – השינויים מתחילת ההפעלה; במסד
+   * הנתונים – יומן הביקורת, שרק מנהלי מחקר רשאים לקרוא (אחרת `restricted`).
+   */
+  getRecordHistory: (entity: WriteEntity, id: string) => Promise<RecordHistory>;
 }
 
 export const StudyDataContext = createContext<StudyDataContextValue | null>(null);

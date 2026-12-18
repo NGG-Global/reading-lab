@@ -37,7 +37,7 @@ export function WorkspaceHeaderStatus() {
 
   if (workspace.kind === 'demo') {
     return (
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <p
           className="hidden h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 lg:inline-flex"
           title="הנתונים נשמרים בזיכרון הדפדפן בלבד; אין חיבור לשרת או ל-Pupil Cloud"
