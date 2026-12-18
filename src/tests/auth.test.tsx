@@ -394,7 +394,8 @@ describe('sign-out', () => {
     expect(screen.getByRole('status')).toHaveTextContent('יצאת מהמערכת');
     expect(view.auth.signOutCalls).toHaveLength(1);
     expect(repository?.isDisposed).toBe(true);
-    await expect(repository?.getDataset()).resolves.toBeNull();
+    // המאגר ששוחרר אינו מחזיר עוד נתונים.
+    await expect(repository?.getDataset()).rejects.toMatchObject({ code: 'session_expired' });
     expect(screen.queryByText('012A')).not.toBeInTheDocument();
   });
 
@@ -450,8 +451,10 @@ describe('database mode', () => {
     await findResearchApp();
   });
 
-  it('is read-only: no editing, import, restore or export', async () => {
-    const view = renderDatabaseApp({ route: '/participants' });
+  it('is read-only for a viewer: no editing, import, restore or export', async () => {
+    const auth = new FakeAuthRepository();
+    auth.memberships = [membershipIn(STUDY_A, { role: 'viewer' })];
+    const view = renderDatabaseApp({ route: '/participants', auth });
     await signIn(view);
     expect(await screen.findByRole('region', { name: 'טבלת הנבדקים' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'הוספת נבדק' })).not.toBeInTheDocument();
@@ -467,7 +470,7 @@ describe('database mode', () => {
     const navigation = screen.getByRole('navigation', { name: 'ניווט ראשי' });
     await view.user.click(within(navigation).getByRole('link', { name: 'ייבוא וייצוא' }));
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'ייבוא וייצוא אינם זמינים במסד הנתונים' }),
+      await screen.findByRole('heading', { level: 2, name: 'ייבוא וייצוא אינם זמינים' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'ייבוא מקובץ CSV' })).not.toBeInTheDocument();
     expect(document.querySelector('input[type="file"]')).toBeNull();

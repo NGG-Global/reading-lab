@@ -69,7 +69,7 @@ export function AuthProvider({ services, createDemoRepository, children }: AuthP
   const handleAccessLostRef = useRef<(reason: AccessLostReason) => void>(() => undefined);
 
   const authorize = useCallback(
-    (user: AuthenticatedUser, study: AuthorizedStudy) => {
+    (user: AuthenticatedUser, study: AuthorizedStudy, canSwitchStudy: boolean) => {
       let repository: SessionScopedStudyRepository | null = null;
       repository = services.createStudyRepository(
         { studyId: study.studyId, membershipId: study.membershipId, role: study.role },
@@ -81,7 +81,14 @@ export function AuthProvider({ services, createDemoRepository, children }: AuthP
         },
       );
       sessionKeyRef.current += 1;
-      commit({ status: 'authorized', user, study, repository, sessionKey: sessionKeyRef.current });
+      commit({
+        status: 'authorized',
+        user,
+        study,
+        repository,
+        sessionKey: sessionKeyRef.current,
+        canSwitchStudy,
+      });
     },
     [commit, services],
   );
@@ -97,7 +104,7 @@ export function AuthProvider({ services, createDemoRepository, children }: AuthP
 
         const result = resolveStudyAccess(user, memberships, studies);
         if (result.kind === 'authorized') {
-          authorize(user, result.study);
+          authorize(user, result.study, false);
         } else if (result.kind === 'choose_study') {
           commit({ status: 'choosing', user, options: result.options });
         } else {
@@ -241,10 +248,17 @@ export function AuthProvider({ services, createDemoRepository, children }: AuthP
       const study = current.options.find((option) => option.membershipId === membershipId);
       if (!study) return;
       nextGeneration();
-      authorize(current.user, study);
+      authorize(current.user, study, current.options.length > 1);
     },
     [authorize, nextGeneration],
   );
+
+  const switchStudy = useCallback(() => {
+    const current = stateRef.current;
+    if (current.status !== 'authorized') return;
+    // מעבר למצב `resolving` משחרר את המאגר ומסיר את ממשק המחקר לפני כל בקשה.
+    void resolveAccess(current.user, nextGeneration());
+  }, [nextGeneration, resolveAccess]);
 
   const retryAccessCheck = useCallback(() => {
     const current = stateRef.current;
@@ -265,8 +279,17 @@ export function AuthProvider({ services, createDemoRepository, children }: AuthP
   }, [endSession]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ state, signIn, signOut, chooseStudy, retryAccessCheck, enterDemo, exitDemo }),
-    [state, signIn, signOut, chooseStudy, retryAccessCheck, enterDemo, exitDemo],
+    () => ({
+      state,
+      signIn,
+      signOut,
+      chooseStudy,
+      switchStudy,
+      retryAccessCheck,
+      enterDemo,
+      exitDemo,
+    }),
+    [state, signIn, signOut, chooseStudy, switchStudy, retryAccessCheck, enterDemo, exitDemo],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

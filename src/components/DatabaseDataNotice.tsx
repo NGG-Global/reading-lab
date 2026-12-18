@@ -10,7 +10,7 @@ interface DatabaseDataNoticeProps {
 
 /**
  * הודעה לנתונים שנקראו ממסד הנתונים. מציינת את סיווג המחקר כפי שהוגדר במסד, ואת
- * העובדה שהנתונים לקריאה בלבד ונמחקים מהזיכרון ביציאה.
+ * העובדה שהנתונים מוחזקים בדפדפן בזיכרון בלבד ונמחקים ממנו ביציאה.
  */
 export function DatabaseDataNotice({ study, actions }: DatabaseDataNoticeProps) {
   const isSynthetic = study.dataOrigin === 'synthetic';
@@ -44,8 +44,8 @@ export function DatabaseDataNotice({ study, actions }: DatabaseDataNoticeProps) 
           {isSynthetic
             ? 'המחקר מסווג במסד כמחקר עם נתונים סינתטיים, שאינם מייצגים נבדקים אמיתיים. '
             : null}
-          הנתונים מוצגים לקריאה בלבד לפי ההרשאה במחקר, מוחזקים בזיכרון הדפדפן בלבד ונמחקים ממנו
-          ביציאה מהמערכת.
+          הנתונים נשמרים במסד הנתונים המשותף לפי ההרשאה במחקר; בדפדפן הם מוחזקים בזיכרון בלבד
+          ונמחקים ממנו ביציאה מהמערכת או בהחלפת מחקר.
         </span>
       </p>
       {actions}

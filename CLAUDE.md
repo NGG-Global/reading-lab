@@ -17,11 +17,14 @@ read it before changing anything under `src/models/` or `src/services/`.
 Supabase was selected as the backend. Its database is designed in `supabase/`
 and documented in `docs/database-schema.md` – read that before changing any SQL.
 Phase 7 connects the application to it when the build is configured: email and
-password sign-in, access through an active study membership, and **read-only**
-access to the authorized study. Read `docs/authentication.md` before changing
-anything under `src/components/auth/`, the Supabase repositories or the build
-configuration. The database may hold synthetic data only until the security and
-ethics review has approved real data.
+password sign-in and access through an active study membership. Phase 8 makes it
+the shared, persistent store of the authorized study: viewers read, researchers
+create and update, administrators also archive, each save one transaction with
+optimistic locking. Read `docs/authentication.md` before changing anything under
+`src/components/auth/` or the build configuration, and `docs/shared-data.md`
+before changing the Supabase repositories, the provider's save path or the
+forms. The database may hold synthetic data only until the security and ethics
+review has approved real data.
 
 ## Tech stack
 
@@ -70,13 +73,14 @@ src/
                   (AuthProvider + AuthGate).
   ResearchApp.tsx The research interface (providers + routes), mounted per session.
   models/         Domain types only. No logic, no React.
-  repositories/   StudyRepository and AuthRepository interfaces; InMemoryStudyRepository;
-                  Supabase implementations (read-only), imported only by
+  repositories/   StudyRepository and AuthRepository interfaces; InMemoryStudyRepository
+                  (demo); Supabase implementations, imported only by
                   createSupabaseServices.ts, which main.tsx loads lazily.
   services/       Pure functions over models (summaries, sorting, demo data).
   hooks/          React hooks and the study-data context.
   components/     Reusable UI.
     auth/           AuthProvider, AuthGate, sign-in and access screens.
+    sync/           Connection state, last synchronisation, refresh, save feedback.
     brand/          Logo (vector paths traced from the original), loader, empty-state motif.
     layout/         App shell: sidebar, header, mobile drawer, navigation config.
     ui/             Generic primitives (Button, Card, Badge, Modal, Tabs, Field, ...).
@@ -84,6 +88,7 @@ src/
     dashboard/      Overview widgets, attention list, coverage map and charts.
     participants/   Participants table, filters, forms and the detail workspace.
     importExport/   Import wizard, CSV export and JSON backup cards.
+    tasks/          Task form dialog.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
   tests/          All tests and test helpers (`fixtures.ts` builds test records).
@@ -91,7 +96,8 @@ scripts/          Node scripts run in CI (build validation, setup.sql generator)
                   and their tests; `test-database.sh` for local database tests.
 supabase/         Database: migrations, generated setup.sql, bootstrap example, tests.
 docs/             Project documentation (`data-model.md`, `database-schema.md`,
-                  `supabase-setup.md`, `authentication.md`).
+                  `supabase-setup.md`, `authentication.md`, `shared-data.md`,
+                  `acceptance-phase8.md`).
 ```
 
 Dependency direction: `App/ResearchApp → pages → components → hooks → services →
@@ -135,9 +141,14 @@ The rules below are binding.
 ### Data access
 
 - The UI depends only on the `StudyRepository` interface
-  (`src/repositories/StudyRepository.ts`). Every method is asynchronous so a
-  network-backed implementation can replace the in-memory one without changing
-  any signature.
+  (`src/repositories/StudyRepository.ts`): `storage` (`local` | `shared`),
+  `getSnapshot()` (dataset, record versions, researcher codes, read time),
+  the `list*` readers, `refresh()`, `save(operations)` and `subscribe()`. Every
+  method is asynchronous.
+- `replaceDataset`, `applyChanges` and `clear` exist only on
+  `LocalStudyRepository` (the in-memory demo), guarded by `isLocalRepository()`.
+  The database repository never replaces or empties a study; there is no
+  delete operation anywhere.
 - The implementation is chosen in exactly one place: `src/main.tsx`, which
   passes an `AppMode` to `App`. In database mode `AuthProvider` creates one
   repository per authorized session through `DatabaseServices`; the demo
@@ -159,8 +170,27 @@ The rules below are binding.
 ### Editing
 
 - A user action is saved as one batch of `DatasetChanges` (`models/changes.ts`)
-  through `useStudyData().applyChanges(changes, description)`, which calls
-  `StudyRepository.applyChanges`. Components never mutate records.
+  through `useStudyData().applyChanges(changes, description)`, which returns a
+  `SaveOutcome` (`{ ok: true, createdIds }` or `{ ok: false, reason }`). The
+  provider turns the batch into create/update/archive operations
+  (`planWriteOperations`, `services/writePlan.ts`) for `StudyRepository.save`.
+  Components never mutate records.
+- **Optimistic concurrency.** Every record has a version. A record listed in
+  `DatasetChanges.expectedVersions` is an update of that version; any other
+  record is a create. A form must pass the versions it started from
+  (`withExpectedVersions(changes, baseVersions)`) for every existing record its
+  batch touches, or the save fails. A differing stored version is a `conflict`:
+  nothing is overwritten, the form keeps its content and offers to load the
+  latest version (`SaveFeedback`).
+- `useDraft(source, versions)` keeps `baseVersions` from when editing started.
+  A clean draft follows a changed source; a dirty draft keeps its content and
+  sets `isOutdated`, which disables saving. Call `markSaved()` after a
+  confirmed save. `useSaveAction` runs a save, keeps the failure reason and
+  offers `reloadLatest(reset)`; forms report their dirty state with
+  `useReportUnsaved` so sign-out, study switch and closing the tab warn first.
+- A save is shown as successful only after the repository confirmed it. One save
+  runs at a time (`busy` otherwise), so double submissions send nothing. At most
+  `MAX_OPERATIONS_PER_SAVE` (2,000) operations per save.
 - Each form has a string-based draft and three pure functions in
   `services/*Editing.ts`: create the draft, validate it, build the changes.
   Validation returns error codes (`models/validation.ts`); the Hebrew messages
@@ -171,7 +201,13 @@ The rules below are binding.
 - Records are archived (`archivedOn`), not deleted. Summaries are computed on
   `excludeArchived(dataset)`. Destructive actions ask for confirmation.
 - `undoLastChange()` restores the dataset as it was before the most recent
-  change. `localChangeCount` drives the temporary-changes notice in the shell.
+  change, in the demo workspace only. `localChangeCount` drives the
+  temporary-changes notice in the shell (demo only).
+- What the interface offers follows `useCapabilities()`
+  (`services/capabilities.ts`): demo – everything; database viewer or archived
+  study – read only; researcher – edit and import; admin – also archive.
+  Export, backup, restore, undo and demo data management are demo only.
+  `useCanEdit()` is `useCapabilities().canEdit`.
 - Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
   The selected participant is component state. Neither appears in the URL.
 - Recordings are edited as references and statuses. Do not add any upload of
@@ -184,9 +220,11 @@ The rules below are binding.
 Rules and assumptions are in `docs/data-model.md` ("Import, export and
 backup"). The points below are binding.
 
-- **Everything is local.** Files are read with `utils/files.ts` and written
-  with `utils/download.ts` (an in-memory `Blob`). No file or parsed record is
-  sent anywhere or stored in the browser.
+- **Files stay local.** Files are read with `utils/files.ts` and written with
+  `utils/download.ts` (an in-memory `Blob`). No file is uploaded or stored in
+  the browser. In the database workspace, only the validated, allowlisted
+  records of the preview are saved to the study, after a second explicit
+  confirmation, in one all-or-nothing call; export and backup stay demo only.
 - **Allowlist only.** Importable fields are listed in
   `services/importFields.ts`. A column that is not mapped to one of them is
   never read. Do not add free-text, name, contact or researcher-name fields.
@@ -212,7 +250,8 @@ backup"). The points below are binding.
 - **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
-  enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes.
+  enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
+  current version is 2 (task links); version 1 files are still accepted.
 - **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
   `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
 - `dataset.origin` is `synthetic` or `imported`; pages show
@@ -240,16 +279,20 @@ Full description: `docs/authentication.md`. The points below are binding.
 - **Sessions in memory only:** `persistSession: false`, `detectSessionInUrl:
   false`. Never add a storage adapter. Research data lives only in React state
   under `ResearchApp`, which is remounted for every session.
-- **Sign-out, expired session, revoked access** all dispose the repository and
-  unmount the research interface before anything else. Sign-out uses
-  `scope: 'local'`.
+- **Sign-out, expired session, revoked access and switching study** all
+  dispose the repository and unmount the research interface before anything
+  else. Sign-out uses `scope: 'local'`.
 - **No automatic fallback.** A failed database request shows an error with a
   retry; it never loads demo data. Demo mode opens only from the sign-in screen,
   on request, with its own in-memory repository and the demo-mode indicator.
-- **Read-only database mode.** `SupabaseStudyRepository` rejects writes; the
-  interface hides editing, archiving, import, export and restore when
-  `useCanEdit()` is false. Do not enable writing without the decisions listed in
-  `docs/authentication.md`.
+- **Role-based writes (Phase 8).** `SupabaseStudyRepository.save` re-checks the
+  membership, translates operations with `buildRpcChangeSet`
+  (`supabaseWrites.ts`: explicit columns, new UUIDs, story and researcher codes
+  resolved within the study, server-managed columns never sent) and calls the
+  database function `save_study_changes`. Errors are classified by code only
+  (`classifySaveError`); the server message is never shown or kept. After a save
+  only the affected records are re-read. Never trust a role from the client:
+  the database decides.
 - **Display name** is the researcher code; names and email addresses are never
   shown or kept in state.
 - Error messages are generic and never quote values, tokens or addresses.
@@ -277,7 +320,10 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   directly (recursion) or that is simply `true`.
 - **Functions** live in `private`, which is never exposed through the Data API,
   with `set search_path = ''` and fully qualified names. `SECURITY DEFINER` only
-  where a client must not hold the privilege itself.
+  where a client must not hold the privilege itself. The one exception is
+  `public.save_study_changes` (migration 0004): `SECURITY INVOKER`, static SQL,
+  `EXECUTE` for `authenticated` only, a version check on every update.
+  `scripts/supabase-setup.test.mjs` enforces that it stays the only one.
 - **The audit log is append-only** and stores column names, not values.
 - **No names or contact details** of participants or team members in any table;
   no scoring rules; `NULL` for unknown values; observed data is not rejected for
@@ -285,8 +331,9 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
 - **Every rule change needs a test** in `supabase/tests/rls-tests.sql`, run with
   `npm run test:db`. Tests use synthetic fixtures and roll back.
 - The frontend reaches Supabase only through `createSupabaseServices` with the
-  publishable key, read-only, under Row Level Security. Writing from the
-  frontend, storing real data, or relaxing the Content-Security-Policy further
+  publishable key, under Row Level Security; it writes only through
+  `save_study_changes`. Setting the repository variables for the published
+  site, storing real data, or relaxing the Content-Security-Policy further
   requires the security and ethics review noted under Phase 7.
 
 ### Routing
@@ -375,8 +422,8 @@ a data-origin notice (`DataOriginNotice`) on every page that displays records:
 the synthetic-data notice for demonstration data, and a local-file notice stating
 that only synthetic data may be used once a file was imported. In the database
 workspace the header shows the researcher code, study, role, the study's data
-classification and "read-only", and `DataOriginNotice` renders
-`DatabaseDataNotice`. Never present demo data as database data or the reverse.
+classification, the access mode (`accessModeLabel`) and the synchronisation
+state, and `DataOriginNotice` renders `DatabaseDataNotice`. Never present demo data as database data or the reverse.
 Keep these notices until real data handling has been designed and approved.
 
 ## Coding conventions
@@ -486,6 +533,14 @@ The visual system is defined as tokens in `src/index.css`:
   expired session, sign-out, missing configuration, unauthorized access and
   clearing data on sign-out are in `auth.test.tsx`. Never contact a real
   Supabase project from a test or a browser check; intercept requests instead.
+- Shared editing (Phase 8): `renderDatabaseApp` keeps one `FakeDatabase` per
+  study, shared by every render, so two "researchers" can edit the same records
+  (`saveAsOtherResearcher`, `nextSaveFailure`, `holdSave`). Roles, connection
+  states, conflicts, retained form content, duplicate submissions and import
+  into the database are in `sharedEditing.test.tsx`; the change set sent to the
+  database and error classification in `supabaseWrites.test.ts`
+  (`fakeSupabase.ts` records `rpc` calls); versioned saves in
+  `versionedWrites.test.ts`.
 
 ## Incremental development strategy
 
@@ -501,18 +556,20 @@ branch for review. Nothing is merged automatically.
 | 4     | Participant management: table, filters, detail workspace, editing        | Done    |
 | 5     | Local import, validation and export (processed in the browser only)      | Done    |
 | 6     | Database architecture on Supabase: schema, RLS, audit log, tests (SQL only) | Done |
-| 7     | Connecting the application: authentication, Supabase repository (read-only) | In review |
-| 8     | Tasks: create, assign, update; links to participants and recordings      | Planned |
+| 7     | Connecting the application: authentication, Supabase repository (read)  | In review |
+| 8     | Shared research data: role-based writes, versions, synchronisation, tasks | In review |
 | 9     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
-Phase 7 was implemented on a development branch:
-sign-in, membership-based access and read-only data, tested against mocks only.
-It must pass the security and ethics review before the repository variables are
-set for the published site, and before any real data is stored. Writing to the
-database and real data remain open. Phase 9 requires the same review before
-implementation.
+Phases 7 and 8 were implemented on a development branch: sign-in,
+membership-based access, and role-based shared editing through
+`save_study_changes`, tested against mocks and a local PostgreSQL only.
+Migration 0004 must be run on the Supabase project (`docs/supabase-setup.md`,
+section 11) and the two-account checklist in `docs/acceptance-phase8.md` passed.
+Both phases must pass the security and ethics review before the repository
+variables are set for the published site, and before any real data is stored.
+Phase 9 requires the same review before implementation.
 
 ### Open questions for the research team
 
@@ -539,8 +596,11 @@ These were decided provisionally in Phase 1 and should be confirmed:
 - The database decisions listed at the end of `docs/database-schema.md`
   (administrator-only archiving, the permitted characters of a participant
   code, researchers as study members, and others).
-- Phase 7: the researcher code as the displayed name, read-only database mode,
-  no password reset in the application, sign-in again after every reload, and
-  no export or backup of database data (see `docs/authentication.md`).
+- Phase 7: the researcher code as the displayed name, no password reset in the
+  application, sign-in again after every reload, and no export or backup of
+  database data (see `docs/authentication.md`).
+- Phase 8: one CDI-III questionnaire per child (not enforced by the database),
+  archiving of tasks, sessions and questionnaires from the interface, and
+  whether a periodic background refresh is wanted (see `docs/shared-data.md`).
 
 The complete list is in `docs/data-model.md`.

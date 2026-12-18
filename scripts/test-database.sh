@@ -9,7 +9,7 @@
 # Supabase and needs no credentials of any hosted project.
 #
 # What it verifies
-#   1. Migrations 0001-0003 apply cleanly, as a non-superuser owner role.
+#   1. Migrations 0001-0004 apply cleanly, as a non-superuser owner role.
 #   2. After 0001 alone the API roles have no access (no window between files).
 #   3. supabase/setup.sql produces exactly the same schema as the migrations.
 #   4. supabase/tests/rls-tests.sql passes on both installations.
@@ -67,7 +67,7 @@ for db in "$DB_MIGRATIONS" "$DB_SETUP"; do
   super -d "$db" -f supabase/tests/local/supabase-shim.sql
 done
 
-echo "== 1. Applying migrations 0001-0003"
+echo "== 1. Applying migrations 0001-0004"
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0001_initial_schema.sql
 
 echo "== 2. Access of the API roles after 0001 alone"
@@ -79,6 +79,7 @@ open_after_0001="$(super -d "$DB_MIGRATIONS" -At -c "
 
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0002_security_policies.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0003_audit_and_indexes.sql
+as_owner "$DB_MIGRATIONS" -f supabase/migrations/0004_transactional_writes.sql
 
 echo "== 3. setup.sql against the migrations"
 as_owner "$DB_SETUP" -f supabase/setup.sql

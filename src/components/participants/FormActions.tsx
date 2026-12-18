@@ -1,11 +1,16 @@
 import { useCanEdit } from '../../hooks/useWorkspace';
+import type { WriteFailureReason } from '../../models';
+import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
 
 interface FormActionsProps {
   isDirty: boolean;
   isBusy: boolean;
   hasErrors: boolean;
-  saveFailed: boolean;
+  failure: WriteFailureReason | null;
+  /** הרשומה השתנתה במקור בזמן העריכה. השמירה חסומה עד לטעינת הגרסה העדכנית. */
+  isOutdated?: boolean;
+  onReloadLatest?: () => void;
   saveLabel?: string;
   onCancel: () => void;
 }
@@ -15,7 +20,9 @@ export function FormActions({
   isDirty,
   isBusy,
   hasErrors,
-  saveFailed,
+  failure,
+  isOutdated = false,
+  onReloadLatest,
   saveLabel = 'שמירה',
   onCancel,
 }: FormActionsProps) {
@@ -32,20 +39,25 @@ export function FormActions({
           לא ניתן לשמור: יש לתקן את השדות המסומנים.
         </p>
       ) : null}
-      {saveFailed ? (
-        <p role="alert" className="text-sm text-danger-ink">
-          השמירה נכשלה. אפשר לנסות שוב.
-        </p>
-      ) : null}
+      <SaveFeedback
+        failure={failure}
+        isOutdated={isOutdated}
+        {...(onReloadLatest ? { onReloadLatest } : {})}
+      />
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" type="submit" disabled={!isDirty || isBusy}>
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={!isDirty || isBusy || isOutdated}
+          aria-busy={isBusy}
+        >
           {saveLabel}
         </Button>
         <Button onClick={onCancel} disabled={!isDirty || isBusy}>
           ביטול השינויים
         </Button>
         <p className="text-sm text-ink-2" role="status">
-          {isDirty ? 'יש שינויים שלא נשמרו.' : 'אין שינויים שלא נשמרו.'}
+          {isBusy ? 'השמירה מתבצעת…' : isDirty ? 'יש שינויים שלא נשמרו.' : 'אין שינויים שלא נשמרו.'}
         </p>
       </div>
     </div>

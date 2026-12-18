@@ -5,12 +5,41 @@ import type {
   Questionnaire,
   Recording,
   ResearchTask,
+  SaveReceipt,
   Session,
   Story,
   StudyDataset,
+  StudySnapshot,
+  WriteEntity,
+  WriteOperation,
 } from '../models';
 import { applyDatasetChanges } from './applyChanges';
-import type { SessionScopedStudyRepository, Unsubscribe } from './StudyRepository';
+import type {
+  LocalStudyRepository,
+  SessionScopedStudyRepository,
+  Unsubscribe,
+} from './StudyRepository';
+import { WriteError } from './WriteError';
+
+const LIST_OF: Record<WriteEntity, 'participants' | 'sessions' | 'conditions' | 'recordings' | 'questionnaires' | 'tasks'> = {
+  participant: 'participants',
+  session: 'sessions',
+  condition: 'conditions',
+  recording: 'recordings',
+  questionnaire: 'questionnaires',
+  task: 'tasks',
+};
+
+function recordIds(dataset: StudyDataset): string[] {
+  return [
+    ...dataset.participants,
+    ...dataset.sessions,
+    ...dataset.conditions,
+    ...dataset.recordings,
+    ...dataset.questionnaires,
+    ...dataset.tasks,
+  ].map((record) => record.id);
+}
 
 /**
  * מימוש בזיכרון בלבד.
@@ -18,13 +47,30 @@ import type { SessionScopedStudyRepository, Unsubscribe } from './StudyRepositor
  * הנתונים אינם נשמרים ב-localStorage, ב-IndexedDB או בכל אמצעי אחסון אחר,
  * ונמחקים עם רענון העמוד. כל קריאה מחזירה עותק, כך ששינוי בצד התצוגה
  * אינו משפיע על המקור.
+ *
+ * לכל רשומה גרסה, כמו במסד הנתונים: `save` מעדכן רשומה רק בגרסה שעליה התבסס
+ * השינוי, ושומר את כל הפעולות או אף אחת מהן.
  */
-export class InMemoryStudyRepository implements SessionScopedStudyRepository {
+export class InMemoryStudyRepository implements LocalStudyRepository, SessionScopedStudyRepository {
+  readonly storage = 'local' as const;
   private dataset: StudyDataset | null;
+  private versions = new Map<string, number>();
+  private syncedAt = new Date().toISOString();
   private readonly listeners = new Set<() => void>();
 
   constructor(initialDataset: StudyDataset | null = null) {
     this.dataset = initialDataset ? structuredClone(initialDataset) : null;
+    this.bumpVersions();
+  }
+
+  getSnapshot(): Promise<StudySnapshot | null> {
+    if (!this.dataset) return Promise.resolve(null);
+    return Promise.resolve({
+      dataset: structuredClone(this.dataset),
+      versions: Object.fromEntries(this.versions),
+      researcherCodes: null,
+      syncedAt: this.syncedAt,
+    });
   }
 
   getDataset(): Promise<StudyDataset | null> {
@@ -59,8 +105,65 @@ export class InMemoryStudyRepository implements SessionScopedStudyRepository {
     return Promise.resolve(structuredClone(this.dataset?.tasks ?? []));
   }
 
+  /** אין מקור חיצוני: הרענון מודיע למאזינים בלבד. */
+  refresh(): Promise<void> {
+    this.syncedAt = new Date().toISOString();
+    this.notify();
+    return Promise.resolve();
+  }
+
+  save(operations: readonly WriteOperation[]): Promise<SaveReceipt> {
+    const dataset = this.dataset;
+    if (!dataset) return Promise.reject(new WriteError('not_found', null, 'No dataset is loaded.'));
+
+    // כל הפעולות נבדקות לפני שמשהו משתנה: הכול או כלום.
+    const existing = new Set(recordIds(dataset));
+    const changes: DatasetChanges = { removedRecordingIds: [] };
+    for (const operation of operations) {
+      if (operation.kind === 'create') {
+        if (existing.has(operation.record.id)) {
+          return Promise.reject(new WriteError('duplicate', operation.record.id));
+        }
+        existing.add(operation.record.id);
+      } else {
+        const id = operation.kind === 'archive' ? operation.id : operation.record.id;
+        const current = this.versions.get(id);
+        if (current === undefined || !existing.has(id)) {
+          return Promise.reject(new WriteError('not_found', id));
+        }
+        if (current !== operation.expectedVersion) {
+          return Promise.reject(new WriteError('conflict', id));
+        }
+      }
+      if (operation.kind === 'archive') {
+        changes.removedRecordingIds?.push(operation.id);
+      } else {
+        const key = LIST_OF[operation.entity];
+        (changes[key] as { id: string }[] | undefined) ??= [];
+        (changes[key] as { id: string }[]).push(structuredClone(operation.record));
+      }
+    }
+
+    this.dataset = applyDatasetChanges(dataset, changes);
+    for (const operation of operations) {
+      if (operation.kind === 'archive') {
+        this.versions.delete(operation.id);
+      } else {
+        const id = operation.record.id;
+        this.versions.set(id, (this.versions.get(id) ?? 0) + 1);
+      }
+    }
+    this.notify();
+    const createdIds: Record<string, string> = {};
+    for (const operation of operations) {
+      if (operation.kind === 'create') createdIds[operation.record.id] = operation.record.id;
+    }
+    return Promise.resolve({ createdIds });
+  }
+
   replaceDataset(dataset: StudyDataset): Promise<void> {
     this.dataset = structuredClone(dataset);
+    this.bumpVersions();
     this.notify();
     return Promise.resolve();
   }
@@ -70,12 +173,14 @@ export class InMemoryStudyRepository implements SessionScopedStudyRepository {
       return Promise.reject(new Error('No dataset is loaded.'));
     }
     this.dataset = applyDatasetChanges(this.dataset, structuredClone(changes));
+    this.bumpVersions();
     this.notify();
     return Promise.resolve();
   }
 
   clear(): Promise<void> {
     this.dataset = null;
+    this.bumpVersions();
     this.notify();
     return Promise.resolve();
   }
@@ -83,6 +188,7 @@ export class InMemoryStudyRepository implements SessionScopedStudyRepository {
   /** משחרר את הנתונים ואת המאזינים, בלי להודיע להם (הרכיבים שהאזינו כבר אינם מוצגים). */
   dispose(): void {
     this.dataset = null;
+    this.versions.clear();
     this.listeners.clear();
   }
 
@@ -91,6 +197,19 @@ export class InMemoryStudyRepository implements SessionScopedStudyRepository {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /**
+   * לאחר החלפה כוללת של הנתונים כל רשומה מקבלת גרסה חדשה, כך שטופס שנפתח על
+   * המצב הקודם לא ידרוס את המצב החדש בשקט.
+   */
+  private bumpVersions(): void {
+    const next = new Map<string, number>();
+    for (const id of this.dataset ? recordIds(this.dataset) : []) {
+      next.set(id, (this.versions.get(id) ?? 0) + 1);
+    }
+    this.versions = next;
+    this.syncedAt = new Date().toISOString();
   }
 
   private notify(): void {

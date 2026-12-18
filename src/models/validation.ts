@@ -12,7 +12,9 @@ export type ValidationErrorCode =
   | 'must_be_whole'
   | 'percent_out_of_range'
   | 'percent_total'
-  | 'duplicate_language';
+  | 'duplicate_language'
+  /** קוד חוקר/ת שאינו חבר/ת צוות במחקר. */
+  | 'unknown_researcher';
 
 /** שגיאות לפי שם השדה. אובייקט ריק – הטופס תקין. */
 export type ValidationErrors = Record<string, ValidationErrorCode>;

@@ -89,7 +89,7 @@ export function ParticipantDetailPanel({
       {canEdit ? null : (
         <p className="mb-4 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm text-ink-2">
           <Lock size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
-          לקריאה בלבד: בגרסה זו לא ניתן לערוך נתונים ממסד הנתונים.
+          לקריאה בלבד: התפקיד שלך במחקר, או מצב המחקר, אינו מתיר עריכה.
         </p>
       )}
       <Tabs

@@ -149,7 +149,10 @@ export function validateChildDraft(
   return { ...errors, ...validateLanguageExposure(draft.languageExposure) };
 }
 
-export function validateFirstSessionDraft(draft: FirstSessionDraft): ValidationErrors {
+export function validateFirstSessionDraft(
+  draft: FirstSessionDraft,
+  allowedResearchers: readonly string[] | null = null,
+): ValidationErrors {
   const errors: ValidationErrors = {};
   if (draft.experimentDate.trim() === '') {
     errors['session.experimentDate'] = 'required';
@@ -160,6 +163,9 @@ export function validateFirstSessionDraft(draft: FirstSessionDraft): ValidationE
   if (researcherId !== '') {
     const researcherError = checkIdentifier(researcherId);
     if (researcherError) errors['session.researcherId'] = researcherError;
+    else if (allowedResearchers !== null && !allowedResearchers.includes(researcherId)) {
+      errors['session.researcherId'] = 'unknown_researcher';
+    }
   }
   return errors;
 }

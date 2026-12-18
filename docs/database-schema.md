@@ -8,13 +8,17 @@ the schema implements is described in [`data-model.md`](data-model.md).
 
 - The schema, the security policies, the audit log and the tests exist as SQL
   files in `supabase/`. They are run manually in the Supabase SQL Editor.
-- **Phase 7 connects the web application, read-only.** When the build is
-  configured with a project URL and publishable key, researchers sign in with
-  email and password, access is decided from their active `study_members` row,
-  and the application reads the authorized study through the Data API under the
-  policies below. It does not write to the database yet. Without configuration
-  the application remains the in-memory demonstration. See
+- **Phase 7 connects the web application.** When the build is configured with a
+  project URL and publishable key, researchers sign in with email and password,
+  access is decided from their active `study_members` row, and the application
+  reads the authorized study through the Data API under the policies below.
+  Without configuration the application remains the in-memory demonstration. See
   [`authentication.md`](authentication.md).
+- **Phase 8 writes to it.** Researchers and administrators save changes through
+  one function, `public.save_study_changes` (migration 0004), which runs with the
+  caller's rights under the same policies, grants and triggers, in one
+  transaction per user action, with optimistic locking on `version`. See
+  [`shared-data.md`](shared-data.md) and [below](#transactional-saves-migration-0004).
 - **Synthetic data only.** Every study is created with `data_origin =
   'synthetic'`, and the API cannot change that value. Real research data requires
   the security and ethics review named in `CLAUDE.md`.
@@ -26,14 +30,16 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0001_initial_schema.sql` | Tables, constraints, row stamping, deny-by-default lock |
 | `supabase/migrations/0002_security_policies.sql` | Membership helpers, guard triggers, RLS policies, grants |
 | `supabase/migrations/0003_audit_and_indexes.sql` | Audit log, append-only protection, indexes |
-| `supabase/setup.sql` | The three migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0004_transactional_writes.sql` | `public.save_study_changes`: one transaction per user action, version checks |
+| `supabase/setup.sql` | The four migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
 | `scripts/test-database.sh` | Runs all of the above against a disposable local PostgreSQL (`npm run test:db`) |
 | `scripts/supabase-setup.test.mjs` | Static checks, part of `npm run test` |
 
-Run **either** `setup.sql` **or** the three migrations, never both.
+Run **either** `setup.sql` **or** the migrations in order, never both. A project
+that already ran 0001–0003 needs only 0004.
 
 ## Entity-relationship diagram
 
@@ -275,9 +281,11 @@ a viewer in another.
    makes an archived study read-only.
 
 Role checks in the frontend only decide what the interface offers. They are not
-part of the security model. In Phase 7 the application is read-only for every
-role, and it re-reads the membership before each load to notice a suspension or a
-role change (see [`authentication.md`](authentication.md)).
+part of the security model. Since Phase 8 the interface offers editing to
+researchers and administrators and archiving to administrators only; viewers and
+members of an archived study read only. It re-reads the membership before each
+load and each save to notice a suspension or a role change (see
+[`authentication.md`](authentication.md)).
 
 ### The `service_role`
 
@@ -336,6 +344,45 @@ the record and reports the conflict. As a second line of defence, an update
 whose payload carries a `version` different from the stored one is rejected with
 `version_conflict` (SQLSTATE `P0001`).
 
+### Transactional saves (migration 0004)
+
+The application does not issue the statements above itself. It sends every user
+action as one call to
+
+```sql
+public.save_study_changes(p_study_id uuid, p_operations jsonb) returns void
+```
+
+- **`SECURITY INVOKER`, `set search_path = ''`.** The function runs with the
+  caller's rights: every insert and update inside it passes the same RLS
+  policies, column grants and triggers (row stamping, archive guard, the three
+  condition rows of a new session, audit log) as a direct request. It grants
+  nothing the caller does not already hold.
+- **Exposed on purpose.** It is the only function in `public`, because the Data
+  API can call functions only in exposed schemas. `EXECUTE` is revoked from
+  everyone and granted to `authenticated` only. `scripts/supabase-setup.test.mjs`
+  fails if another function appears outside `private`, or if this one loses
+  `SECURITY INVOKER`, its empty `search_path` or its grants.
+- **Role from the database.** The function first requires the study to be in
+  `private.writable_study_ids()`; nothing in the request names a role.
+- **Operations.** An array of 1–2,000 objects `{entity, kind, id, version,
+  values}`. `entity` is one of `participant`, `session`, `condition`,
+  `recording`, `questionnaire`, `task`; `kind` is `create`, `update`, `archive`
+  (recordings) or `initialize` (the condition rows of a session created in the
+  same call). Values are read with `jsonb_populate_record` into explicit column
+  lists; there is no dynamic SQL. The client chooses the `uuid` of a new record,
+  so later operations in the same call can refer to it.
+- **Versions.** Every update and archive names the version it was based on. A
+  different stored version raises `RLC01` with the entity and id in `DETAIL`; a
+  record that is not in the study, or not visible, raises `RLN01`. Either rolls
+  back the whole call.
+- **Errors** the client classifies: `22023` malformed change set, `42501` no
+  write access, `23505` duplicate (for example an existing participant code),
+  `23503`/`23514`/`22P02`/`22007` constraint or type errors. The client never
+  shows the server's message.
+- **No delete, no bulk replace.** The function offers no delete operation and no
+  way to replace or empty a study.
+
 ## Indexes
 
 Beyond primary keys and unique constraints: the membership lookup used by every
@@ -353,7 +400,8 @@ by the application and are **not** rejected by the database.
 <a id="mapping-to-the-application-model"></a>
 
 The read path is implemented in `src/repositories/supabaseRows.ts`
-(`mapStudyDataset`). Columns are selected explicitly, never with `*`.
+(`mapStudyRows`), the write path in `src/repositories/supabaseWrites.ts`
+(`buildRpcChangeSet`). Columns are selected explicitly, never with `*`.
 
 | TypeScript (`src/models/`) | Database |
 | -------------------------- | -------- |
@@ -392,10 +440,13 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 166 tests in ten groups: installation
+`supabase/tests/rls-tests.sql` holds 199 tests in eleven groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
-relationships and data integrity. Each test runs with the database role and JWT
+relationships, data integrity and saving changes through
+`save_study_changes` (roles, suspended and anonymous members, cross-study
+identifiers, version conflicts, rollback of a failing call, condition
+initialisation, archive rules, server-managed columns). Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 
@@ -432,8 +483,8 @@ grants everything by default, which is the least favourable case.
 ## Decisions to confirm with the research team
 
 1. **Archiving is reserved for administrators**, as the brief requires. The
-   demonstration interface offers archiving to everyone; in database mode the
-   interface is read-only for now, and writing will have to follow the role.
+   demonstration interface offers archiving to everyone; in database mode it is
+   offered to administrators only.
 2. **Participant codes** accept Latin letters, digits, hyphen and underscore, up
    to 32 characters. The current participant form is more permissive.
 3. **Codes that differ only by leading zeros or case** (`007` / `7`) are allowed
@@ -447,5 +498,8 @@ grants everything by default, which is the least favourable case.
    documented deviation or a duplicate reference can be stored and reported.
 7. **Language exposure is a validated `jsonb` column**, not a child table.
 8. **A membership cannot be removed physically**, only suspended.
-9. **Tasks** are part of the schema; the task features of the interface are
-   still to be built.
+9. **Tasks** can be created and edited in the interface since Phase 8 (title,
+   category, status, due date, assignee by researcher code, optional links to a
+   child and a recording). Archiving tasks is not offered yet.
+10. **One CDI-III questionnaire per child** is expected, but the database does
+    not enforce it.

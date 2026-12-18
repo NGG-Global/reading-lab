@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import indexHtml from '../../index.html?raw';
-import type { StudyRepository } from '../repositories';
+import type { StudySnapshot } from '../models';
+import { InMemoryStudyRepository } from '../repositories';
 import { DEMO_DYAD_COUNT, generateDemoDataset } from '../services/demoData';
 import { computeStudySummary } from '../services/studySummary';
 import { renderApp } from './renderApp';
@@ -213,41 +214,23 @@ describe('dashboard', () => {
   });
 
   it('reports a failure to load demonstration data', async () => {
-    const repository: StudyRepository = {
-      getDataset: () => Promise.resolve(null),
-      listStories: () => Promise.resolve([]),
-      listParticipants: () => Promise.resolve([]),
-      listSessions: () => Promise.resolve([]),
-      listConditions: () => Promise.resolve([]),
-      listRecordings: () => Promise.resolve([]),
-      listQuestionnaires: () => Promise.resolve([]),
-      listTasks: () => Promise.resolve([]),
-      replaceDataset: () => Promise.reject(new Error('unavailable')),
-      applyChanges: () => Promise.resolve(),
-      clear: () => Promise.resolve(),
-      subscribe: () => () => undefined,
-    };
-    const { user } = renderApp({ repository });
+    class FailingRepository extends InMemoryStudyRepository {
+      override replaceDataset(): Promise<void> {
+        return Promise.reject(new Error('unavailable'));
+      }
+    }
+    const { user } = renderApp({ repository: new FailingRepository() });
     await user.click(await screen.findByRole('button', { name: 'טעינת נתוני הדגמה' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('טעינת נתוני ההדגמה נכשלה');
   });
 
   it('shows an error message when the data cannot be read', async () => {
-    const repository: StudyRepository = {
-      getDataset: () => Promise.reject(new Error('unavailable')),
-      listStories: () => Promise.resolve([]),
-      listParticipants: () => Promise.resolve([]),
-      listSessions: () => Promise.resolve([]),
-      listConditions: () => Promise.resolve([]),
-      listRecordings: () => Promise.resolve([]),
-      listQuestionnaires: () => Promise.resolve([]),
-      listTasks: () => Promise.resolve([]),
-      replaceDataset: () => Promise.resolve(),
-      applyChanges: () => Promise.resolve(),
-      clear: () => Promise.resolve(),
-      subscribe: () => () => undefined,
-    };
-    renderApp({ repository });
+    class UnreadableRepository extends InMemoryStudyRepository {
+      override getSnapshot(): Promise<StudySnapshot | null> {
+        return Promise.reject(new Error('unavailable'));
+      }
+    }
+    renderApp({ repository: new UnreadableRepository() });
     expect(await screen.findByRole('alert')).toHaveTextContent('לא ניתן היה לקרוא את הנתונים');
   });
 });

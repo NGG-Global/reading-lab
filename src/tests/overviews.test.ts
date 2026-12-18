@@ -7,7 +7,7 @@ describe('sortTasks', () => {
     id: string,
     status: ResearchTask['status'],
     dueOn: string | null,
-  ): ResearchTask => ({ id, title: id, category: 'sessions', status, dueOn });
+  ): ResearchTask => ({ id, title: id, category: 'sessions', status, dueOn, assigneeId: null, participantId: null, recordingId: null });
 
   it('orders by status, then by due date, with undated tasks last', () => {
     const sorted = sortTasks([

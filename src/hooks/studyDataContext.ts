@@ -1,45 +1,73 @@
 import { createContext } from 'react';
-import type { DatasetChanges, StudyDataset } from '../models';
+import type {
+  DatasetChanges,
+  RecordVersions,
+  SaveOutcome,
+  StudyDataset,
+  SyncStatus,
+  WriteFailureReason,
+} from '../models';
 
 export type StudyDataStatus = 'loading' | 'ready' | 'error';
+
+export interface SyncState {
+  status: SyncStatus;
+  /** מועד הקריאה המוצלחת האחרונה מהמקור (ISO, כולל שעה). `null` – טרם נקרא. */
+  lastSyncedAt: string | null;
+}
 
 export interface StudyDataContextValue {
   status: StudyDataStatus;
   /** `null` כאשר לא נטענו נתונים. */
   dataset: StudyDataset | null;
-  /** טעינה חוזרת של הנתונים לאחר תקלה. אינה מחליפה את מקור הנתונים. */
+  /** גרסת כל רשומה בתמונת המצב המוצגת. טופס שומר את הגרסאות שעליהן התבסס. */
+  versions: RecordVersions;
+  /** קודי החוקרים במחקר; `null` – הרשימה אינה מוגבלת (נתונים מקומיים). */
+  researcherCodes: readonly string[] | null;
+  /** `local` – נתונים בזיכרון הדפדפן בלבד; `shared` – מסד הנתונים המשותף. */
+  storage: 'local' | 'shared';
+  /** מצב הסנכרון עם מסד הנתונים (רלוונטי לנתונים משותפים). */
+  sync: SyncState;
+  /** קורא מחדש את הנתונים מהמקור. הנתונים המוצגים נשארים אם הקריאה נכשלה. */
+  refresh: () => Promise<void>;
+  /** טעינה חוזרת של הנתונים לאחר תקלה בטעינה הראשונה. אינה מחליפה את מקור הנתונים. */
   retryLoad: () => void;
-  /** פעולת טעינה או ניקוי נמצאת בעיצומה. */
+  /** פעולה (שמירה, טעינה או ניקוי) נמצאת בעיצומה. כפתורי שמירה מושבתים בזמן זה. */
   isBusy: boolean;
-  /** הודעת שגיאה להצגה למשתמש, אם הפעולה האחרונה נכשלה. */
+  /** הודעת שגיאה של פעולה מקומית (טעינת נתוני הדגמה, ניקוי, שחזור, ביטול). */
   actionError: string | null;
+  /** סיבת הכישלון של השמירה האחרונה, או `null`. */
+  lastSaveFailure: WriteFailureReason | null;
+  /** נתונים מקומיים בלבד. */
   loadDemoData: () => Promise<void>;
+  /** נתונים מקומיים בלבד. */
   clearData: () => Promise<void>;
   /**
-   * מיישם אצוות שינויים ושומר את המצב הקודם לצורך ביטול.
-   * מחזיר `true` אם השינוי נשמר.
+   * שומר אצוות שינויים של פעולת משתמש אחת. ההצלחה מדווחת רק לאחר שמקור הנתונים
+   * אישר את השמירה. שמירה נוספת בזמן שמירה נדחית (`busy`) ואינה נשלחת.
    */
-  applyChanges: (changes: DatasetChanges, description: string) => Promise<boolean>;
+  applyChanges: (changes: DatasetChanges, description: string) => Promise<SaveOutcome>;
   /**
-   * מיישם שינויים שנבנו בייבוא מקובץ. כאשר לא נטענו נתונים, השינויים מיושמים על
-   * מערך ריק שמקורו `imported`. מחזיר `true` אם הייבוא נשמר.
+   * שומר רשומות חדשות שנבנו בייבוא מקובץ. בנתונים מקומיים, כאשר לא נטענו נתונים,
+   * השינויים מיושמים על מערך ריק שמקורו `imported`.
    */
-  importChanges: (changes: DatasetChanges, description: string) => Promise<boolean>;
-  /**
-   * מחליף את כלל הנתונים במערך ששוחזר מקובץ גיבוי. המצב הקודם נשמר לצורך ביטול.
-   * מחזיר `true` אם השחזור בוצע.
-   */
+  importChanges: (changes: DatasetChanges, description: string) => Promise<SaveOutcome>;
+  /** נתונים מקומיים בלבד: מחליף את כלל הנתונים במערך ששוחזר מקובץ גיבוי. */
   restoreDataset: (dataset: StudyDataset, description: string) => Promise<boolean>;
-  /** תיאור השינוי האחרון שניתן לבטל, או `null`. */
+  /** תיאור השינוי האחרון שניתן לבטל, או `null`. בנתונים משותפים אין ביטול. */
   lastChange: string | null;
-  /** מבטל את השינוי המקומי האחרון. */
+  /** נתונים מקומיים בלבד: מבטל את השינוי האחרון. */
   undoLastChange: () => Promise<void>;
-  /** מספר השינויים המקומיים שבוצעו מאז טעינת הנתונים. השינויים נשמרים בזיכרון בלבד. */
+  /** מספר השינויים המקומיים שבוצעו מאז טעינת הנתונים. בנתונים משותפים – 0. */
   localChangeCount: number;
-  /** יש בזיכרון שינויים שאינם כלולים באף קובץ גיבוי שהורד. */
+  /** יש בזיכרון שינויים מקומיים שאינם כלולים באף קובץ גיבוי שהורד. */
   hasUnexportedChanges: boolean;
   /** מסמן שהמצב הנוכחי נכלל בקובץ גיבוי מלא שהורד זה עתה. */
   markExported: () => void;
+  /** טופס מדווח שיש בו שינויים שלא נשמרו, כדי שהדפדפן יזהיר לפני סגירת העמוד. */
+  reportUnsavedForm: (formId: string, isDirty: boolean) => void;
+  /** יש טופס עם שינויים שלא נשמרו, או ששמירה מתבצעת כעת. */
+  hasUnsavedWork: boolean;
 }
 
 export const StudyDataContext = createContext<StudyDataContextValue | null>(null);

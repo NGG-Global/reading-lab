@@ -62,8 +62,8 @@ describe('duplicate identifiers', () => {
     dataset.questionnaires.push(questionnaire('Q1', 'RL-C-001'));
     dataset.stories.push({ id: 'no_matter_what', titleHe: 'עותק', titleEn: 'Copy' });
     dataset.tasks.push(
-      { id: 'T1', title: 'א', category: 'sessions', status: 'open', dueOn: null },
-      { id: 'T1', title: 'ב', category: 'sessions', status: 'open', dueOn: null },
+      { id: 'T1', title: 'א', category: 'sessions', status: 'open', dueOn: null, assigneeId: null, participantId: null, recordingId: null },
+      { id: 'T1', title: 'ב', category: 'sessions', status: 'open', dueOn: null, assigneeId: null, participantId: null, recordingId: null },
     );
 
     const duplicates = validateDataset(dataset).filter((issue) => issue.code === 'duplicate_id');
@@ -93,7 +93,7 @@ describe('duplicate identifiers', () => {
 
   it('allows the same identifier in different kinds of record', () => {
     const dataset = validDataset();
-    dataset.tasks.push({ id: 'S1', title: 'א', category: 'sessions', status: 'open', dueOn: null });
+    dataset.tasks.push({ id: 'S1', title: 'א', category: 'sessions', status: 'open', dueOn: null, assigneeId: null, participantId: null, recordingId: null });
     expect(validateDataset(dataset)).toEqual([]);
   });
 });

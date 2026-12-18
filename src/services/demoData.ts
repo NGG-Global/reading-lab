@@ -28,7 +28,7 @@ import type {
   TaskCategory,
   TaskStatus,
 } from '../models';
-import type { StudyRepository } from '../repositories';
+import type { LocalStudyRepository } from '../repositories';
 import { addDays, diffInDays, toIsoDate } from '../utils/dates';
 import { createSeededRandom, type SeededRandom } from '../utils/random';
 import { summarizeParticipation } from './sessionConditions';
@@ -880,6 +880,9 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     category: template.category,
     status: template.status,
     dueOn: template.dueInDays === null ? null : addDays(referenceDate, template.dueInDays),
+    assigneeId: null,
+    participantId: null,
+    recordingId: null,
   }));
 
   return {
@@ -901,7 +904,7 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
 
 /** טוען נתוני הדגמה סינתטיים אל מאגר הנתונים, במקום הנתונים הקיימים. */
 export async function loadDemoData(
-  repository: StudyRepository,
+  repository: LocalStudyRepository,
   options: DemoDatasetOptions = {},
 ): Promise<void> {
   await repository.replaceDataset(generateDemoDataset(options));

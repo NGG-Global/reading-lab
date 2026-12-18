@@ -1,4 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { useReportUnsaved } from '../../hooks/useReportUnsaved';
+import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import type { CounterbalancingOrder, StudyDataset, ValidationErrors } from '../../models';
@@ -12,6 +14,7 @@ import {
 import { hasErrors } from '../../services/validationErrors';
 import { toIsoDate } from '../../utils/dates';
 import { COUNTERBALANCING_ORDER_LABELS } from '../../utils/labels';
+import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { Modal } from '../ui/Modal';
@@ -38,22 +41,25 @@ export function AddParticipantDialog({
   onClose,
   onCreated,
 }: AddParticipantDialogProps) {
-  const { applyChanges, isBusy } = useStudyData();
+  const { researcherCodes } = useStudyData();
+  const { save, failure, isBusy } = useSaveAction();
+  // במסד הנתונים: רק קודי חוקרים פעילים במחקר.
+  const researcherOptions = researcherCodes ?? researcherIds;
   const initialDraft = useMemo(() => createChildDraft(null, toIsoDate(new Date())), []);
   const [draft, setDraft] = useState(initialDraft);
   const [withSession, setWithSession] = useState(false);
   const [sessionDraft, setSessionDraft] = useState(createFirstSessionDraft);
   const [errors, setErrors] = useState<ValidationErrors>({});
-  const [saveFailed, setSaveFailed] = useState(false);
 
   const isDirty = draft !== initialDraft || withSession;
   const { guard, dialog } = useUnsavedGuard(isDirty);
+  useReportUnsaved(isDirty);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextErrors = {
       ...validateChildDraft(draft, dataset, null),
-      ...(withSession ? validateFirstSessionDraft(sessionDraft) : {}),
+      ...(withSession ? validateFirstSessionDraft(sessionDraft, researcherCodes) : {}),
     };
     setErrors(nextErrors);
     if (hasErrors(nextErrors)) {
@@ -66,12 +72,9 @@ export function AddParticipantDialog({
       draft,
       withSession ? sessionDraft : null,
     );
-    void applyChanges(changes, `נוסף הנבדק ${draft.code.trim()}`).then((saved) => {
-      if (saved) {
-        onCreated(childId);
-      } else {
-        setSaveFailed(true);
-      }
+    // רשומות חדשות בלבד; בכישלון החלון נשאר פתוח והפרטים שהוזנו נשמרים בו.
+    void save(changes, `נוסף הנבדק ${draft.code.trim()}`).then((outcome) => {
+      if (outcome.ok) onCreated(outcome.createdIds[childId] ?? childId);
     });
   };
 
@@ -93,7 +96,7 @@ export function AddParticipantDialog({
           >
             ביטול
           </Button>
-          <Button variant="primary" type="submit" form={formId} disabled={isBusy}>
+          <Button variant="primary" type="submit" form={formId} disabled={isBusy} aria-busy={isBusy}>
             שמירת הנבדק
           </Button>
         </>
@@ -105,11 +108,7 @@ export function AddParticipantDialog({
             לא ניתן לשמור: יש לתקן את השדות המסומנים.
           </p>
         ) : null}
-        {saveFailed ? (
-          <p role="alert" className="text-sm text-danger-ink">
-            שמירת הנבדק נכשלה. אפשר לנסות שוב.
-          </p>
-        ) : null}
+        <SaveFeedback failure={failure} />
 
         <ChildFields draft={draft} errors={errors} onChange={setDraft} />
 
@@ -165,7 +164,7 @@ export function AddParticipantDialog({
                       className={INPUT_CLASS}
                     />
                     <datalist id="add-participant-researchers">
-                      {researcherIds.map((id) => (
+                      {researcherOptions.map((id) => (
                         <option key={id} value={id} />
                       ))}
                     </datalist>

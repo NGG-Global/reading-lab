@@ -1,4 +1,5 @@
 import { useContext } from 'react';
+import { capabilitiesForStudy, LOCAL_CAPABILITIES, type Capabilities } from '../services/capabilities';
 import { WorkspaceContext, type Workspace } from './workspaceContext';
 
 /** סביבת העבודה הפעילה (הדגמה או מסד הנתונים). יש להשתמש בתוך `ResearchApp`. */
@@ -11,9 +12,15 @@ export function useWorkspace(): Workspace {
 }
 
 /**
- * האם הממשק מציע עריכה. במצב מסד הנתונים הנתונים מוצגים לקריאה בלבד בגרסה זו,
- * לכל התפקידים. זוהי החלטת ממשק בלבד; ההרשאות עצמן נאכפות במסד.
+ * הפעולות שהממשק מציע בסביבת העבודה הפעילה. במסד הנתונים – לפי התפקיד שהמסד החזיר
+ * עבור רשומת החברות; ההרשאות עצמן נאכפות בשרת.
  */
+export function useCapabilities(): Capabilities {
+  const workspace = useWorkspace();
+  return workspace.kind === 'demo' ? LOCAL_CAPABILITIES : capabilitiesForStudy(workspace.study);
+}
+
+/** האם הממשק מציע יצירה ועדכון של נתוני מחקר. */
 export function useCanEdit(): boolean {
-  return useWorkspace().kind === 'demo';
+  return useCapabilities().canEdit;
 }

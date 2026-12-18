@@ -1,0 +1,252 @@
+# Shared research data (Phase 8)
+
+Phase 8 turns the database workspace from read-only into a shared, persistent
+workspace: researchers and administrators create and update research records in
+the Supabase database, and every member of the study sees the same data. The
+in-memory repository remains for the explicit demo mode only.
+
+This document describes the write path, synchronisation, concurrent editing and
+the role model as the application implements them. The database side is
+described in [`database-schema.md`](database-schema.md); sign-in and access in
+[`authentication.md`](authentication.md). The Hebrew manual acceptance checklist
+is [`acceptance-phase8.md`](acceptance-phase8.md).
+
+> The database may hold **synthetic data only** until the security and ethics
+> review has approved real data. Phase 8 does not change that rule.
+
+## 1. What changed
+
+| Area | Before (Phase 7) | Phase 8 |
+| ---- | ---------------- | ------- |
+| Database mode | Read-only for every role | Viewer reads; researcher creates and updates; admin also archives |
+| Writes | Rejected by the repository | One transaction per user action through `public.save_study_changes` |
+| Concurrency | – | Optimistic locking on the existing `version` column of every record |
+| Synchronisation | Load once | Manual refresh, targeted re-read after saves, refresh when the browser is back online, status in the header |
+| Import | Demo only | Also into the database, for researchers and admins, create-only, with an extra confirmation |
+| Tasks | Read-only list | Create, edit, assign to a researcher code, link to a child and a recording |
+| Export / backup | Demo only | Unchanged: demo only (open decision) |
+
+## 2. Repository contract
+
+`src/repositories/StudyRepository.ts` defines three interfaces:
+
+- **`StudyRepository`** – what every page uses: `storage` (`local` or `shared`),
+  `getSnapshot()`, `getDataset()`, the `list*` readers, `refresh()`,
+  `save(operations)` and `subscribe()`.
+- **`LocalStudyRepository`** – adds `replaceDataset`, `applyChanges` and `clear`.
+  Only the in-memory repository implements it; `isLocalRepository()` guards every
+  call. The Supabase repository has **no** method that replaces or empties the
+  dataset.
+- **`SessionScopedStudyRepository`** – adds `dispose()`.
+
+A snapshot (`StudySnapshot`, `src/models/sync.ts`) carries the dataset, the
+version of every record, the active researcher codes of the study (`null` in
+local mode) and the time it was read.
+
+### Write operations
+
+`save()` takes a list of `WriteOperation`s:
+
+| Kind | Meaning |
+| ---- | ------- |
+| `create` | A new record. In the database it receives a new UUID; references to it inside the same batch are translated. |
+| `update` | An existing record, **with the version the edit was based on**. |
+| `archive` | Archiving a recording reference (admin only in the database). |
+
+There is no delete operation and no operation that replaces or clears the
+dataset. `planWriteOperations()` (`src/services/writePlan.ts`) turns the
+`DatasetChanges` a form builds into operations: a record with an entry in
+`DatasetChanges.expectedVersions` becomes an update, any other record a create.
+A record that exists but is sent without a version is therefore sent as a create,
+which both repositories reject – so a form that forgets the version fails loudly
+instead of overwriting.
+
+One save carries at most 2,000 operations (`MAX_OPERATIONS_PER_SAVE`, the same
+limit as the database function). A larger import is refused before anything is
+sent, with a message asking to split the file.
+
+## 3. The database write path
+
+`SupabaseStudyRepository.save()`:
+
+1. Loads the study if it was not loaded yet.
+2. Translates the operations locally (`buildRpcChangeSet`,
+   `src/repositories/supabaseWrites.ts`): explicit columns only; new records get
+   `crypto.randomUUID()`; story codes and researcher codes are mapped to the row
+   identifiers of the study; an unknown code fails with `unknown_reference`
+   before anything is sent. Columns the server manages (`study_id`, `version`,
+   `created_*`, `updated_*`, `archived_*`) are never sent.
+3. Verifies that the membership is still active and the role unchanged.
+4. Calls `client.rpc('save_study_changes', { p_study_id, p_operations })` with
+   the user's own session and the publishable key – under Row Level Security.
+5. Classifies a rejection by its code only (`classifySaveError`); the server
+   message is never shown, logged or stored.
+6. After success, re-reads **only the affected records** (by id, in chunks of
+   50, filtered by `study_id`); more than 150 affected records trigger a full
+   reload. A failed re-read does not turn a confirmed save into a failure.
+
+Loads and saves run one after another (a promise queue), so an older read can
+never overwrite the result of a newer save.
+
+### The database function
+
+`public.save_study_changes(p_study_id uuid, p_operations jsonb)` is defined in
+`supabase/migrations/0004_transactional_writes.sql`:
+
+- `SECURITY INVOKER` and `set search_path = ''`: it runs with the caller's
+  rights, so every statement inside it is subject to the same RLS policies,
+  column grants and triggers as a direct request. It grants no privilege.
+- `EXECUTE` is revoked from `PUBLIC`, `anon` and `service_role` and granted to
+  `authenticated` only.
+- It checks first that the study is writable for the caller
+  (`private.writable_study_ids()`); the role is read from `study_members` in the
+  database and never from the request.
+- Static SQL only (no dynamic SQL), explicit column lists, values read through
+  `jsonb_populate_record`.
+- Every update and archive names the expected version. A row whose version
+  differs raises `RLC01` (conflict); a row that is not in the study raises
+  `RLN01`. One failing operation rolls back the whole call.
+- The three condition rows of a new session are created by the existing trigger;
+  the function updates them in the same call (`initialize`), so clients still
+  have no `INSERT` on `experimental_conditions`.
+- Archiving and restoring still go through the `guard_archive` trigger: admin
+  only, with the server's time and actor.
+
+It is the one function in the `public` schema. That is a deliberate exception to
+the rule that functions live in `private`: a function must be in an exposed
+schema to be callable through the Data API, and it is safe because it runs with
+the caller's rights. `scripts/supabase-setup.test.mjs` fails if any other
+function appears outside `private`, or if this one loses `SECURITY INVOKER`,
+its grants or its empty `search_path`.
+
+## 4. Synchronisation and connection states
+
+`StudyDataProvider` keeps the latest snapshot and a sync state, shown in the
+header (`SyncIndicator`) in Hebrew, each with its own icon shape:
+
+| State | Label | When |
+| ----- | ----- | ---- |
+| `connected` | מחובר | Data loaded and no operation running |
+| `syncing` | מסנכרן | Loading, refreshing or saving |
+| `saved` | נשמר בהצלחה | Shown for four seconds **after the database confirmed** a save |
+| `save_error` | שגיאה בשמירה | The database rejected a save |
+| `offline` | אין חיבור | A request could not reach the server, or the browser reports offline |
+
+The header also shows the time of the last successful read and a manual refresh
+button. The data is re-read:
+
+- after every confirmed save (affected records only);
+- after a conflict, a duplicate or a missing record (full reload, so the latest
+  version can be shown);
+- when the user presses refresh;
+- when the browser reports that the connection is back.
+
+There is no background polling. A change by another researcher appears after a
+refresh, after one's own next save, or when a save conflicts with it.
+
+## 5. Concurrent editing
+
+Every form keeps the versions of the records it edits from the moment editing
+started (`useDraft(source, versions)`, `src/hooks/useDraft.ts`):
+
+- If the record changes in the source while the form has no unsaved changes, the
+  form follows it.
+- If the form has unsaved changes, they are **kept**, together with the original
+  versions, and `isOutdated` is set. The form shows a Hebrew explanation, disables
+  saving and offers **"טעינת הגרסה העדכנית"**, which discards the edit and loads
+  the latest version.
+- If two researchers save the same record, the second save is rejected by the
+  database (`RLC01`) and shown the same way. Nothing is overwritten silently.
+- After a confirmed save the form takes the stored version (`markSaved`).
+
+Forms send the versions of every record their batch touches: a child and its
+caregiver; a session and its three conditions; a recording; a questionnaire; a
+task. Archiving uses the version currently displayed.
+
+## 6. Errors and feedback
+
+- A failed save leaves the form content in place; dialogs stay open.
+- While a save runs, save buttons are disabled; a second save request is refused
+  without being sent (`busy`), so a double click or a repeated Enter sends one
+  request.
+- While the browser reports that it is offline, a save is not sent at all; the
+  form shows the "no connection" message at once and keeps its content.
+- Reads (load, refresh, the membership check) are retried by the Supabase client
+  library on network errors – three times, after 1, 2 and 4 seconds – before
+  "אין חיבור" is shown. The save call itself is a `POST` and is never retried
+  by the library, so a save cannot be applied twice.
+- Messages are in Hebrew (`SAVE_FAILURE_MESSAGES`, `src/utils/labels.ts`), are
+  announced with `role="alert"`, never quote a value or a server message, and
+  state that the changes were not saved.
+- The browser warns before closing the tab while a form has unsaved changes or a
+  save is running. Signing out or switching study asks for confirmation in the
+  same case.
+- `no-console` still applies; nothing is logged.
+
+## 7. Roles
+
+Capabilities are computed from the membership the database returned
+(`src/services/capabilities.ts`). They decide what the interface offers; the
+database enforces the same rules independently.
+
+| | Viewer | Researcher | Admin | Archived study |
+| - | - | - | - | - |
+| Read | ✓ | ✓ | ✓ | ✓ |
+| Create and update participants, sessions, conditions, recordings, CDI-III, tasks | – | ✓ | ✓ | – |
+| Import new records from CSV | – | ✓ | ✓ | – |
+| Archive / restore participants, archive recording references | – | – | ✓ | – |
+| Export, backup, restore, undo, demo data | – | – | – | – |
+
+Export, backup, restore and undo exist in the demo workspace only. In the
+database a change is undone by another, explicit change.
+
+## 8. Import into the database
+
+The CSV import keeps its four steps (file, mapping, validation, confirmation).
+In the database workspace:
+
+- it is offered to researchers and admins only;
+- the preview is computed against the data loaded in the browser (refresh before
+  importing to include the latest changes of other researchers); existing codes,
+  duplicates within the file and ambiguous codes are reported and skipped;
+- confirming opens a second dialog that states the records are written to the
+  shared database, create only, all or nothing, without undo;
+- the whole import is one call to the database function. If another researcher
+  added the same code in the meantime, the database rejects the call, nothing is
+  saved, the data is re-read and the preview is recomputed;
+- demo data is never uploaded: the demo repository and the database repository
+  are separate objects, and there is no action that copies one into the other.
+
+## 9. Privacy
+
+- Records live only in React state under `ResearchApp` and in the repository's
+  memory. Nothing is written to `localStorage`, `sessionStorage`, IndexedDB or
+  cookies (unchanged ESLint rules and tests).
+- Sign-out, an expired session, revoked access and **switching study** dispose
+  the repository and unmount the research interface before anything else.
+- No Pupil Labs integration.
+
+## 10. Remaining manual configuration
+
+1. Run `supabase/migrations/0004_transactional_writes.sql` in the Supabase SQL
+   Editor of the project, after 0001–0003 (or run the regenerated
+   `supabase/setup.sql` on a new project). Steps in Hebrew:
+   [`supabase-setup.md`](supabase-setup.md).
+2. Re-run the RLS test suite locally (`npm run test:db`) and the manual checks of
+   `supabase-setup.md` on the project.
+3. Create two test accounts with active memberships in the same synthetic study
+   (one `researcher`, one `admin`; optionally a `viewer`) and go through
+   [`acceptance-phase8.md`](acceptance-phase8.md).
+4. The repository variables for the published site remain unset until the
+   security and ethics review has approved writing from the frontend.
+
+## 11. Open decisions
+
+- Whether a CDI-III questionnaire should be unique per child (the database has no
+  such constraint; the interface edits the first one).
+- Archiving of tasks, sessions and questionnaires from the interface (the
+  database supports it for admins; the interface does not offer it yet).
+- Whether a periodic background refresh is wanted, and at what interval.
+- Export and backup of database data (requires an approved procedure).
+- The maximum import size per call (2,000 operations). The Data API's request
+  size limit on the hosted project was not verified.

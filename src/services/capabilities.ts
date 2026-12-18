@@ -1,0 +1,56 @@
+import type { AuthorizedStudy } from '../models';
+
+/**
+ * הפעולות שהממשק מציע. זוהי החלטת תצוגה בלבד: ההרשאות עצמן נאכפות במסד הנתונים
+ * (Row Level Security ופונקציית השמירה), לפי רשומת החברות במחקר ולא לפי ערך
+ * שהדפדפן שולח.
+ */
+export interface Capabilities {
+  /** יצירה ועדכון של נתוני מחקר. */
+  canEdit: boolean;
+  /** העברה לארכיון ושחזור ממנו. */
+  canArchive: boolean;
+  /** ייבוא רשומות חדשות מקובץ. */
+  canImport: boolean;
+  /** ייצוא CSV וגיבוי JSON – לנתונים מקומיים בלבד בשלב זה. */
+  canExport: boolean;
+  /** שחזור מגיבוי, ביטול שינוי, טעינה וניקוי של נתוני הדגמה – לנתונים מקומיים בלבד. */
+  canManageLocalData: boolean;
+}
+
+export const LOCAL_CAPABILITIES: Capabilities = {
+  canEdit: true,
+  canArchive: true,
+  canImport: true,
+  canExport: true,
+  canManageLocalData: true,
+};
+
+export const NO_CAPABILITIES: Capabilities = {
+  canEdit: false,
+  canArchive: false,
+  canImport: false,
+  canExport: false,
+  canManageLocalData: false,
+};
+
+/**
+ * יכולות במסד הנתונים לפי התפקיד: צופה – קריאה בלבד; חוקר/ת – יצירה ועדכון;
+ * מנהל/ת – גם העברה לארכיון. במחקר שהועבר לארכיון אין כתיבה כלל.
+ */
+export function capabilitiesForStudy(study: AuthorizedStudy): Capabilities {
+  if (study.isArchived || study.role === 'viewer') return NO_CAPABILITIES;
+  return {
+    canEdit: true,
+    canArchive: study.role === 'admin',
+    canImport: true,
+    canExport: false,
+    canManageLocalData: false,
+  };
+}
+
+/** תיאור אופן הגישה במסד הנתונים, כפי שהוא מוצג בכותרת ובהגדרות. */
+export function accessModeLabel(capabilities: Capabilities): string {
+  if (!capabilities.canEdit) return 'קריאה בלבד';
+  return capabilities.canArchive ? 'יצירה, עדכון והעברה לארכיון' : 'יצירה ועדכון';
+}

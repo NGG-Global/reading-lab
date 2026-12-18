@@ -5,19 +5,25 @@ import { vi } from 'vitest';
 import { App } from '../App';
 import type {
   AuthenticatedUser,
+  SaveReceipt,
   StudyDataset,
   StudyMembership,
   StudyRecord,
+  StudySnapshot,
+  WriteFailureReason,
+  WriteOperation,
 } from '../models';
 import {
   AccessError,
   InMemoryStudyRepository,
+  WriteError,
   type AccessLostReason,
   type AuthRepository,
   type DatabaseServices,
   type SessionScopedStudyRepository,
   type SignInResult,
   type StudyAccessScope,
+  type Unsubscribe,
 } from '../repositories';
 import { child, datasetOf } from './fixtures';
 
@@ -125,46 +131,209 @@ export class FakeAuthRepository implements AuthRepository {
   }
 }
 
-/** מאגר מחקר בזיכרון שמתעד שחרור, ויכול לדמות תקלות של מסד הנתונים. */
-export class FakeStudyRepository extends InMemoryStudyRepository {
+/**
+ * מסד נתונים מדומה של מחקר אחד: מאגר בזיכרון שכל החוקרים כותבים אליו. כל כניסה
+ * מקבלת מאגר לקוח משלה (`FakeStudyRepository`) עם עותק משלה של הנתונים, כמו דפדפן
+ * של חוקר/ת – כך אפשר לבדוק עריכה בו-זמנית של שני חוקרים.
+ */
+export class FakeDatabase {
+  readonly store: InMemoryStudyRepository;
+  /** קודי החוקרים הפעילים במחקר, כפי שמסד הנתונים מחזיר. */
+  researcherCodes: string[] = ['RA-01', 'RA-02'];
+  /** מספר השמירות שהגיעו למסד הנתונים. */
+  saveCount = 0;
+
+  constructor(dataset: StudyDataset) {
+    this.store = new InMemoryStudyRepository(dataset);
+  }
+
+  /** שמירה של חוקר/ת אחר/ת, ישירות במסד הנתונים. */
+  async saveAsOtherResearcher(operations: readonly WriteOperation[]): Promise<void> {
+    await this.write(operations);
+  }
+
+  /**
+   * כתיבה למסד המדומה. כמו האינדקס הייחודי `participants_code_unique` במסד האמיתי,
+   * קוד נבדק שכבר שייך לילד/ה אחר/ת נדחה, והפעולה כולה אינה נשמרת.
+   */
+  async write(operations: readonly WriteOperation[]): Promise<SaveReceipt> {
+    const codes = new Map<string, string>();
+    for (const participant of (await this.store.getDataset())?.participants ?? []) {
+      if (participant.role === 'child') codes.set(participant.code, participant.id);
+    }
+    for (const operation of operations) {
+      if (operation.kind === 'archive' || operation.entity !== 'participant') continue;
+      const record = operation.record;
+      if (record.role !== 'child') continue;
+      const owner = codes.get(record.code);
+      if (owner !== undefined && owner !== record.id) throw new WriteError('duplicate', record.id);
+      codes.set(record.code, record.id);
+    }
+    return this.store.save(operations);
+  }
+
+  async snapshot(): Promise<StudySnapshot> {
+    const snapshot = await this.store.getSnapshot();
+    if (!snapshot) throw new AccessError('unexpected');
+    return { ...snapshot, researcherCodes: [...this.researcherCodes] };
+  }
+}
+
+/** תקלה מדומה בשמירה: סיבת כישלון, או תקלת רשת (`network`). */
+export type SimulatedWriteFailure = WriteFailureReason;
+
+/**
+ * מאגר לקוח מעל מסד הנתונים המדומה. מתנהג כמו המאגר של Supabase: מחזיק עותק של
+ * הנתונים, שומר בפעולה אחת (הכול או כלום), בודק גרסאות, אוכף תפקיד בשרת וטוען
+ * מחדש לאחר התנגשות. מתעד שחרור, ויכול לדמות תקלות.
+ */
+export class FakeStudyRepository implements SessionScopedStudyRepository {
+  readonly storage = 'shared' as const;
   readonly scope: StudyAccessScope;
+  readonly database: FakeDatabase;
   private readonly onAccessLost: (reason: AccessLostReason) => void;
+  private cache: StudySnapshot | null = null;
+  private readonly listeners = new Set<() => void>();
   isDisposed = false;
   /** התקלה הבאה בטעינה. `session_expired` / `access_revoked` גם מסיימות את הגישה. */
   nextFailure: AccessError | null = null;
+  /** התקלה הבאה בשמירה. */
+  nextSaveFailure: SimulatedWriteFailure | null = null;
+  /** כאשר מוגדר – השמירה ממתינה עד שההבטחה תסתיים (לבדיקת שליחה כפולה). */
+  holdSave: Promise<void> | null = null;
+  /** כל אצוות הפעולות שנשלחו לשמירה. */
+  readonly savedBatches: WriteOperation[][] = [];
 
   constructor(
     scope: StudyAccessScope,
     onAccessLost: (reason: AccessLostReason) => void,
-    dataset: StudyDataset,
+    database: FakeDatabase,
   ) {
-    super(dataset);
     this.scope = scope;
     this.onAccessLost = onAccessLost;
+    this.database = database;
   }
 
-  override async getDataset(): Promise<StudyDataset | null> {
+  private failIfRequested(): void {
+    if (this.isDisposed) throw new AccessError('session_expired');
     const failure = this.nextFailure;
-    if (failure) {
-      this.nextFailure = null;
-      if (failure.code === 'session_expired' || failure.code === 'access_revoked') {
-        this.onAccessLost(failure.code);
-      }
-      throw failure;
+    if (!failure) return;
+    this.nextFailure = null;
+    if (failure.code === 'session_expired' || failure.code === 'access_revoked') {
+      this.onAccessLost(failure.code);
     }
-    return super.getDataset();
+    throw failure;
   }
 
-  override dispose(): void {
+  private async load(): Promise<StudySnapshot> {
+    this.failIfRequested();
+    const snapshot = await this.database.snapshot();
+    this.cache = snapshot;
+    return snapshot;
+  }
+
+  async getSnapshot(): Promise<StudySnapshot> {
+    if (this.isDisposed) throw new AccessError('session_expired');
+    return this.cache ? structuredClone(this.cache) : structuredClone(await this.load());
+  }
+
+  async getDataset(): Promise<StudyDataset> {
+    return (await this.getSnapshot()).dataset;
+  }
+
+  async listStories() {
+    return (await this.getDataset()).stories;
+  }
+  async listParticipants() {
+    return (await this.getDataset()).participants;
+  }
+  async listSessions() {
+    return (await this.getDataset()).sessions;
+  }
+  async listConditions() {
+    return (await this.getDataset()).conditions;
+  }
+  async listRecordings() {
+    return (await this.getDataset()).recordings;
+  }
+  async listQuestionnaires() {
+    return (await this.getDataset()).questionnaires;
+  }
+  async listTasks() {
+    return (await this.getDataset()).tasks;
+  }
+
+  async refresh(): Promise<void> {
+    await this.load();
+    this.notify();
+  }
+
+  async save(operations: readonly WriteOperation[]): Promise<SaveReceipt> {
+    if (this.isDisposed) throw new WriteError('access_lost');
+    this.savedBatches.push(structuredClone([...operations]));
+    if (this.holdSave) await this.holdSave;
+    try {
+      const failure = this.nextSaveFailure;
+      if (failure) {
+        this.nextSaveFailure = null;
+        // תקלת רשת: הבקשה לא הגיעה לשרת.
+        if (failure === 'network') throw new TypeError('Failed to fetch');
+        throw new WriteError(failure);
+      }
+      // ההרשאה נאכפת בשרת לפי התפקיד, גם אם הממשק לא הסתיר פעולה.
+      if (this.scope.role === 'viewer') throw new WriteError('forbidden');
+      if (
+        this.scope.role !== 'admin' &&
+        operations.some((operation) => operation.kind === 'archive')
+      ) {
+        throw new WriteError('forbidden');
+      }
+      try {
+        const receipt = await this.database.write(operations);
+        this.database.saveCount += 1;
+        await this.load();
+        return receipt;
+      } catch (error) {
+        if (error instanceof WriteError && ['conflict', 'duplicate', 'not_found'].includes(error.reason)) {
+          // כמו המאגר האמיתי: לאחר התנגשות נטענת הגרסה העדכנית.
+          await this.load().catch(() => undefined);
+        }
+        throw error;
+      }
+    } finally {
+      this.notify();
+    }
+  }
+
+  subscribe(listener: () => void): Unsubscribe {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(): void {
+    if (this.isDisposed) return;
+    for (const listener of this.listeners) listener();
+  }
+
+  dispose(): void {
     this.isDisposed = true;
-    super.dispose();
+    this.cache = null;
+    this.listeners.clear();
   }
 }
 
 interface RenderDatabaseAppOptions {
   auth?: FakeAuthRepository;
   route?: string;
-  dataset?: () => StudyDataset;
+  /** הנתונים ההתחלתיים של כל מחקר. */
+  dataset?: (studyId: string) => StudyDataset;
+  /**
+   * מסדי הנתונים של המחקרים, לפי מזהה המחקר. העברת אותה מפה לשתי הפעלות מדמה שני
+   * חוקרים שעובדים על אותו מסד נתונים.
+   */
+  databases?: Map<string, FakeDatabase>;
   /** מכין את המאגר לפני הטעינה הראשונה (למשל תקלה). */
   prepareRepository?: (repository: FakeStudyRepository) => void;
 }
@@ -174,13 +343,22 @@ export function renderDatabaseApp({
   auth = new FakeAuthRepository(),
   route = '/',
   dataset = studyDataset,
+  databases = new Map<string, FakeDatabase>(),
   prepareRepository,
 }: RenderDatabaseAppOptions = {}) {
   const repositories: FakeStudyRepository[] = [];
+  const databaseOf = (studyId: string) => {
+    let database = databases.get(studyId);
+    if (!database) {
+      database = new FakeDatabase(dataset(studyId));
+      databases.set(studyId, database);
+    }
+    return database;
+  };
   const demoRepositories: InMemoryStudyRepository[] = [];
   const createStudyRepository = vi.fn(
     (scope: StudyAccessScope, onAccessLost: (reason: AccessLostReason) => void) => {
-      const repository = new FakeStudyRepository(scope, onAccessLost, dataset());
+      const repository = new FakeStudyRepository(scope, onAccessLost, databaseOf(scope.studyId));
       prepareRepository?.(repository);
       repositories.push(repository);
       return repository as SessionScopedStudyRepository;
@@ -203,5 +381,14 @@ export function renderDatabaseApp({
       />
     </MemoryRouter>,
   );
-  return { ...view, user, auth, repositories, demoRepositories, createStudyRepository };
+  return {
+    ...view,
+    user,
+    auth,
+    repositories,
+    demoRepositories,
+    createStudyRepository,
+    databases,
+    databaseOf,
+  };
 }

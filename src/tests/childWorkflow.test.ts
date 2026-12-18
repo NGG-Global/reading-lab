@@ -19,10 +19,10 @@ import {
 } from './fixtures';
 
 const tasks: ResearchTask[] = [
-  { id: 'T1', title: 'overdue', category: 'sessions', status: 'open', dueOn: '2026-12-10' },
-  { id: 'T2', title: 'soon', category: 'sessions', status: 'in_progress', dueOn: '2026-12-20' },
-  { id: 'T3', title: 'later', category: 'sessions', status: 'open', dueOn: '2027-01-30' },
-  { id: 'T4', title: 'done', category: 'sessions', status: 'done', dueOn: '2026-12-01' },
+  { id: 'T1', title: 'overdue', category: 'sessions', status: 'open', dueOn: '2026-12-10', assigneeId: null, participantId: null, recordingId: null },
+  { id: 'T2', title: 'soon', category: 'sessions', status: 'in_progress', dueOn: '2026-12-20', assigneeId: null, participantId: null, recordingId: null },
+  { id: 'T3', title: 'later', category: 'sessions', status: 'open', dueOn: '2027-01-30', assigneeId: null, participantId: null, recordingId: null },
+  { id: 'T4', title: 'done', category: 'sessions', status: 'done', dueOn: '2026-12-01', assigneeId: null, participantId: null, recordingId: null },
 ];
 
 /** הקלטה זמינה שאושרה בבקרת האיכות, במצב המיפוי הנתון. */

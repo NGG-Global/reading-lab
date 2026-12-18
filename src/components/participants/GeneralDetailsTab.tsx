@@ -1,8 +1,10 @@
 import { Archive, ArchiveRestore } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useDraft } from '../../hooks/useDraft';
+import { useReportUnsaved } from '../../hooks/useReportUnsaved';
+import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
-import { useCanEdit } from '../../hooks/useWorkspace';
+import { useCapabilities } from '../../hooks/useWorkspace';
 import type { StudyDataset, ValidationErrors } from '../../models';
 import {
   buildArchiveChanges,
@@ -11,9 +13,12 @@ import {
   validateChildDraft,
 } from '../../services/participantEditing';
 import type { ParticipantTableRow } from '../../services/participantTable';
+import { isCaregiver } from '../../services/participants';
 import { hasErrors } from '../../services/validationErrors';
+import { pickVersions, withExpectedVersions } from '../../services/writePlan';
 import { toIsoDate } from '../../utils/dates';
 import { formatDate } from '../../utils/format';
+import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
@@ -31,12 +36,28 @@ interface GeneralDetailsTabProps {
 /** פרטים כלליים: המשתנים המחקריים של הילד/ה, חשיפה לשפות והעברה לארכיון. */
 export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetailsTabProps) {
   const { child } = row;
-  const { applyChanges, isBusy } = useStudyData();
+  const { versions } = useStudyData();
+  const { save, failure, isBusy, reloadLatest } = useSaveAction();
+  const archive = useSaveAction();
   const source = useMemo(() => createChildDraft(child, ''), [child]);
-  const { draft, setDraft, isDirty, reset } = useDraft(source);
+  // רשומת הילד/ה ורשומת ההורה המלווה מתעדכנות יחד, ולכן שתיהן נבדקות בשמירה.
+  const dyadIds = useMemo(
+    () => [
+      child.id,
+      ...dataset.participants
+        .filter((participant) => isCaregiver(participant) && participant.dyadId === child.dyadId)
+        .map((participant) => participant.id),
+    ],
+    [dataset.participants, child],
+  );
+  const dyadVersions = useMemo(() => pickVersions(versions, dyadIds), [versions, dyadIds]);
+  const { draft, setDraft, isDirty, isOutdated, baseVersions, reset, markSaved } = useDraft(
+    source,
+    dyadVersions,
+  );
   const [errors, setErrors] = useState<ValidationErrors>({});
-  const [saveFailed, setSaveFailed] = useState(false);
   const [isConfirmingArchive, setIsConfirmingArchive] = useState(false);
+  useReportUnsaved(isDirty);
 
   useEffect(() => {
     onDirtyChange(isDirty);
@@ -53,16 +74,27 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
       focusFirstInvalidField(event.currentTarget);
       return;
     }
-    void applyChanges(
-      buildUpdateChildChanges(dataset, child.id, draft),
+    void save(
+      withExpectedVersions(buildUpdateChildChanges(dataset, child.id, draft), baseVersions),
       `עודכנו פרטי הנבדק ${draft.code.trim()}`,
-    ).then((saved) => {
-      setSaveFailed(!saved);
+    ).then((outcome) => {
+      if (outcome.ok) markSaved();
     });
   };
 
+  /** העברה לארכיון או שחזור, בגרסה המוצגת כעת. */
+  const setArchived = (archivedOn: string | null, description: string) => {
+    void archive.save(
+      withExpectedVersions(
+        buildArchiveChanges(dataset, child.id, archivedOn),
+        pickVersions(versions, dyadIds),
+      ),
+      description,
+    );
+  };
+
   const isArchived = child.archivedOn !== null;
-  const canEdit = useCanEdit();
+  const { canArchive } = useCapabilities();
 
   return (
     <div className="space-y-6">
@@ -84,7 +116,12 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
             isDirty={isDirty}
             isBusy={isBusy}
             hasErrors={hasErrors(errors)}
-            saveFailed={saveFailed}
+            failure={failure}
+            isOutdated={isOutdated}
+            onReloadLatest={() => {
+              setErrors({});
+              reloadLatest(reset);
+            }}
             onCancel={() => {
               reset();
               setErrors({});
@@ -93,7 +130,7 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
         </ReadOnlyFieldset>
       </form>
 
-      {canEdit ? (
+      {canArchive ? (
         <section aria-labelledby="archive-heading" className="rounded-lg border border-line p-4">
           <h3 id="archive-heading" className="text-sm font-semibold text-ink">
             ארכיון
@@ -120,10 +157,7 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
             }
             onClick={() => {
               if (isArchived) {
-                void applyChanges(
-                  buildArchiveChanges(dataset, child.id, null),
-                  `הנבדק ${child.code} שוחזר מהארכיון`,
-                );
+                setArchived(null, `הנבדק ${child.code} שוחזר מהארכיון`);
               } else {
                 setIsConfirmingArchive(true);
               }
@@ -134,6 +168,9 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
           {isDirty ? (
             <p className="mt-2 text-xs text-ink-2">יש לשמור או לבטל את השינויים תחילה.</p>
           ) : null}
+          <div className="mt-3">
+            <SaveFeedback failure={archive.failure} />
+          </div>
         </section>
       ) : null}
 
@@ -146,10 +183,7 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
           }}
           onConfirm={() => {
             setIsConfirmingArchive(false);
-            void applyChanges(
-              buildArchiveChanges(dataset, child.id, toIsoDate(new Date())),
-              `הנבדק ${child.code} הועבר לארכיון`,
-            );
+            setArchived(toIsoDate(new Date()), `הנבדק ${child.code} הועבר לארכיון`);
           }}
         >
           הנבדק <LtrText>{child.code}</LtrText> יוסתר מהטבלה ולא ייכלל במדדי הסיכום. הרשומות אינן

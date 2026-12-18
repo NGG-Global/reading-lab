@@ -18,9 +18,17 @@ export interface QueryCall {
 
 export interface QueryResponse {
   data: unknown;
-  error: { code?: string; message?: string } | null;
+  error: { code?: string; message?: string; details?: string } | null;
   status: number;
 }
+
+/** קריאה לפונקציה במסד הנתונים (`client.rpc`). */
+export interface RpcCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export type RpcResponder = (call: RpcCall) => QueryResponse | Promise<QueryResponse>;
 
 export type Responder = (call: QueryCall) => QueryResponse;
 
@@ -82,8 +90,12 @@ export function ok(data: unknown): QueryResponse {
   return { data, error: null, status: 200 };
 }
 
-export function failure(status: number, code = ''): QueryResponse {
-  return { data: null, error: { code, message: 'synthetic failure' }, status };
+export function failure(status: number, code = '', details?: string): QueryResponse {
+  return {
+    data: null,
+    error: { code, message: 'synthetic failure', ...(details === undefined ? {} : { details }) },
+    status,
+  };
 }
 
 type Row = Record<string, unknown> & { id: string };
@@ -118,6 +130,10 @@ export function tableResponder(
 export interface FakeSupabase {
   client: SupabaseClient;
   calls: QueryCall[];
+  /** קריאות לפונקציות במסד הנתונים, לפי הסדר. */
+  rpcCalls: RpcCall[];
+  /** מחליף את התשובה לקריאות לפונקציות. ברירת המחדל: הצלחה ללא נתונים. */
+  setRpcResponder: (respond: RpcResponder) => void;
   auth: {
     getSession: ReturnType<typeof vi.fn>;
     signInWithPassword: ReturnType<typeof vi.fn>;
@@ -131,6 +147,8 @@ export interface FakeSupabase {
 
 export function createFakeSupabase(respond: Responder): FakeSupabase {
   const calls: QueryCall[] = [];
+  const rpcCalls: RpcCall[] = [];
+  let rpcResponder: RpcResponder = () => ok(null);
   const listeners = new Set<(event: string) => void>();
   const auth = {
     getSession: vi.fn(() => Promise.resolve({ data: { session: null }, error: null })),
@@ -163,11 +181,20 @@ export function createFakeSupabase(respond: Responder): FakeSupabase {
       calls.push(call);
       return new FakeQuery(call, respond);
     },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      const call: RpcCall = { name, args: structuredClone(args) };
+      rpcCalls.push(call);
+      return Promise.resolve().then(() => rpcResponder(call));
+    },
     auth,
   } as unknown as SupabaseClient;
   return {
     client,
     calls,
+    rpcCalls,
+    setRpcResponder: (next) => {
+      rpcResponder = next;
+    },
     auth,
     emitAuthEvent: (event) => {
       for (const listener of listeners) listener(event);

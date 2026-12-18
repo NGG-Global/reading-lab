@@ -28,6 +28,8 @@ export type AuthState =
       repository: SessionScopedStudyRepository;
       /** מזהה ייחודי לכל כניסה, כדי שממשק המחקר ייבנה מחדש בכל כניסה. */
       sessionKey: number;
+      /** למשתמש הרשאה פעילה ביותר ממחקר אחד, ולכן אפשר להחליף מחקר. */
+      canSwitchStudy: boolean;
     }
   | { status: 'unauthorized'; user: AuthenticatedUser; reason: AccessDeniedReason }
   /** בדיקת ההרשאה נכשלה בשל תקלה (למשל תקשורת). אין גישה לנתונים עד לבדיקה מוצלחת. */
@@ -41,6 +43,11 @@ export interface AuthContextValue {
   /** יציאה: הנתונים נמחקים מהזיכרון מיד, ואחר כך ההתחברות מבוטלת. */
   signOut: () => Promise<void>;
   chooseStudy: (membershipId: string) => void;
+  /**
+   * החלפת המחקר הפעיל: המאגר משוחרר וכל הנתונים נמחקים מהזיכרון לפני שההרשאות
+   * נבדקות מחדש ומוצגת רשימת המחקרים.
+   */
+  switchStudy: () => void;
   retryAccessCheck: () => void;
   /** כניסה מבוקרת למצב הדגמה – רק ממסך הכניסה, לעולם לא באופן אוטומטי. */
   enterDemo: () => void;

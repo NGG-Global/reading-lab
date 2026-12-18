@@ -20,6 +20,7 @@ import {
   findConditionsMissingRecordings,
   type ConditionSlot,
 } from './sessionConditions';
+import { codeCollator } from '../utils/collation';
 
 /** מפגש אחד של ילד/ה, עם שלושת תנאי הניסוי וההקלטות שלו. */
 export interface SessionView {
@@ -364,7 +365,6 @@ const QUESTIONNAIRE_ORDER: readonly (QuestionnaireStatus | 'no_record')[] = [
   'completed',
 ];
 
-const codeCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 function sortValue(entry: VisibleRow, key: ParticipantSortKey): string | number | null {
   switch (key) {

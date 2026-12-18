@@ -9,10 +9,12 @@ children with Pupil Labs eye tracking.
 > **Two modes.** Without configuration the application is the frontend-only
 > demonstration: clearly marked synthetic data held in browser memory, no
 > sign-in, no network request. When the build is configured with a Supabase
-> project (Phase 7), researchers sign in with email and password and see, read-only,
-> the study their active membership authorizes. The database may hold synthetic
+> project, researchers sign in with email and password (Phase 7) and work on the
+> study their active membership authorizes: viewers read, researchers create and
+> update, administrators also archive (Phase 8). The database may hold synthetic
 > data only until the security and ethics review has approved real data. See
-> [`docs/authentication.md`](./docs/authentication.md).
+> [`docs/authentication.md`](./docs/authentication.md) and
+> [`docs/shared-data.md`](./docs/shared-data.md).
 
 ## What is included
 
@@ -30,20 +32,21 @@ children with Pupil Labs eye tracking.
   details, experiment session, recordings, CDI-III questionnaire and data
   processing.
 - Editing with explicit save and cancel, a warning before unsaved changes are
-  discarded, undo of the most recent change, archiving instead of deletion,
-  and a persistent notice that changes are temporary.
+  discarded and archiving instead of deletion; in the demo workspace also undo
+  of the most recent change and a persistent notice that changes are temporary.
 - Dashboard metrics and attention items that open the participants table with
   the matching filter.
 - Local import and export, processed in the browser only: a four-step CSV
   import wizard (file, column mapping, validation, confirmation), four CSV
   exports, a full JSON backup with validated restore, and a downloadable
   synthetic CSV template.
-- A read-only task list.
+- Research tasks: create and edit, assign to a researcher code, link to a child
+  and a recording.
 - A research data model for the study: children and caregivers, sessions,
   the three experimental conditions, recordings, CDI-III questionnaires and
   counterbalancing orders.
-- A `StudyRepository` interface with an in-memory implementation, ready to be
-  replaced by a secure backend.
+- A `StudyRepository` interface with an in-memory implementation for the demo
+  and a Supabase implementation for signed-in researchers.
 - A Supabase (PostgreSQL) database design in `supabase/`: schema, study-specific
   roles enforced by Row Level Security, an append-only audit log and a test
   suite. It is installed manually – see [Database](#database-supabase).
@@ -51,7 +54,14 @@ children with Pupil Labs eye tracking.
   password, no registration), access only through an active study membership,
   the researcher code, study and role in the header, sign-out that clears all
   research data from memory, handling of expired sessions and revoked access,
-  and a read-only database mode. Sessions are kept in memory only.
+  and switching between studies. Sessions are kept in memory only.
+- Shared research data (Phase 8): participants, sessions, conditions,
+  recordings, CDI-III questionnaires and tasks saved in the database, one
+  transaction per action, with role-based permissions enforced by Row Level
+  Security; optimistic locking so that two researchers never overwrite each
+  other silently; connection states in Hebrew (מחובר, מסנכרן, נשמר בהצלחה,
+  שגיאה בשמירה, אין חיבור), last synchronisation time and a refresh button;
+  CSV import into the database after preview, validation and confirmation.
 
 ## Research data model
 
@@ -143,15 +153,15 @@ npm run validate:dist   # checks that dist/ is safe to publish (run after build)
 ## Database (Supabase)
 
 The backend is Supabase. Phase 6 delivered the database; Phase 7 connects the
-application to it for sign-in and read-only access, when the build is configured
-(see [Connecting the application](#connecting-the-application)).
+application to it for sign-in, and Phase 8 for shared, role-based editing, when
+the build is configured (see [Connecting the application](#connecting-the-application)).
 
 | File | Purpose |
 | ---- | ------- |
 | `supabase/setup.sql` | Complete schema for a new project, one transaction (generated from the migrations) |
-| `supabase/migrations/` | The same schema in three reviewed steps: tables, security policies, audit log and indexes |
+| `supabase/migrations/` | The same schema in four reviewed steps: tables, security policies, audit log and indexes, transactional saves |
 | `supabase/bootstrap-admin.example.sql` | Creates the first study ("Daniel Test") and its first administrator |
-| `supabase/tests/rls-tests.sql` | 166 security and integrity tests; rolls back everything it creates |
+| `supabase/tests/rls-tests.sql` | 199 security and integrity tests; rolls back everything it creates |
 
 - Setup instructions (Hebrew, written for work from a tablet):
   [`docs/supabase-setup.md`](./docs/supabase-setup.md).
@@ -181,8 +191,10 @@ variables** (Settings → Secrets and variables → Actions → Variables):
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | the project's publishable key, `sb_publishable_…` |
 
 - Both unset: a demo-only build, exactly as before.
-- Both set: sign-in, membership check and read-only study data. The
-  Content-Security-Policy allows connections to that one origin only.
+- Both set: sign-in, membership check and the study's data, editable according
+  to the role. The Content-Security-Policy allows connections to that one origin
+  only. Migration `0004_transactional_writes.sql` must have been run on the
+  project ([`docs/supabase-setup.md`](./docs/supabase-setup.md), section 11).
 - One missing, a secret key (`sb_secret_…`), a legacy JWT key or a URL with a
   path: the build fails and nothing is published.
 
@@ -322,17 +334,17 @@ ethics review has approved real data, including this hosting arrangement.
 src/
   models/         domain types
   repositories/   StudyRepository and AuthRepository interfaces; in-memory and
-                  Supabase (read-only) implementations
+                  Supabase implementations
   services/       pure business logic and the synthetic data generator
   hooks/          React hooks and context
-  components/     reusable UI (auth, layout, ui, dashboard, participants)
+  components/     reusable UI (auth, sync, layout, ui, dashboard, participants, tasks)
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers
 scripts/          build validation, setup.sql generator, local database test runner
 supabase/         database migrations, setup.sql, bootstrap example and tests
 docs/             project documentation (data model, database schema, Supabase setup,
-                  authentication)
+                  authentication, shared data, acceptance checklist)
 .github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 
@@ -347,7 +359,9 @@ privacy restrictions and the phased development plan.
   memory on sign-out.
 - No analytics, external AI services, or third-party requests. The only other
   origin the browser may contact is the configured Supabase project. Files
-  selected for import are processed in the browser and are never uploaded.
+  selected for import are read in the browser and are never uploaded; in the
+  database workspace only the validated, allowlisted records the user confirmed
+  are saved to the study.
 - No Pupil Labs API integration and no API tokens in this phase.
 - The database design holds no names or contact details of participants, and no
   key, password or service-role key is stored in the repository.

@@ -2,33 +2,51 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type {
   AccessErrorCode,
-  DatasetChanges,
   ExperimentalCondition,
   IsoDate,
   Participant,
   Questionnaire,
   Recording,
   ResearchTask,
+  SaveReceipt,
   Session,
   Story,
   StudyDataset,
   StudyRole,
+  StudySnapshot,
+  WriteOperation,
 } from '../models';
 import { toIsoDate } from '../utils/dates';
 import {
   AccessError,
   classifyDataApiError,
-  ReadOnlyRepositoryError,
   toAccessError,
   type DataApiErrorLike,
 } from './AccessError';
 import type { SessionScopedStudyRepository, Unsubscribe } from './StudyRepository';
-import { COLUMNS, mapStudyDataset, membershipCheckRow, parseRows, studyRow } from './supabaseRows';
+import {
+  COLUMNS,
+  mapStudyRows,
+  membershipCheckRow,
+  parseRows,
+  studyRow,
+  WRITABLE_TABLES,
+  type MappedStudy,
+  type WritableTable,
+} from './supabaseRows';
+import { buildRpcChangeSet, type RpcChangeSet } from './supabaseWrites';
+import { WriteError } from './WriteError';
 
 /** גודל עמוד בקריאת טבלה. השרת עשוי להגביל לפחות; הקריאה ממשיכה עד עמוד ריק. */
 export const PAGE_SIZE = 1000;
 /** גבול בטיחות לטבלה אחת, כדי שתקלה בשרת לא תגרום ללולאה אינסופית. */
 const MAX_ROWS_PER_TABLE = 200_000;
+/** מעבר למספר זה של רשומות שהשתנו, הנתונים נקראים מחדש במלואם ולא לפי מזהים. */
+export const TARGETED_REFRESH_LIMIT = 150;
+/** מספר המזהים בבקשה אחת של קריאה לפי מזהים (אורך הכתובת מוגבל). */
+const IDS_PER_REQUEST = 50;
+/** שם הפונקציה במסד (מיגרציה 0004). */
+export const SAVE_FUNCTION = 'save_study_changes';
 
 /** ההרשאה שבמסגרתה נוצר המאגר. */
 export interface StudyAccessScope {
@@ -49,6 +67,14 @@ interface PageResult {
 type PageQuery = (afterId: string | null, pageSize: number) => PromiseLike<PageResult>;
 
 const idOnly = z.looseObject({ id: z.string().min(1) });
+
+/** השורות הגולמיות של מחקר אחד, לפי טבלה ומזהה. */
+interface RowCache {
+  study: z.output<typeof studyRow>;
+  members: unknown[];
+  stories: unknown[];
+  tables: Record<WritableTable, Map<string, unknown>>;
+}
 
 /**
  * קורא את כל שורות הטבלה בעימוד לפי מפתח (keyset): בכל עמוד השורות שמזהה שלהן גדול
@@ -75,55 +101,95 @@ async function fetchAllRows(table: string, query: PageQuery): Promise<unknown[]>
   }
 }
 
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    result.push(items.slice(index, index + size));
+  }
+  return result;
+}
+
 /**
- * מאגר נתוני מחקר מעל Supabase, **לקריאה בלבד** בגרסה זו.
+ * מסווג שגיאה של פונקציית השמירה. הקוד בלבד נבדק; הודעת השרת אינה מוצגת ואינה נשמרת.
+ * הפונקציה במסד מחזירה RLC01 בהתנגשות גרסאות ו-RLN01 לרשומה שאינה במחקר.
+ */
+export function classifySaveError(error: DataApiErrorLike, status: number): WriteError {
+  const code = error.code ?? '';
+  if (status === 401 || /^PGRST30\d$/.test(code)) return new WriteError('access_lost');
+  if (code === 'RLC01') return new WriteError('conflict', recordIdOf(error));
+  if (code === 'RLN01') return new WriteError('not_found', recordIdOf(error));
+  if (code === '42501' || status === 403) return new WriteError('forbidden');
+  if (code === '23505') return new WriteError('duplicate');
+  // הפונקציה אינה קיימת: מיגרציה 0004 לא הורצה.
+  if (code === 'PGRST202' || (status === 404 && code.startsWith('PGRST'))) {
+    return new WriteError('server_outdated');
+  }
+  if (/^(23\d{3}|22\d{3}|P0001)$/.test(code)) return new WriteError('invalid');
+  if (status === 0 || status === 502 || status === 503 || status === 504) {
+    return new WriteError('network');
+  }
+  return new WriteError('failed', null, `Save failed ${String(status)} ${code}`.trim());
+}
+
+/** מזהה הרשומה מתוך פרטי השגיאה (`entity:uuid`), ללא ערכים אחרים. */
+function recordIdOf(error: DataApiErrorLike): string | null {
+  const details = (error as { details?: unknown }).details;
+  if (typeof details !== 'string') return null;
+  const match = /^[a-z]+:([0-9a-f-]{36})$/.exec(details);
+  return match?.[1] ?? null;
+}
+
+/**
+ * מאגר נתוני המחקר המשותפים מעל Supabase.
  *
- * - כל הקריאות עוברות דרך Row Level Security עם ההתחברות של המשתמש. המאגר אינו
- *   מחזיק מפתח מועדף ואינו עוקף את ההרשאות.
- * - לפני כל טעינה נבדק שהחברות במחקר עדיין פעילה ושהתפקיד לא השתנה. אם לא – או אם
+ * - כל הבקשות עוברות דרך Row Level Security עם ההתחברות של המשתמש. המאגר אינו
+ *   מחזיק מפתח מועדף ואינו עוקף את ההרשאות; התפקיד נקבע במסד ואינו נשלח ממנו.
+ * - קריאה: כל הטבלאות של המחקר המורשה בלבד (`study_id`), בעימוד. לפני כל טעינה מלאה
+ *   ולפני כל שמירה נבדק שהחברות עדיין פעילה ושהתפקיד לא השתנה; אם לא – או אם
  *   ההתחברות פגה – מופעל `onAccessLost`, והאפליקציה מוחקת את הנתונים מהזיכרון.
- * - המאגר אינו שומר את הנתונים: כל טעינה קוראת אותם מחדש, והם מוחזקים רק במצב של
- *   React. תקלה אינה גורמת לטעינת נתוני הדגמה במקומם.
- * - כתיבה (עריכה, ייבוא, שחזור גיבוי) אינה נתמכת עדיין ונדחית.
+ * - כתיבה: פעולות פרטניות (יצירה, עדכון בגרסה ידועה, העברה לארכיון) של פעולת משתמש
+ *   אחת נשלחות לפונקציה `save_study_changes`, שמבצעת אותן בטרנזקציה אחת. עדכון של
+ *   רשומה שגרסתה השתנתה נדחה (`conflict`). אין מחיקה ואין החלפה של כלל הנתונים.
+ * - לאחר שמירה נקראות מחדש הרשומות שהשתנו בלבד.
+ * - הנתונים מוחזקים בזיכרון בלבד ונמחקים ב-`dispose`. תקלה אינה גורמת לטעינת
+ *   נתוני הדגמה במקומם.
  */
 export class SupabaseStudyRepository implements SessionScopedStudyRepository {
+  readonly storage = 'shared' as const;
   private readonly client: SupabaseClient;
   private readonly scope: StudyAccessScope;
   private readonly onAccessLost: (reason: AccessLostReason) => void;
   private readonly today: () => IsoDate;
+  private readonly newId: () => string;
   private readonly listeners = new Set<() => void>();
   private disposed = false;
+  private cache: RowCache | null = null;
+  private mapped: MappedStudy | null = null;
+  private syncedAt: string | null = null;
+  /** טעינה ושמירה אינן חופפות, כדי שקריאה ישנה לא תדרוס תוצאה של שמירה. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     client: SupabaseClient,
     scope: StudyAccessScope,
     onAccessLost: (reason: AccessLostReason) => void,
-    today: () => IsoDate = () => toIsoDate(new Date()),
+    options: { today?: () => IsoDate; newId?: () => string } = {},
   ) {
     this.client = client;
     this.scope = scope;
     this.onAccessLost = onAccessLost;
-    this.today = today;
+    this.today = options.today ?? (() => toIsoDate(new Date()));
+    this.newId = options.newId ?? (() => crypto.randomUUID());
+  }
+
+  async getSnapshot(): Promise<StudySnapshot> {
+    this.assertActive();
+    if (!this.mapped) await this.serial(() => this.loadIfMissing());
+    return this.currentSnapshot();
   }
 
   async getDataset(): Promise<StudyDataset> {
-    if (this.disposed) throw new AccessError('session_expired', 'Repository was disposed');
-    try {
-      await this.verifyMembership();
-      const dataset = await this.loadDataset();
-      // יציאה מהמערכת בזמן הטעינה: התוצאה אינה נמסרת.
-      if (this.disposed) throw new AccessError('session_expired', 'Repository was disposed');
-      return dataset;
-    } catch (error) {
-      const accessError = toAccessError(error);
-      if (
-        !this.disposed &&
-        (accessError.code === 'session_expired' || accessError.code === 'access_revoked')
-      ) {
-        this.onAccessLost(accessError.code);
-      }
-      throw accessError;
-    }
+    return (await this.getSnapshot()).dataset;
   }
 
   async listStories(): Promise<Story[]> {
@@ -154,17 +220,21 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
     return (await this.getDataset()).tasks;
   }
 
-  replaceDataset(_dataset: StudyDataset): Promise<void> {
-    return Promise.reject(new ReadOnlyRepositoryError());
+  async refresh(): Promise<void> {
+    this.assertActive();
+    await this.serial(() => this.withAccessHandling(() => this.loadAll()));
+    this.notify();
   }
 
-  applyChanges(_changes: DatasetChanges): Promise<void> {
-    return Promise.reject(new ReadOnlyRepositoryError());
-  }
-
-  /** אינו מוחק דבר במסד. מחיקה פיזית אינה אפשרית דרך ה-API בכל מקרה. */
-  clear(): Promise<void> {
-    return Promise.reject(new ReadOnlyRepositoryError());
+  async save(operations: readonly WriteOperation[]): Promise<SaveReceipt> {
+    this.assertActive();
+    if (operations.length === 0) return { createdIds: {} };
+    try {
+      return await this.serial(() => this.saveNow(operations));
+    } finally {
+      // גם לאחר כישלון: בהתנגשות נטענה הגרסה העדכנית של הנתונים.
+      this.notify();
+    }
   }
 
   subscribe(listener: () => void): Unsubscribe {
@@ -176,7 +246,58 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
 
   dispose(): void {
     this.disposed = true;
+    this.cache = null;
+    this.mapped = null;
     this.listeners.clear();
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private assertActive(): void {
+    if (this.disposed) throw new AccessError('session_expired', 'Repository was disposed');
+  }
+
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private currentSnapshot(): StudySnapshot {
+    this.assertActive();
+    const { mapped, syncedAt } = this;
+    if (!mapped || syncedAt === null) throw new AccessError('unexpected', 'No data loaded');
+    return {
+      dataset: structuredClone(mapped.dataset),
+      versions: { ...mapped.versions },
+      researcherCodes: [...mapped.researcherCodes],
+      syncedAt,
+    };
+  }
+
+  private async loadIfMissing(): Promise<void> {
+    if (this.mapped) return;
+    await this.withAccessHandling(() => this.loadAll());
+  }
+
+  /** תקלה שמסיימת את הגישה מפעילה את `onAccessLost` (פעם אחת, כל עוד המאגר פעיל). */
+  private async withAccessHandling<T>(task: () => Promise<T>): Promise<T> {
+    try {
+      const result = await task();
+      // יציאה מהמערכת בזמן הבקשה: התוצאה אינה נמסרת.
+      this.assertActive();
+      return result;
+    } catch (error) {
+      const accessError = toAccessError(error);
+      this.reportAccessLoss(accessError.code);
+      throw accessError;
+    }
+  }
+
+  private reportAccessLoss(code: AccessErrorCode): void {
+    if (!this.disposed && (code === 'session_expired' || code === 'access_revoked')) {
+      this.onAccessLost(code);
+    }
   }
 
   /** החברות נקראת לפי מזהה; המדיניות מאפשרת למשתמש לראות את שורותיו גם כשהן מושעות. */
@@ -193,7 +314,8 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
     }
   }
 
-  private async loadDataset(): Promise<StudyDataset> {
+  private async loadAll(): Promise<void> {
+    await this.verifyMembership();
     const { studyId } = this.scope;
     const studyResult = this.client
       .from('studies')
@@ -229,19 +351,163 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
     const [studyRecord] = parseRows(studyRow, [study.data], 'studies');
     if (!studyRecord) throw new AccessError('unexpected', 'Study row missing');
 
-    return mapStudyDataset(
+    const byId = (rows: unknown[], name: string) =>
+      new Map(parseRows(idOnly, rows, name).map((row, index) => [row.id, rows[index]]));
+    const cache: RowCache = {
+      study: studyRecord,
+      members,
+      stories,
+      tables: {
+        participants: byId(participants, 'participants'),
+        sessions: byId(sessions, 'sessions'),
+        experimental_conditions: byId(conditions, 'experimental_conditions'),
+        recordings: byId(recordings, 'recordings'),
+        questionnaires: byId(questionnaires, 'questionnaires'),
+        tasks: byId(tasks, 'tasks'),
+      },
+    };
+    this.applyCache(cache);
+  }
+
+  /** ממפה את השורות; מיפוי שנכשל אינו מחליף את הנתונים הקודמים. */
+  private applyCache(cache: RowCache): void {
+    const mapped = mapStudyRows(
       {
-        study: studyRecord,
-        members,
-        stories,
-        participants,
-        sessions,
-        conditions,
-        recordings,
-        questionnaires,
-        tasks,
+        study: cache.study,
+        members: cache.members,
+        stories: cache.stories,
+        participants: [...cache.tables.participants.values()],
+        sessions: [...cache.tables.sessions.values()],
+        conditions: [...cache.tables.experimental_conditions.values()],
+        recordings: [...cache.tables.recordings.values()],
+        questionnaires: [...cache.tables.questionnaires.values()],
+        tasks: [...cache.tables.tasks.values()],
       },
       this.today(),
     );
+    this.cache = cache;
+    this.mapped = mapped;
+    this.syncedAt = new Date().toISOString();
+  }
+
+  private async saveNow(operations: readonly WriteOperation[]): Promise<SaveReceipt> {
+    try {
+      if (!this.mapped) await this.loadAll();
+    } catch (error) {
+      throw this.toWriteError(error);
+    }
+    const lookups = this.mapped?.lookups;
+    if (!lookups) throw new WriteError('failed', null, 'No data loaded');
+
+    // תרגום מקומי בלבד; קוד שאינו מוכר נדחה לפני שליחה.
+    const changeSet = buildRpcChangeSet(operations, lookups, this.newId);
+
+    try {
+      await this.verifyMembership();
+    } catch (error) {
+      throw this.toWriteError(error);
+    }
+
+    let result: { error: DataApiErrorLike | null; status: number };
+    try {
+      result = await this.client.rpc(SAVE_FUNCTION, {
+        p_study_id: this.scope.studyId,
+        p_operations: changeSet.operations,
+      });
+    } catch (error) {
+      throw this.toWriteError(error);
+    }
+    this.assertActive();
+
+    if (result.error) {
+      const failure = classifySaveError(result.error, result.status);
+      if (failure.reason === 'access_lost') {
+        this.reportAccessLoss('session_expired');
+      } else if (failure.reason === 'forbidden') {
+        // ייתכן שההרשאה בוטלה או שהתפקיד השתנה בזמן העבודה.
+        try {
+          await this.verifyMembership();
+        } catch (error) {
+          throw this.toWriteError(error);
+        }
+      }
+      if (failure.reason === 'conflict' || failure.reason === 'duplicate' || failure.reason === 'not_found') {
+        // הגרסה העדכנית נטענת, כדי שאפשר יהיה להציג אותה למשתמש.
+        await this.loadAll().catch((error: unknown) => {
+          this.reportAccessLoss(toAccessError(error).code);
+        });
+      }
+      throw failure;
+    }
+
+    // השמירה אושרה על ידי המסד. התוצאה נקראת מחדש; תקלה בקריאה אינה הופכת את
+    // השמירה לכושלת – הנתונים ייקראו שוב ברענון הבא.
+    await this.reloadAffected(changeSet).catch(() => undefined);
+    return { createdIds: changeSet.createdIds };
+  }
+
+  private toWriteError(error: unknown): WriteError {
+    if (error instanceof WriteError) return error;
+    const accessError = toAccessError(error);
+    this.reportAccessLoss(accessError.code);
+    if (accessError.code === 'session_expired' || accessError.code === 'access_revoked') {
+      return new WriteError('access_lost');
+    }
+    return new WriteError(accessError.code === 'network' ? 'network' : 'failed');
+  }
+
+  /** קורא מחדש את הרשומות שהשתנו בלבד, ומעדכן את תמונת המצב. */
+  private async reloadAffected(changeSet: RpcChangeSet): Promise<void> {
+    const { affected } = changeSet;
+    const total = Object.values(affected).reduce((sum, ids) => sum + ids.length, 0);
+    if (total > TARGETED_REFRESH_LIMIT || !this.cache) {
+      await this.loadAll();
+      return;
+    }
+    const { studyId } = this.scope;
+    const select = async (table: WritableTable, column: 'id' | 'session_id', ids: string[]) => {
+      const rows: unknown[] = [];
+      for (const part of chunks([...new Set(ids)], IDS_PER_REQUEST)) {
+        const columns: string = WRITABLE_TABLES[table];
+        const { data, error, status } = await this.client
+          .from(table as string)
+          .select(columns)
+          .eq('study_id', studyId)
+          .in(column, part);
+        if (error) throw classifyDataApiError(error, status);
+        rows.push(...parseRows(idOnly, data, table).map((_, index) => (data as unknown[])[index]));
+      }
+      return { table, rows };
+    };
+
+    const requests = [
+      select('participants', 'id', affected.participants),
+      select('sessions', 'id', affected.sessions),
+      select('experimental_conditions', 'id', affected.conditions),
+      select('experimental_conditions', 'session_id', affected.conditionsOfSessions),
+      select('recordings', 'id', affected.recordings),
+      select('questionnaires', 'id', affected.questionnaires),
+      select('tasks', 'id', affected.tasks),
+    ];
+    const results = await Promise.all(requests);
+    const cache = this.cache;
+    if (!cache) return;
+    const tables = Object.fromEntries(
+      Object.entries(cache.tables).map(([name, rows]) => [name, new Map(rows)]),
+    ) as RowCache['tables'];
+    for (const { table, rows } of results) {
+      for (const row of parseRows(idOnly, rows, table).map((parsed, index) => ({
+        id: parsed.id,
+        row: rows[index],
+      }))) {
+        tables[table].set(row.id, row.row);
+      }
+    }
+    this.applyCache({ ...cache, tables });
+  }
+
+  private notify(): void {
+    if (this.disposed) return;
+    for (const listener of this.listeners) listener();
   }
 }

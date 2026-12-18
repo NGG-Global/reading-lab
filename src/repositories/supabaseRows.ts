@@ -139,6 +139,7 @@ const taskCategory = vocabulary<TaskCategory>({
 const taskStatus = vocabulary<TaskStatus>({ open: true, in_progress: true, done: true });
 
 const id = z.string().min(1);
+const version = z.number().int().positive();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /** PostgREST מחזיר `numeric` כמספר; מחרוזת מספרית מתקבלת גם היא. `null` נשאר `null`. */
@@ -175,21 +176,34 @@ const archivedOn = z
 export const COLUMNS = {
   ownMemberships: 'id, study_id, role, status, researcher_code',
   membershipCheck: 'id, role, status',
-  studyMembers: 'id, researcher_code',
+  studyMembers: 'id, researcher_code, status',
   studies: 'id, name, data_origin, archived_at',
   stories: 'id, code, title_he, title_en',
   participants:
-    'id, role, participant_code, dyad_code, family_code, sex, language_exposure, status, registered_on, archived_at',
+    'id, role, participant_code, dyad_code, family_code, sex, language_exposure, status, registered_on, archived_at, version',
   sessions:
-    'id, participant_id, sequence_number, status, experiment_date, age_months, researcher_member_id, protocol_version, assigned_order, participation, completion_reason, interruption_reasons, archived_at',
+    'id, participant_id, sequence_number, status, experiment_date, age_months, researcher_member_id, protocol_version, assigned_order, participation, completion_reason, interruption_reasons, archived_at, version',
   conditions:
-    'id, session_id, condition_type, story_id, printed_language, presentation_order, participation, spreads_presented, interruption_reason',
+    'id, session_id, condition_type, story_id, printed_language, presentation_order, participation, spreads_presented, interruption_reason, version',
   recordings:
-    'id, session_id, condition_id, pupil_cloud_recording_id, duration_seconds, availability, quality_review, mapping_status, aoi_status, quality_flags, archived_at',
+    'id, session_id, condition_id, pupil_cloud_recording_id, duration_seconds, availability, quality_review, mapping_status, aoi_status, quality_flags, archived_at, version',
   questionnaires:
-    'id, participant_id, session_id, questionnaire_type, questionnaire_version, status, completed_on, vocabulary_score, grammatical_complexity_score, language_use_score, archived_at',
-  tasks: 'id, title, category, status, due_on, archived_at',
+    'id, participant_id, session_id, questionnaire_type, questionnaire_version, status, completed_on, vocabulary_score, grammatical_complexity_score, language_use_score, archived_at, version',
+  tasks:
+    'id, title, category, status, due_on, assignee_member_id, participant_id, recording_id, archived_at, version',
 } as const;
+
+/** הטבלאות שהאפליקציה כותבת אליהן, והעמודות שנקראות מכל אחת. */
+export const WRITABLE_TABLES = {
+  participants: COLUMNS.participants,
+  sessions: COLUMNS.sessions,
+  experimental_conditions: COLUMNS.conditions,
+  recordings: COLUMNS.recordings,
+  questionnaires: COLUMNS.questionnaires,
+  tasks: COLUMNS.tasks,
+} as const;
+
+export type WritableTable = keyof typeof WRITABLE_TABLES;
 
 export const membershipRow = z.object({
   id,
@@ -208,7 +222,11 @@ export const studyRow = z.object({
   archived_at: z.string().nullable(),
 });
 
-const studyMemberRow = z.object({ id, researcher_code: z.string().nullable() });
+const studyMemberRow = z.object({
+  id,
+  researcher_code: z.string().nullable(),
+  status: membershipStatus,
+});
 
 const storyRow = z.object({ id, code: z.string(), title_he: z.string(), title_en: z.string() });
 
@@ -225,6 +243,7 @@ const participantRow = z.object({
   status: participantStatus,
   registered_on: isoDate.nullable(),
   archived_at: archivedOn,
+  version,
 });
 
 const sessionRow = z.object({
@@ -241,6 +260,7 @@ const sessionRow = z.object({
   completion_reason: completionReason.nullable(),
   interruption_reasons: z.array(interruptionReason),
   archived_at: z.string().nullable(),
+  version,
 });
 
 const conditionRow = z.object({
@@ -253,6 +273,7 @@ const conditionRow = z.object({
   participation,
   spreads_presented: z.number().int().nullable(),
   interruption_reason: interruptionReason.nullable(),
+  version,
 });
 
 const recordingRow = z.object({
@@ -267,6 +288,7 @@ const recordingRow = z.object({
   aoi_status: aoiStatus,
   quality_flags: z.array(qualityFlag),
   archived_at: z.string().nullable(),
+  version,
 });
 
 const questionnaireRow = z.object({
@@ -281,6 +303,7 @@ const questionnaireRow = z.object({
   grammatical_complexity_score: nullableNumber,
   language_use_score: nullableNumber,
   archived_at: z.string().nullable(),
+  version,
 });
 
 const taskRow = z.object({
@@ -289,7 +312,11 @@ const taskRow = z.object({
   category: taskCategory,
   status: taskStatus,
   due_on: isoDate.nullable(),
+  assignee_member_id: z.string().nullable(),
+  participant_id: z.string().nullable(),
+  recording_id: z.string().nullable(),
   archived_at: z.string().nullable(),
+  version,
 });
 
 /** בודק את השורות מול הסכמה. כישלון – `AccessError('unexpected')`, ללא ציטוט ערכים. */
@@ -340,23 +367,51 @@ function mapParticipant(row: z.output<typeof participantRow>): Participant {
   };
 }
 
+/** מילונים לתרגום ערכי המודל בחזרה לשורות המסד בעת כתיבה. */
+export interface WriteLookups {
+  /** קוד סיפור → מזהה השורה בקטלוג. */
+  storyIdsByCode: ReadonlyMap<string, string>;
+  /** קוד חוקר/ת → מזהה החברות במחקר. */
+  memberIdsByCode: ReadonlyMap<string, string>;
+  /** מזהי החברות במחקר (לחבר/ת צוות ללא קוד, שמוצג לפי מזהה החברות). */
+  memberIds: ReadonlySet<string>;
+  /** מזהי הרשומות הקיימות (כולל רשומות בארכיון), כדי שרשומה קיימת לא תיווצר מחדש. */
+  recordIds: ReadonlySet<string>;
+}
+
+/** תוצאת המיפוי של מחקר אחד: הנתונים, הגרסאות והמילונים לכתיבה. */
+export interface MappedStudy {
+  dataset: StudyDataset;
+  versions: Record<string, number>;
+  /** קודי החוקרים הפעילים במחקר, ממוינים. */
+  researcherCodes: string[];
+  lookups: WriteLookups;
+}
+
 /**
  * ממיר את שורות המסד למערך הנתונים של האפליקציה.
  *
  * - המזהים הפנימיים הם מזהי ה-UUID של המסד.
  * - `storyId` הוא קוד הסיפור בקטלוג (`stories.code`), לא מזהה השורה.
- * - `researcherId` הוא קוד החוקר/ת (`study_members.researcher_code`); לחבר צוות ללא
- *   קוד – מזהה החברות, כדי שהקישור לא יאבד.
+ * - `researcherId` ו-`assigneeId` הם קוד החוקר/ת (`study_members.researcher_code`); לחבר
+ *   צוות ללא קוד – מזהה החברות, כדי שהקישור לא יאבד.
  * - מודל האפליקציה מכיר ארכיון של נבדקים בלבד. מפגשים, הקלטות, שאלונים ומשימות
  *   שהועברו לארכיון במסד אינם נטענים (וגם התנאים וההקלטות של מפגש בארכיון).
+ * - `versions` – הגרסה של כל רשומה שנטענה, לבקרת עריכה מקבילה.
  */
-export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
+export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
+  const memberRows = parseRows(studyMemberRow, rows.members, 'study_members');
   const researcherCodes = new Map(
-    parseRows(studyMemberRow, rows.members, 'study_members').map((member) => [
-      member.id,
-      member.researcher_code ?? member.id,
-    ]),
+    memberRows.map((member) => [member.id, member.researcher_code ?? member.id]),
   );
+  const toResearcherCode = (memberId: string | null): string | null =>
+    memberId === null ? null : (researcherCodes.get(memberId) ?? memberId);
+  const versions: Record<string, number> = {};
+  const recordIds = new Set<string>();
+  const track = (row: { id: string; version: number }) => {
+    versions[row.id] = row.version;
+    recordIds.add(row.id);
+  };
 
   const storyRows = parseRows(storyRow, rows.stories, 'stories');
   const storyCodes = new Map(storyRows.map((story) => [story.id, story.code]));
@@ -364,13 +419,13 @@ export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
     .map((story) => ({ id: story.code, titleHe: story.title_he, titleEn: story.title_en }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  const participants = parseRows(participantRow, rows.participants, 'participants').map(
-    mapParticipant,
-  );
+  const participantRows = parseRows(participantRow, rows.participants, 'participants');
+  participantRows.forEach(track);
+  const participants = participantRows.map(mapParticipant);
 
-  const sessionRows = parseRows(sessionRow, rows.sessions, 'sessions').filter(
-    (session) => session.archived_at === null,
-  );
+  const allSessionRows = parseRows(sessionRow, rows.sessions, 'sessions');
+  allSessionRows.forEach(track);
+  const sessionRows = allSessionRows.filter((session) => session.archived_at === null);
   const sessionIds = new Set(sessionRows.map((session) => session.id));
   const sessions: Session[] = sessionRows.map((row) => ({
     id: row.id,
@@ -379,10 +434,7 @@ export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
     status: row.status,
     experimentDate: row.experiment_date,
     ageMonths: row.age_months,
-    researcherId:
-      row.researcher_member_id === null
-        ? null
-        : (researcherCodes.get(row.researcher_member_id) ?? row.researcher_member_id),
+    researcherId: toResearcherCode(row.researcher_member_id),
     protocolVersion: row.protocol_version,
     assignedOrder: row.assigned_order,
     participation: row.participation,
@@ -390,7 +442,9 @@ export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
     interruptionReasons: row.interruption_reasons,
   }));
 
-  const conditions: ExperimentalCondition[] = parseRows(conditionRow, rows.conditions, 'experimental_conditions')
+  const conditionRows = parseRows(conditionRow, rows.conditions, 'experimental_conditions');
+  conditionRows.forEach(track);
+  const conditions: ExperimentalCondition[] = conditionRows
     .filter((condition) => sessionIds.has(condition.session_id))
     .map((row) => {
       let storyId: string | null = null;
@@ -414,7 +468,9 @@ export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
       };
     });
 
-  const recordings: Recording[] = parseRows(recordingRow, rows.recordings, 'recordings')
+  const recordingRows = parseRows(recordingRow, rows.recordings, 'recordings');
+  recordingRows.forEach(track);
+  const recordings: Recording[] = recordingRows
     .filter((recording) => recording.archived_at === null && sessionIds.has(recording.session_id))
     .map((row) => ({
       id: row.id,
@@ -429,7 +485,9 @@ export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
       qualityFlags: row.quality_flags,
     }));
 
-  const questionnaires: Questionnaire[] = parseRows(questionnaireRow, rows.questionnaires, 'questionnaires')
+  const questionnaireRows = parseRows(questionnaireRow, rows.questionnaires, 'questionnaires');
+  questionnaireRows.forEach(track);
+  const questionnaires: Questionnaire[] = questionnaireRows
     .filter((questionnaire) => questionnaire.archived_at === null)
     .map((row) => ({
       id: row.id,
@@ -444,7 +502,9 @@ export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
       languageUseScore: row.language_use_score,
     }));
 
-  const tasks: ResearchTask[] = parseRows(taskRow, rows.tasks, 'tasks')
+  const taskRows = parseRows(taskRow, rows.tasks, 'tasks');
+  taskRows.forEach(track);
+  const tasks: ResearchTask[] = taskRows
     .filter((task) => task.archived_at === null)
     .map((row) => ({
       id: row.id,
@@ -452,17 +512,43 @@ export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
       category: row.category,
       status: row.status,
       dueOn: row.due_on,
+      assigneeId: toResearcherCode(row.assignee_member_id),
+      participantId: row.participant_id,
+      recordingId: row.recording_id,
     }));
 
+  const memberIdsByCode = new Map<string, string>();
+  for (const member of memberRows) {
+    if (member.researcher_code !== null) memberIdsByCode.set(member.researcher_code, member.id);
+  }
+
   return {
-    origin: rows.study.data_origin,
-    asOf,
-    stories,
-    participants,
-    sessions,
-    conditions,
-    recordings,
-    questionnaires,
-    tasks,
+    dataset: {
+      origin: rows.study.data_origin,
+      asOf,
+      stories,
+      participants,
+      sessions,
+      conditions,
+      recordings,
+      questionnaires,
+      tasks,
+    },
+    versions,
+    researcherCodes: memberRows
+      .filter((member) => member.status === 'active' && member.researcher_code !== null)
+      .map((member) => member.researcher_code ?? '')
+      .sort((a, b) => a.localeCompare(b)),
+    lookups: {
+      storyIdsByCode: new Map(storyRows.map((story) => [story.code, story.id])),
+      memberIdsByCode,
+      memberIds: new Set(memberRows.map((member) => member.id)),
+      recordIds,
+    },
   };
+}
+
+/** הנתונים בלבד. */
+export function mapStudyDataset(rows: StudyRows, asOf: IsoDate): StudyDataset {
+  return mapStudyRows(rows, asOf).dataset;
 }

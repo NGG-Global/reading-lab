@@ -4,19 +4,32 @@ import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
+import type { ResearchTask } from './task';
+
+/** גרסת כל רשומה לפי המזהה שלה. הגרסה עולה בכל שמירה של הרשומה. */
+export type RecordVersions = Readonly<Record<string, number>>;
 
 /**
- * אצוות שינויים במערך הנתונים, המיושמת כפעולה אחת.
- * רשומה שהמזהה שלה קיים מוחלפת; רשומה חדשה נוספת בסוף הרשימה.
+ * אצוות שינויים של פעולת משתמש אחת, הנשמרת כפעולה אחת (הכול או כלום).
+ *
+ * רשומה שהמזהה שלה מופיע ב-`expectedVersions` היא **עדכון** של הרשומה בגרסה זו;
+ * רשומה אחרת היא **רשומה חדשה**. עדכון של רשומה שגרסתה השתנתה בינתיים נדחה
+ * (התנגשות) ואינו דורס את השינוי של חבר/ת הצוות האחר/ת.
  */
 export interface DatasetChanges {
-  /** מקור הנתונים לאחר השינוי, כאשר הוא משתנה (למשל בעקבות ייבוא מקובץ). */
+  /** מקור הנתונים לאחר השינוי, כאשר הוא משתנה (למשל בעקבות ייבוא מקובץ). בזיכרון בלבד. */
   origin?: DataOrigin;
   participants?: Participant[];
   sessions?: Session[];
   conditions?: ExperimentalCondition[];
   recordings?: Recording[];
   questionnaires?: Questionnaire[];
-  /** הפניות להקלטה להסרה. זוהי הסרת רשומת ההפניה בלבד, לא מחיקת קובץ. */
+  tasks?: ResearchTask[];
+  /**
+   * הפניות להקלטה להסרה. במסד הנתונים ההפניה מועברת לארכיון ואינה נמחקת;
+   * המערכת אינה מחזיקה קובצי הקלטה.
+   */
   removedRecordingIds?: string[];
+  /** הגרסאות שעליהן התבסס השינוי – של כל רשומה קיימת שהוא משנה. */
+  expectedVersions?: RecordVersions;
 }

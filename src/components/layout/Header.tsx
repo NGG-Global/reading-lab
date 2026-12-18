@@ -48,9 +48,10 @@ export function Header({
           </>
         ) : null}
 
-        <div className="min-w-0 flex-1">
+        {/* הכותרת שומרת על רוחב מינימלי; פרטי החשבון משמאל מתקצרים לפניה. */}
+        <div className="min-w-28 flex-1">
           {sectionLabel && !isCompact ? (
-            <p className="text-2xs leading-4 text-ink-3" aria-hidden="true">
+            <p className="truncate text-2xs leading-4 text-ink-3" aria-hidden="true">
               Daniel Test <span className="mx-1 text-line-strong">/</span> {sectionLabel}
             </p>
           ) : null}

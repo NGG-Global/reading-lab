@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useDraft } from '../../hooks/useDraft';
+import { useReportUnsaved } from '../../hooks/useReportUnsaved';
+import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import type {
@@ -25,6 +27,8 @@ import {
   QUALITY_REVIEW_LABELS,
   RECORDING_AVAILABILITY_LABELS,
 } from '../../utils/labels';
+import { pickVersions, withExpectedVersions } from '../../services/writePlan';
+import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
 import { CheckboxGroup } from '../ui/CheckboxGroup';
 import { Field, INPUT_CLASS } from '../ui/Field';
@@ -88,11 +92,19 @@ export function RecordingFormDialog({
   recording,
   onClose,
 }: RecordingFormDialogProps) {
-  const { applyChanges, isBusy } = useStudyData();
+  const { versions } = useStudyData();
+  const { save, failure, isBusy, reloadLatest } = useSaveAction();
   const source = useMemo(() => createRecordingDraft(recording), [recording]);
-  const { draft, setDraft, isDirty } = useDraft(source);
+  const recordVersions = useMemo(
+    () => (recording ? pickVersions(versions, [recording.id]) : {}),
+    [versions, recording],
+  );
+  const { draft, setDraft, isDirty, isOutdated, baseVersions, reset } = useDraft(
+    source,
+    recordVersions,
+  );
   const [errors, setErrors] = useState<ValidationErrors>({});
-  const [saveFailed, setSaveFailed] = useState(false);
+  useReportUnsaved(isDirty);
   const { guard, dialog } = useUnsavedGuard(isDirty);
   const formId = 'recording-form';
 
@@ -106,15 +118,12 @@ export function RecordingFormDialog({
     }
 
     const saved = buildRecordingChanges(dataset, target, recording?.id ?? null, draft);
-    void applyChanges(
-      saved.changes,
+    void save(
+      withExpectedVersions(saved.changes, baseVersions),
       recording ? `עודכנה ההפניה להקלטה ${saved.recordingId}` : `נוספה הפניה להקלטה ${saved.recordingId}`,
-    ).then((ok) => {
-      if (ok) {
-        onClose();
-      } else {
-        setSaveFailed(true);
-      }
+    ).then((outcome) => {
+      // בכישלון החלון נשאר פתוח והפרטים שהוזנו נשמרים בו.
+      if (outcome.ok) onClose();
     });
   };
 
@@ -134,7 +143,13 @@ export function RecordingFormDialog({
           >
             ביטול
           </Button>
-          <Button variant="primary" type="submit" form={formId} disabled={isBusy}>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            disabled={isBusy || isOutdated}
+            aria-busy={isBusy}
+          >
             שמירת ההפניה
           </Button>
         </>
@@ -149,11 +164,14 @@ export function RecordingFormDialog({
             לא ניתן לשמור: יש לתקן את השדות המסומנים.
           </p>
         ) : null}
-        {saveFailed ? (
-          <p role="alert" className="text-sm text-danger-ink">
-            השמירה נכשלה. אפשר לנסות שוב.
-          </p>
-        ) : null}
+        <SaveFeedback
+          failure={failure}
+          isOutdated={isOutdated}
+          onReloadLatest={() => {
+            setErrors({});
+            reloadLatest(reset);
+          }}
+        />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field

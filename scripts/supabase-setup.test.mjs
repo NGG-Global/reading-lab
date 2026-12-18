@@ -42,11 +42,12 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the three migrations in order, in a single transaction', () => {
+  it('contains the four migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
       '0003_audit_and_indexes.sql',
+      '0004_transactional_writes.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -82,15 +83,33 @@ describe('database security rules', () => {
     }
   });
 
-  it('gives every SECURITY DEFINER function an empty search_path in the private schema', () => {
+  it('gives every function an empty search_path, and keeps helpers in the private schema', () => {
     const functions = [...allCode.matchAll(/create function (\S+?)\(([\s\S]*?)\bas \$\$/g)];
     expect(functions.length).toBeGreaterThan(10);
     for (const [header, name] of functions) {
-      expect(name.startsWith('private.'), name).toBe(true);
       expect(header, name).toContain("set search_path = ''");
+      if (name === 'public.save_study_changes') continue;
+      expect(name.startsWith('private.'), name).toBe(true);
     }
     const definers = functions.filter(([header]) => /security definer/.test(header));
     expect(definers.length).toBeGreaterThan(0);
+  });
+
+  it('exposes one write function only, running with the rights of the caller', () => {
+    const exposed = [...allCode.matchAll(/create function (public\.\w+)\(([\s\S]*?)\bas \$\$/g)];
+    expect(exposed.map(([, name]) => name)).toEqual(['public.save_study_changes']);
+    const [header] = exposed[0] ?? [''];
+    expect(header).toMatch(/security invoker/);
+    expect(header).not.toMatch(/security definer/);
+    expect(allCode).toContain(
+      'revoke all on function public.save_study_changes(uuid, jsonb) from public, anon, authenticated, service_role;',
+    );
+    expect(allCode).toContain(
+      'grant execute on function public.save_study_changes(uuid, jsonb) to authenticated;',
+    );
+    // No dynamic SQL: every statement in the function is static.
+    const body = allCode.slice(allCode.indexOf('create function public.save_study_changes'));
+    expect(body.slice(0, body.indexOf('$$;'))).not.toMatch(/\bexecute\b|format\(/i);
   });
 
   it('writes policies for the authenticated role only, with USING and WITH CHECK', () => {

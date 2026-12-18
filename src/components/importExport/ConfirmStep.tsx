@@ -8,6 +8,8 @@ interface ConfirmStepProps {
   includeReviewRows: boolean;
   onIncludeReviewRowsChange: (include: boolean) => void;
   isBusy: boolean;
+  /** ייבוא למסד הנתונים המשותף: ללא ביטול, ובאישור נוסף. */
+  isShared?: boolean;
   error: string | null;
   onCancel: () => void;
   onBack: () => void;
@@ -20,6 +22,7 @@ export function ConfirmStep({
   includeReviewRows,
   onIncludeReviewRowsChange,
   isBusy,
+  isShared = false,
   error,
   onCancel,
   onBack,
@@ -92,11 +95,16 @@ export function ConfirmStep({
       ) : null}
 
       <p className="text-sm text-ink-2">
-        הייבוא מוסיף רשומות בלבד ואינו משנה רשומות קיימות. אפשר לבטל אותו מיד לאחר הביצוע.
+        {isShared
+          ? 'הייבוא מוסיף רשומות בלבד ואינו משנה רשומות קיימות. הרשומות יישמרו במסד הנתונים המשותף בפעולה אחת – כולן או אף אחת – ולייבוא אין ביטול.'
+          : 'הייבוא מוסיף רשומות בלבד ואינו משנה רשומות קיימות. אפשר לבטל אותו מיד לאחר הביצוע.'}
       </p>
 
       {error ? (
-        <p role="alert" className="text-sm text-danger-ink">
+        <p
+          role="alert"
+          className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-ink"
+        >
           {error}
         </p>
       ) : null}

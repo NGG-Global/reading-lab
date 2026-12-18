@@ -55,3 +55,16 @@ export function toPercentOrNull(part: number, total: number): number | null {
   if (total <= 0) return null;
   return Math.min(100, Math.max(0, Math.round((part / total) * 100)));
 }
+
+const clockFormatter = new Intl.DateTimeFormat('he-IL', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+/** שעה מקומית של מועד (ISO, כולל שעה), למשל 14:05:32. */
+export function formatClockTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? MISSING_VALUE : clockFormatter.format(date);
+}

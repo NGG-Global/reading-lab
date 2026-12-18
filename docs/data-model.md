@@ -256,10 +256,18 @@ that have no available recording, for the dashboard.
 Phase 4 lets the team edit records in memory. The rules follow from the model:
 
 - **Changes are batches.** A user action produces one `DatasetChanges` value
-  (`models/changes.ts`) – records to add or replace, by identifier – which the
-  repository applies in a single step (`StudyRepository.applyChanges`). The
-  pure builders live in `services/*Editing.ts`; they turn a validated form
-  draft into changes and never touch the dataset themselves.
+  (`models/changes.ts`) – records to add or replace, by identifier – which is
+  saved in a single step, all or nothing. The pure builders live in
+  `services/*Editing.ts`; they turn a validated form draft into changes and
+  never touch the dataset themselves.
+- **Every update names the version it was based on** (Phase 8). Every record
+  has a version that grows by one with each save. A record listed in
+  `DatasetChanges.expectedVersions` is an update of that version; any other
+  record is new. `planWriteOperations` (`services/writePlan.ts`) turns the
+  changes into create, update and archive operations for
+  `StudyRepository.save`. If the stored version differs, the save is refused
+  as a conflict and nothing is overwritten. The same rule applies in the demo
+  repository and in the database (see [`shared-data.md`](shared-data.md)).
 - **Forms hold text, models hold values.** Numeric fields are edited as text
   and parsed by `parseOptionalNumber`: an empty field becomes `null`, never
   zero, and text that is not a number is rejected rather than converted.
@@ -274,10 +282,23 @@ Phase 4 lets the team edit records in memory. The rules follow from the model:
   recording *reference*; the application holds no files.
 - **Recordings are references.** The interface records metadata and statuses
   only. There is no video upload.
-- **Undo covers the most recent change.** The provider keeps the dataset as it
-  was before the last change and restores it on request.
-- **Everything is temporary.** Edits live in memory and are lost on reload; a
-  notice says so for as long as local changes exist.
+- **Undo covers the most recent change** in the demo workspace. The provider
+  keeps the dataset as it was before the last change and restores it on
+  request. In the database a change is reversed by another, explicit change.
+- **Demo edits are temporary.** In the demo workspace edits live in memory and
+  are lost on reload; a notice says so for as long as local changes exist. In
+  the database workspace a save is shown as successful only after the database
+  confirmed it.
+
+### Research tasks
+
+A `ResearchTask` (`models/task.ts`) is a short description of work for the team:
+title (up to 200 characters, a description of the work only – never details
+that identify a child), category, status, an optional due date, an optional
+assignee (a researcher code, never a name), and optional links to a child and to
+one of that child's recordings, by internal identifier. Tasks are created and
+edited on the tasks page (`services/taskEditing.ts`). A link to a child that is
+not in the study, or to a recording of another child, is rejected.
 
 ### Overall research status
 
@@ -396,8 +417,10 @@ of the model are available in the JSON backup.
 
 ### JSON backup
 
-`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 1,
-exportedAt, dataset }`. Restoring validates the whole file against a strict Zod
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 2,
+exportedAt, dataset }`. Version 2 adds the assignee and the child and recording
+links of tasks; a version 1 file is still accepted and its tasks are read
+without links. Restoring validates the whole file against a strict Zod
 schema of the permitted model before anything is loaded:
 
 - A file that is not JSON, is not a Reading Lab backup, has another
@@ -486,6 +509,12 @@ These points were decided provisionally and should be confirmed:
 18. **Existing participants.** Import never updates an existing child, also
     when the file holds a session the system does not have. Such rows are
     reported and left for manual entry.
+19. **One CDI-III questionnaire per child.** The interface edits the first
+    questionnaire of a child; the database does not enforce uniqueness.
+    Confirm whether it should.
+20. **Shared editing.** Changes by another researcher appear after a manual
+    refresh, after one's own next save, or when a save conflicts with them.
+    Confirm whether a periodic background refresh is wanted.
 
 ## מילון נתונים
 

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0003).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0004).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -76,7 +76,7 @@ begin
       'story_a', 'story_b',
       'child_a', 'caregiver_a', 'child_a2', 'child_b',
       'session_a', 'session_a2', 'session_b',
-      'recording_a', 'recording_b', 'questionnaire_a', 'task_a', 'task_b', 'new_id'
+      'recording_a', 'recording_b', 'questionnaire_a', 'task_a', 'task_b', 'new_id', 'new_id2'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -165,7 +165,9 @@ begin
     --   error=CODE  the statement must fail with this SQLSTATE
     --                 42501 insufficient privilege (grant, policy or guard)
     --                 23503 foreign key, 23505 unique, 23514 check constraint
-    --                 P0001 version conflict
+    --                 P0001 version conflict (direct update with a stale version)
+    --                 RLC01 version conflict, RLN01 record not in the study,
+    --                 22023 malformed change set (save_study_changes)
     -- {name} is replaced by the identifier of the fixture of that name.
     -- Every test starts from the fixtures: its own changes are rolled back.
     -- -------------------------------------------------------------------------
@@ -620,7 +622,75 @@ begin
           $t$insert into public.sessions (study_id, participant_id, sequence_number) values ('{study_a}', '{child_a}', 1)$t$,
           'error=23505'),
         (918, '9. Data integrity', 'the server-side role writes research records without DELETE', 'service_role', null,
-          $t$insert into public.tasks (study_id, title, category) values ('{study_a}', 'rls test server', 'sessions')$t$, 'affected=1')
+          $t$insert into public.tasks (study_id, title, category) values ('{study_a}', 'rls test server', 'sessions')$t$, 'affected=1'),
+
+        -- ---------------------------------------------------------------- 10
+        (1000, '10. Saving changes', 'save_study_changes is SECURITY INVOKER with an empty search_path', 'owner', null,
+          $t$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'save_study_changes' and not p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)$t$, 'count=1'),
+        (1001, '10. Saving changes', 'only authenticated may execute save_study_changes (not public, anon or service_role)', 'owner', null,
+          $t$select (select count(*) from unnest(array['anon', 'service_role']) as r where has_function_privilege(r, 'public.save_study_changes(uuid, jsonb)', 'execute')) + (select count(*) from aclexplode((select p.proacl from pg_proc p where p.oid = 'public.save_study_changes(uuid, jsonb)'::regprocedure)) as a where a.grantee = 0) + (not has_function_privilege('authenticated', 'public.save_study_changes(uuid, jsonb)', 'execute'))::integer$t$, 'count=0'),
+        (1002, '10. Saving changes', 'anon cannot call save_study_changes', 'anon', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}]')$t$, 'error=42501'),
+        (1003, '10. Saving changes', 'a viewer cannot save changes', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}]')$t$, 'error=42501'),
+        (1004, '10. Saving changes', 'a non-member cannot save changes', 'outsider', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}]')$t$, 'error=42501'),
+        (1005, '10. Saving changes', 'a suspended member cannot save changes', 'suspended_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}]')$t$, 'error=42501'),
+        (1006, '10. Saving changes', 'an anonymous user with a membership cannot save changes', 'anonymous_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}]')$t$, 'error=42501'),
+        (1007, '10. Saving changes', 'the researcher of study A cannot save in study B, where they are a viewer', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}]')$t$, 'error=42501'),
+        (1008, '10. Saving changes', 'a researcher creates a task, stamped with their user and version 1', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}]')$t$,
+          $t$select count(*) from public.tasks where id = '{new_id}' and study_id = '{study_a}' and created_by = '{researcher_a}' and version = 1$t$, 'count=1'),
+        (1009, '10. Saving changes', 'a child and the caregiver record are created in one call', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "create", "id": "{new_id}", "values": {"role": "child", "participant_code": "N-1001", "dyad_code": "D-NEW", "family_code": null, "sex": "female", "language_exposure": [{"language": "he", "percent": 100}], "status": "registered", "registered_on": "2026-02-01"}}, {"entity": "participant", "kind": "create", "id": "{new_id2}", "values": {"role": "caregiver", "participant_code": null, "dyad_code": "D-NEW", "family_code": null, "sex": null, "language_exposure": null, "status": "registered", "registered_on": "2026-02-01"}}]')$t$,
+          $t$select count(*) from public.participants where study_id = '{study_a}' and dyad_code = 'D-NEW'$t$, 'count=2'),
+        (1010, '10. Saving changes', 'an update with the current version is saved and raises the version', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "update", "id": "{child_a}", "version": 1, "values": {"participant_code": "007", "family_code": "F-A1", "sex": "male", "language_exposure": [{"language": "he", "percent": 70}, {"language": "en", "percent": null}], "status": "active", "registered_on": null, "archived": false}}]')$t$,
+          $t$select count(*) from public.participants where id = '{child_a}' and sex = 'male' and version = 2 and updated_by = '{researcher_a}'$t$, 'count=1'),
+        (1011, '10. Saving changes', 'an update based on an outdated version is refused (no silent overwrite)', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "update", "id": "{child_a}", "version": 5, "values": {"participant_code": "007", "family_code": "F-A1", "sex": "male", "language_exposure": [{"language": "he", "percent": 70}, {"language": "en", "percent": null}], "status": "active", "registered_on": null, "archived": false}}]')$t$, 'error=RLC01'),
+        (1012, '10. Saving changes', 'a refused change set leaves no partial change behind', 'researcher_a', $t$do $d$ begin perform public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}, {"entity": "participant", "kind": "update", "id": "{child_a}", "version": 5, "values": {"participant_code": "007", "family_code": "F-A1", "sex": "male", "language_exposure": [{"language": "he", "percent": 70}, {"language": "en", "percent": null}], "status": "active", "registered_on": null, "archived": false}}]'); exception when sqlstate 'RLC01' then null; end $d$$t$,
+          $t$select count(*) from public.tasks where id = '{new_id}'$t$, 'count=0'),
+        (1013, '10. Saving changes', 'a record of another study cannot be changed through this study', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "update", "id": "{child_b}", "version": 1, "values": {"participant_code": "007", "family_code": null, "sex": "male", "language_exposure": [], "status": "active", "registered_on": null, "archived": false}}]')$t$, 'error=RLN01'),
+        (1014, '10. Saving changes', 'a researcher cannot archive a participant through save_study_changes', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "update", "id": "{child_a}", "version": 1, "values": {"participant_code": "007", "family_code": "F-A1", "sex": "male", "language_exposure": [{"language": "he", "percent": 70}, {"language": "en", "percent": null}], "status": "active", "registered_on": null, "archived": true}}]')$t$, 'error=42501'),
+        (1015, '10. Saving changes', 'an administrator archives a participant; time and actor are set by the server', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "update", "id": "{child_a}", "version": 1, "values": {"participant_code": "007", "family_code": "F-A1", "sex": "male", "language_exposure": [{"language": "he", "percent": 70}, {"language": "en", "percent": null}], "status": "active", "registered_on": null, "archived": true}}]')$t$,
+          $t$select count(*) from public.participants where id = '{child_a}' and archived_at is not null and archived_by = '{admin_a}'$t$, 'count=1'),
+        (1016, '10. Saving changes', 'an administrator archives a recording reference instead of deleting it', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "archive", "id": "{recording_a}", "version": 1}]')$t$,
+          $t$select count(*) from public.recordings where id = '{recording_a}' and archived_at is not null$t$, 'count=1'),
+        (1017, '10. Saving changes', 'a researcher cannot archive a recording', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "archive", "id": "{recording_a}", "version": 1}]')$t$, 'error=42501'),
+        (1018, '10. Saving changes', 'a new session and the observed values of its conditions are saved together', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "session", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "sequence_number": 2, "status": "completed", "experiment_date": "2026-02-02", "age_months": 30.5, "researcher_member_id": "{m_researcher_a}", "protocol_version": "1.0", "assigned_order": "A", "participation": "partial", "completion_reason": "ended_early", "interruption_reasons": ["child_fatigue"]}}, {"entity": "condition", "kind": "initialize", "values": {"session_id": "{new_id}", "condition_type": "hebrew", "story_id": "{story_a}", "printed_language": "hebrew", "presentation_order": 2, "participation": "full", "spreads_presented": 12, "interruption_reason": null}}]')$t$,
+          $t$select count(*) from public.experimental_conditions c join public.sessions s on s.id = c.session_id where c.session_id = '{new_id}' and c.condition_type = 'hebrew' and c.participation = 'full' and c.spreads_presented = 12 and s.interruption_reasons = array['child_fatigue']$t$, 'count=1'),
+        (1019, '10. Saving changes', 'the new session still has exactly three condition rows', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "session", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "sequence_number": 2, "status": "completed", "experiment_date": "2026-02-02", "age_months": 30.5, "researcher_member_id": "{m_researcher_a}", "protocol_version": "1.0", "assigned_order": "A", "participation": "partial", "completion_reason": "ended_early", "interruption_reasons": ["child_fatigue"]}}, {"entity": "condition", "kind": "initialize", "values": {"session_id": "{new_id}", "condition_type": "hebrew", "story_id": "{story_a}", "printed_language": "hebrew", "presentation_order": 2, "participation": "full", "spreads_presented": 12, "interruption_reason": null}}]')$t$,
+          $t$select count(*) from public.experimental_conditions where session_id = '{new_id}'$t$, 'count=3'),
+        (1020, '10. Saving changes', 'conditions of an existing session cannot be initialised without a version', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "condition", "kind": "initialize", "values": {"session_id": "{session_a2}", "condition_type": "hebrew", "story_id": "{story_a}", "printed_language": "hebrew", "presentation_order": 2, "participation": "full", "spreads_presented": 12, "interruption_reason": null}}]')$t$, 'error=22023'),
+        (1021, '10. Saving changes', 'a condition is updated with its current version', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "condition", "kind": "update", "id": "{cond_a2_english}", "version": 1, "values": {"story_id": "{story_a}", "printed_language": "english", "presentation_order": 3, "participation": "none", "spreads_presented": 0, "interruption_reason": "refused_glasses"}}]')$t$,
+          $t$select count(*) from public.experimental_conditions where id = '{cond_a2_english}' and spreads_presented = 0 and version = 2$t$, 'count=1'),
+        (1022, '10. Saving changes', 'a duplicate participant code rolls the change set back', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "create", "id": "{new_id}", "values": {"role": "child", "participant_code": "007", "dyad_code": "D-NEW", "family_code": null, "sex": "female", "language_exposure": [{"language": "he", "percent": 100}], "status": "registered", "registered_on": "2026-02-01"}}]')$t$, 'error=23505'),
+        (1023, '10. Saving changes', 'an unknown operation is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "delete", "id": "{child_a}", "version": 1}]')$t$, 'error=22023'),
+        (1024, '10. Saving changes', 'an update without a version is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "update", "id": "{task_a}", "values": {"title": "x", "category": "mapping", "status": "open"}}]')$t$, 'error=22023'),
+        (1025, '10. Saving changes', 'an empty change set is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[]')$t$, 'error=22023'),
+        (1026, '10. Saving changes', 'the role of a participant cannot be changed through an update', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "participant", "kind": "update", "id": "{child_a}", "version": 1, "values": {"role": "caregiver", "participant_code": "007", "family_code": "F-A1", "sex": "male", "language_exposure": [{"language": "he", "percent": 70}, {"language": "en", "percent": null}], "status": "active", "registered_on": null, "archived": false}}]')$t$,
+          $t$select count(*) from public.participants where id = '{child_a}' and role = 'child'$t$, 'count=1'),
+        (1027, '10. Saving changes', 'study_id in the payload is ignored: rows always belong to the called study', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"study_id": "{study_b}", "title": "rls test", "category": "mapping", "status": "open"}}]')$t$,
+          $t$select count(*) from public.tasks where id = '{new_id}' and study_id = '{study_a}'$t$, 'count=1'),
+        (1028, '10. Saving changes', 'a recording cannot point at a condition of another session', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "create", "id": "{new_id}", "values": {"session_id": "{session_a2}", "condition_id": "{cond_a_hebrew}", "pupil_cloud_recording_id": null, "duration_seconds": null, "availability": "missing", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": []}}]')$t$, 'error=23503'),
+        (1029, '10. Saving changes', 'a task cannot be linked to a participant of another study', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "open", "participant_id": "{child_b}"}}]')$t$, 'error=23503'),
+        (1030, '10. Saving changes', 'an unknown status value is refused by the constraints', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id}", "values": {"title": "rls test", "category": "mapping", "status": "later"}}]')$t$, 'error=23514'),
+        (1031, '10. Saving changes', 'a questionnaire update with the current version keeps raw scores as entered', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "questionnaire", "kind": "update", "id": "{questionnaire_a}", "version": 1, "values": {"questionnaire_version": "1.0", "status": "completed", "completed_on": "2026-02-03", "vocabulary_score": 41.5, "grammatical_complexity_score": null, "language_use_score": 0}}]')$t$,
+          $t$select count(*) from public.questionnaires where id = '{questionnaire_a}' and vocabulary_score = 41.5 and grammatical_complexity_score is null and language_use_score = 0$t$, 'count=1'),
+        (1032, '10. Saving changes', 'the audit log records a change made through save_study_changes', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "update", "id": "{task_a}", "version": 1, "values": {"title": "rls test task", "category": "mapping", "status": "done", "due_on": null, "assignee_member_id": null, "participant_id": "{child_a}", "recording_id": null}}]')$t$,
+          $t$select count(*) from public.audit_log where record_id = '{task_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns = array['status']$t$, 'count=1')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

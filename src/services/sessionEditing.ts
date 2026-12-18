@@ -132,7 +132,14 @@ export function applyAssignedOrder(draft: SessionDraft): SessionDraft {
   };
 }
 
-export function validateSessionDraft(draft: SessionDraft): ValidationErrors {
+/**
+ * `allowedResearchers` – קודי החוקרים שאפשר לשייך למפגש (במסד הנתונים: החוקרים
+ * הפעילים במחקר וקוד שכבר שמור במפגש). `null` – אין רשימה מחייבת.
+ */
+export function validateSessionDraft(
+  draft: SessionDraft,
+  allowedResearchers: readonly string[] | null = null,
+): ValidationErrors {
   const errors: ValidationErrors = {};
 
   // תאריך ריק פירושו שהתאריך לא תועד או טרם נקבע.
@@ -154,6 +161,8 @@ export function validateSessionDraft(draft: SessionDraft): ValidationErrors {
     const error = checkIdentifier(field === 'protocolVersion' ? value.replaceAll('.', '-') : value);
     if (error) errors[field] = error;
   }
+  const researcherError = checkResearcher(draft.researcherId, allowedResearchers);
+  if (researcherError && !errors.researcherId) errors.researcherId = researcherError;
 
   for (const condition of draft.conditions) {
     const spreads = parseOptionalNumber(condition.spreadsPresented);
@@ -168,6 +177,16 @@ export function validateSessionDraft(draft: SessionDraft): ValidationErrors {
   }
 
   return errors;
+}
+
+/** קוד חוקר/ת שאינו ברשימת החוקרים במחקר. שדה ריק תקין (לא תועד). */
+export function checkResearcher(
+  researcherId: string,
+  allowedResearchers: readonly string[] | null,
+): 'unknown_researcher' | null {
+  const value = researcherId.trim();
+  if (value === '' || allowedResearchers === null) return null;
+  return allowedResearchers.includes(value) ? null : 'unknown_researcher';
 }
 
 function toSession(

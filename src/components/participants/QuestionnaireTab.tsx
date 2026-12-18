@@ -1,6 +1,8 @@
 import { FilePlus2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useDraft } from '../../hooks/useDraft';
+import { useReportUnsaved } from '../../hooks/useReportUnsaved';
+import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useCanEdit } from '../../hooks/useWorkspace';
 import type { QuestionnaireStatus, StudyDataset, ValidationErrors } from '../../models';
@@ -12,7 +14,9 @@ import {
   validateQuestionnaireDraft,
 } from '../../services/questionnaireEditing';
 import { hasErrors } from '../../services/validationErrors';
+import { pickVersions, withExpectedVersions } from '../../services/writePlan';
 import { QUESTIONNAIRE_STATUS_LABELS } from '../../utils/labels';
+import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
@@ -41,13 +45,21 @@ interface QuestionnaireTabProps {
 
 /** שאלון CDI-III: סטטוס, תאריך מילוי וציונים גולמיים. אין חישוב ציונים או אחוזונים. */
 export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireTabProps) {
-  const { applyChanges, isBusy } = useStudyData();
+  const { versions } = useStudyData();
+  const { save: saveChanges, failure, isBusy, reloadLatest } = useSaveAction();
   const canEdit = useCanEdit();
   const { questionnaire, child } = row;
   const source = useMemo(() => createQuestionnaireDraft(questionnaire), [questionnaire]);
-  const { draft, setDraft, isDirty, reset } = useDraft(source);
+  const recordVersions = useMemo(
+    () => (questionnaire ? pickVersions(versions, [questionnaire.id]) : {}),
+    [versions, questionnaire],
+  );
+  const { draft, setDraft, isDirty, isOutdated, baseVersions, reset, markSaved } = useDraft(
+    source,
+    recordVersions,
+  );
   const [errors, setErrors] = useState<ValidationErrors>({});
-  const [saveFailed, setSaveFailed] = useState(false);
+  useReportUnsaved(isDirty);
 
   useEffect(() => {
     onDirtyChange(isDirty);
@@ -57,11 +69,12 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
   }, [isDirty, onDirtyChange]);
 
   const save = (description: string) => {
-    void applyChanges(buildQuestionnaireChanges(dataset, child.id, draft), description).then(
-      (saved) => {
-        setSaveFailed(!saved);
-      },
-    );
+    void saveChanges(
+      withExpectedVersions(buildQuestionnaireChanges(dataset, child.id, draft), baseVersions),
+      description,
+    ).then((outcome) => {
+      if (outcome.ok) markSaved();
+    });
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -95,11 +108,9 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
             יצירת רשומת שאלון
           </Button>
         ) : null}
-        {saveFailed ? (
-          <p role="alert" className="mt-3 text-sm text-danger-ink">
-            השמירה נכשלה. אפשר לנסות שוב.
-          </p>
-        ) : null}
+        <div className="mx-auto mt-3 max-w-md text-start">
+          <SaveFeedback failure={failure} />
+        </div>
       </div>
     );
   }
@@ -186,7 +197,12 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
           isDirty={isDirty}
           isBusy={isBusy}
           hasErrors={hasErrors(errors)}
-          saveFailed={saveFailed}
+          failure={failure}
+          isOutdated={isOutdated}
+          onReloadLatest={() => {
+            setErrors({});
+            reloadLatest(reset);
+          }}
           onCancel={() => {
             reset();
             setErrors({});

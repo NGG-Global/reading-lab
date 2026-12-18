@@ -1,0 +1,528 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ChildParticipant, Session, WriteOperation } from '../models';
+import { WriteError } from '../repositories';
+import {
+  classifySaveError,
+  SAVE_FUNCTION,
+  SupabaseStudyRepository,
+  type StudyAccessScope,
+} from '../repositories/SupabaseStudyRepository';
+import { buildRpcChangeSet, type RpcOperation } from '../repositories/supabaseWrites';
+import {
+  createFakeSupabase,
+  failure,
+  ok,
+  tableResponder,
+  type QueryResponse,
+  type RpcCall,
+} from './fakeSupabase';
+
+/*
+ * שמירה דרך הפונקציה save_study_changes, מול שרת מדומה. השרת המדומה מיישם את
+ * הכללים של מיגרציה 0004 שהבדיקות צריכות: גרסה בכל עדכון, התנגשות (RLC01), יצירת
+ * שלושת התנאים עם מפגש חדש, וכתיבה של הכול או כלום. כל הנתונים בדויים.
+ */
+
+const STUDY_ID = 'study-1';
+const MEMBERSHIP_ID = 'member-01';
+const TODAY = '2026-12-18';
+const uuid = (n: number) => `00000000-0000-4000-a000-${String(n).padStart(12, '0')}`;
+
+const CHILD = uuid(1);
+const CAREGIVER = uuid(2);
+const SESSION = uuid(3);
+const RECORDING = uuid(7);
+
+type Row = Record<string, unknown> & { id: string };
+type Tables = Record<string, Row[]>;
+
+function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
+  const inStudy = { study_id: STUDY_ID, archived_at: null, version: 1 };
+  return {
+    studies: [{ id: STUDY_ID, name: 'מחקר סינתטי', data_origin: 'synthetic', archived_at: null }],
+    study_members: [
+      { id: MEMBERSHIP_ID, study_id: STUDY_ID, user_id: 'user-1', role, status: 'active', researcher_code: 'RA-01' },
+      { id: 'member-02', study_id: STUDY_ID, user_id: 'user-2', role: 'researcher', status: 'active', researcher_code: 'RA-02' },
+      { id: 'member-03', study_id: STUDY_ID, user_id: 'user-3', role: 'researcher', status: 'suspended', researcher_code: 'RA-03' },
+    ],
+    stories: [{ id: 'story-row-1', study_id: STUDY_ID, code: 'story_a', title_he: 'ספר א', title_en: 'Book A' }],
+    participants: [
+      { id: CHILD, ...inStudy, role: 'child', participant_code: '007', dyad_code: 'RL-D-007', family_code: null, sex: 'female', language_exposure: [], status: 'active', registered_on: null },
+      { id: CAREGIVER, ...inStudy, role: 'caregiver', participant_code: null, dyad_code: 'RL-D-007', family_code: null, sex: null, language_exposure: null, status: 'active', registered_on: null },
+    ],
+    sessions: [
+      { id: SESSION, ...inStudy, participant_id: CHILD, sequence_number: 1, status: 'scheduled', experiment_date: null, age_months: null, researcher_member_id: MEMBERSHIP_ID, protocol_version: null, assigned_order: null, participation: 'unknown', completion_reason: null, interruption_reasons: [] },
+    ],
+    experimental_conditions: ['fictional_script', 'hebrew', 'english'].map((type, index) => ({
+      id: uuid(4 + index),
+      ...inStudy,
+      session_id: SESSION,
+      condition_type: type,
+      story_id: null,
+      printed_language: null,
+      presentation_order: null,
+      participation: 'unknown',
+      spreads_presented: null,
+      interruption_reason: null,
+    })),
+    recordings: [
+      { id: RECORDING, ...inStudy, session_id: SESSION, condition_id: uuid(5), pupil_cloud_recording_id: null, duration_seconds: 300, availability: 'available', quality_review: 'not_reviewed', mapping_status: 'not_started', aoi_status: 'not_started', quality_flags: [] },
+    ],
+    questionnaires: [],
+    tasks: [],
+  };
+}
+
+const TABLE_OF: Record<string, string> = {
+  participant: 'participants',
+  session: 'sessions',
+  condition: 'experimental_conditions',
+  recording: 'recordings',
+  questionnaire: 'questionnaires',
+  task: 'tasks',
+};
+
+/** שרת מדומה של פונקציית השמירה: הכול או כלום, עם בדיקת גרסאות. */
+function saveFunction(tables: Tables) {
+  return (call: RpcCall): QueryResponse => {
+    if (call.name !== SAVE_FUNCTION) return failure(404, 'PGRST202');
+    const operations = call.args.p_operations as RpcOperation[];
+    const draft = structuredClone(tables);
+    const createdSessions = new Set<string>();
+    for (const operation of operations) {
+      const table = draft[TABLE_OF[operation.entity] ?? ''];
+      if (!table) return failure(400, '22023');
+      if (operation.kind === 'create') {
+        if (table.some((row) => row.id === operation.id)) return failure(409, '23505');
+        table.push({
+          id: operation.id ?? '',
+          study_id: STUDY_ID,
+          archived_at: null,
+          version: 1,
+          ...operation.values,
+        });
+        if (operation.entity === 'session') {
+          createdSessions.add(operation.id ?? '');
+          for (const type of ['fictional_script', 'hebrew', 'english']) {
+            draft.experimental_conditions?.push({
+              id: `${String(operation.id).slice(0, -4)}c${String(draft.experimental_conditions.length).padStart(3, '0')}`,
+              study_id: STUDY_ID,
+              archived_at: null,
+              version: 1,
+              session_id: operation.id,
+              condition_type: type,
+              story_id: null,
+              printed_language: null,
+              presentation_order: null,
+              participation: 'unknown',
+              spreads_presented: null,
+              interruption_reason: null,
+            });
+          }
+        }
+        continue;
+      }
+      if (operation.kind === 'initialize') {
+        const values = operation.values ?? {};
+        const sessionId = String(values.session_id);
+        if (!createdSessions.has(sessionId)) return failure(400, '22023');
+        const row = table.find(
+          (candidate) =>
+            candidate.session_id === sessionId && candidate.condition_type === values.condition_type,
+        );
+        if (row) Object.assign(row, values);
+        continue;
+      }
+      const row = table.find((candidate) => candidate.id === operation.id);
+      if (!row) return failure(400, 'RLN01', `${operation.entity}:${String(operation.id)}`);
+      if (row.version !== operation.version) {
+        return failure(400, 'RLC01', `${operation.entity}:${String(operation.id)}`);
+      }
+      if (operation.kind === 'archive') {
+        row.archived_at = '2026-12-18T10:00:00Z';
+      } else {
+        const { archived, ...values } = operation.values ?? {};
+        Object.assign(row, values);
+        if (archived !== undefined) row.archived_at = archived ? '2026-12-18T10:00:00Z' : null;
+      }
+      row.version = Number(row.version) + 1;
+    }
+    Object.assign(tables, draft);
+    return ok(null);
+  };
+}
+
+function setup(role: StudyAccessScope['role'] = 'researcher') {
+  const tables = databaseTables(role);
+  const fake = createFakeSupabase((call) => tableResponder(tables)(call));
+  fake.setRpcResponder(saveFunction(tables));
+  const onAccessLost = vi.fn();
+  let sequence = 100;
+  const repository = new SupabaseStudyRepository(
+    fake.client,
+    { studyId: STUDY_ID, membershipId: MEMBERSHIP_ID, role },
+    onAccessLost,
+    {
+      today: () => TODAY,
+      newId: () => {
+        sequence += 1;
+        return uuid(sequence);
+      },
+    },
+  );
+  return { tables, fake, onAccessLost, repository };
+}
+
+async function loadedChild(repository: SupabaseStudyRepository) {
+  const snapshot = await repository.getSnapshot();
+  const child = snapshot.dataset.participants.find(
+    (participant): participant is ChildParticipant => participant.role === 'child',
+  );
+  if (!child) throw new Error('fixture has no child');
+  return { snapshot, child };
+}
+
+describe('SupabaseStudyRepository – saving', () => {
+  it('exposes the version of every record it reads', async () => {
+    const { repository } = setup();
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.versions[CHILD]).toBe(1);
+    expect(snapshot.versions[RECORDING]).toBe(1);
+    // רק חוקרים פעילים עם קוד מוצעים לבחירה.
+    expect(snapshot.researcherCodes).toEqual(['RA-01', 'RA-02']);
+    expect(snapshot.syncedAt).toMatch(/T/);
+  });
+
+  it('sends one call per user action, scoped to the study, with the expected version', async () => {
+    const { repository, fake, tables } = setup();
+    const { child } = await loadedChild(repository);
+
+    await repository.save([
+      { kind: 'update', entity: 'participant', record: { ...child, code: '007B' }, expectedVersion: 1 },
+    ]);
+
+    expect(fake.rpcCalls).toHaveLength(1);
+    const [call] = fake.rpcCalls;
+    expect(call?.name).toBe('save_study_changes');
+    expect(call?.args.p_study_id).toBe(STUDY_ID);
+    expect(call?.args.p_operations).toEqual([
+      expect.objectContaining({
+        entity: 'participant',
+        kind: 'update',
+        id: CHILD,
+        version: 1,
+        values: expect.objectContaining({ participant_code: '007B', archived: false }) as unknown,
+      }),
+    ]);
+    // אין תפקיד, מזהה משתמש או study_id בתוך הפעולות: השרת קובע אותם.
+    const payload = JSON.stringify(call?.args.p_operations);
+    for (const forbidden of ['"role":"researcher"', 'study_id', 'user_id', 'created_by']) {
+      expect(payload).not.toContain(forbidden);
+    }
+    expect(tables.participants?.find((row) => row.id === CHILD)?.version).toBe(2);
+  });
+
+  it('verifies the membership before writing', async () => {
+    const { repository, fake } = setup();
+    const { child } = await loadedChild(repository);
+    const before = fake.calls.length;
+
+    await repository.save([
+      { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+    ]);
+    const membershipCheck = fake.calls
+      .slice(before)
+      .find((call) => call.table === 'study_members' && call.single);
+    expect(membershipCheck?.filters).toContainEqual(['eq', 'id', MEMBERSHIP_ID]);
+  });
+
+  it('re-reads only the affected records after a successful save', async () => {
+    const { repository, fake } = setup();
+    const { child } = await loadedChild(repository);
+    const before = fake.calls.length;
+
+    await repository.save([
+      { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+    ]);
+    const reads = fake.calls.slice(before).filter((call) => !call.single);
+    expect(reads.map((call) => call.table)).toEqual(['participants']);
+    expect(reads[0]?.filters).toEqual([
+      ['eq', 'study_id', STUDY_ID],
+      ['in', 'id', [CHILD]],
+    ]);
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.versions[CHILD]).toBe(2);
+    expect(snapshot.dataset.participants.find((p) => p.id === CHILD)?.status).toBe('completed');
+  });
+
+  it('creates new records with new identifiers and translates references and codes', async () => {
+    const { repository, fake } = setup();
+    const { child } = await loadedChild(repository);
+    const session: Session = {
+      id: 'RL-S-0009',
+      childId: child.id,
+      sequence: 2,
+      status: 'scheduled',
+      experimentDate: '2027-01-05',
+      ageMonths: null,
+      researcherId: 'RA-02',
+      protocolVersion: null,
+      assignedOrder: null,
+      participation: 'unknown',
+      completionReason: null,
+      interruptionReasons: [],
+    };
+    const operations: WriteOperation[] = [
+      { kind: 'create', entity: 'session', record: session },
+      ...(['fictional_script', 'hebrew', 'english'] as const).map(
+        (type, index): WriteOperation => ({
+          kind: 'create',
+          entity: 'condition',
+          record: {
+            id: `RL-X-000${String(index)}`,
+            sessionId: 'RL-S-0009',
+            type,
+            storyId: type === 'hebrew' ? 'story_a' : null,
+            printedLanguage: null,
+            presentationOrder: null,
+            participation: 'unknown',
+            spreadsPresented: null,
+            interruptionReason: null,
+          },
+        }),
+      ),
+    ];
+
+    const receipt = await repository.save(operations);
+    const newSessionId = receipt.createdIds['RL-S-0009'];
+    expect(newSessionId).toBe(uuid(101));
+
+    const sent = fake.rpcCalls[0]?.args.p_operations as RpcOperation[];
+    expect(sent[0]).toMatchObject({
+      entity: 'session',
+      kind: 'create',
+      id: newSessionId,
+      values: { participant_id: CHILD, researcher_member_id: 'member-02', sequence_number: 2 },
+    });
+    // התנאים של מפגש חדש נוצרים במסד, ומתעדכנים לפי המפגש והסוג.
+    expect(sent.slice(1).map((operation) => operation.kind)).toEqual([
+      'initialize',
+      'initialize',
+      'initialize',
+    ]);
+    expect(sent[2]?.values).toMatchObject({
+      session_id: newSessionId,
+      condition_type: 'hebrew',
+      story_id: 'story-row-1',
+    });
+
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.dataset.sessions.map((s) => s.id)).toContain(newSessionId);
+    expect(snapshot.dataset.conditions.filter((c) => c.sessionId === newSessionId)).toHaveLength(3);
+  });
+
+  it('rejects an unknown researcher code before sending anything', async () => {
+    const { repository, fake } = setup();
+    const { snapshot } = await loadedChild(repository);
+    const [session] = snapshot.dataset.sessions;
+    if (!session) throw new Error('fixture has no session');
+
+    await expect(
+      repository.save([
+        { kind: 'update', entity: 'session', record: { ...session, researcherId: 'RA-99' }, expectedVersion: 1 },
+      ]),
+    ).rejects.toMatchObject({ reason: 'unknown_reference' });
+    expect(fake.rpcCalls).toEqual([]);
+  });
+
+  it('never sends an existing record as new', async () => {
+    const { repository, fake } = setup();
+    const { child } = await loadedChild(repository);
+    await expect(
+      repository.save([{ kind: 'create', entity: 'participant', record: child }]),
+    ).rejects.toMatchObject({ reason: 'invalid' });
+    expect(fake.rpcCalls).toEqual([]);
+  });
+
+  it('reports a version conflict, loads the latest version and does not overwrite', async () => {
+    const { repository, tables } = setup();
+    const { child } = await loadedChild(repository);
+    // חוקר/ת אחר/ת שמר/ה בינתיים: הגרסה במסד היא 2.
+    const row = tables.participants?.find((candidate) => candidate.id === CHILD);
+    if (!row) throw new Error('fixture has no child row');
+    Object.assign(row, { status: 'withdrawn', version: 2 });
+
+    const attempt = repository.save([
+      { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+    ]);
+    await expect(attempt).rejects.toMatchObject({ reason: 'conflict', recordId: CHILD });
+    expect(row.status).toBe('withdrawn');
+
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.versions[CHILD]).toBe(2);
+    expect(snapshot.dataset.participants.find((p) => p.id === CHILD)?.status).toBe('withdrawn');
+  });
+
+  it('keeps every change of one action together: nothing is saved when one fails', async () => {
+    const { repository, tables } = setup();
+    const { child, snapshot } = await loadedChild(repository);
+    const caregiver = snapshot.dataset.participants.find((p) => p.id === CAREGIVER);
+    if (!caregiver) throw new Error('fixture has no caregiver');
+
+    await expect(
+      repository.save([
+        { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+        { kind: 'update', entity: 'participant', record: { ...caregiver, status: 'completed' }, expectedVersion: 5 },
+      ]),
+    ).rejects.toMatchObject({ reason: 'conflict' });
+    expect(tables.participants?.map((row) => row.status)).toEqual(['active', 'active']);
+  });
+
+  it('archives a recording reference instead of deleting it', async () => {
+    const { repository, fake, tables } = setup('admin');
+    await repository.getSnapshot();
+    await repository.save([{ kind: 'archive', entity: 'recording', id: RECORDING, expectedVersion: 1 }]);
+
+    expect(fake.rpcCalls[0]?.args.p_operations).toEqual([
+      { entity: 'recording', kind: 'archive', id: RECORDING, version: 1 },
+    ]);
+    expect(tables.recordings).toHaveLength(1);
+    expect(tables.recordings?.[0]?.archived_at).not.toBeNull();
+    expect((await repository.getSnapshot()).dataset.recordings).toEqual([]);
+  });
+
+  it.each([
+    [failure(400, '42501'), 'forbidden'],
+    [failure(409, '23505'), 'duplicate'],
+    [failure(404, 'PGRST202'), 'server_outdated'],
+    [failure(400, '23514'), 'invalid'],
+    [failure(503), 'network'],
+    [failure(500, 'XX000'), 'failed'],
+  ] as const)('classifies a rejected save without quoting the server (%#)', async (response, reason) => {
+    const { repository, fake, onAccessLost } = setup();
+    const { child } = await loadedChild(repository);
+    fake.setRpcResponder(() => response);
+
+    const attempt = repository.save([
+      { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+    ]);
+    await expect(attempt).rejects.toBeInstanceOf(WriteError);
+    await expect(attempt).rejects.toMatchObject({ reason });
+    await attempt.catch((error: unknown) => {
+      expect(String((error as Error).message)).not.toContain('synthetic failure');
+    });
+    expect(onAccessLost).not.toHaveBeenCalled();
+  });
+
+  it('reports a network failure when the request cannot be sent', async () => {
+    const { repository, fake } = setup();
+    const { child } = await loadedChild(repository);
+    fake.setRpcResponder(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(
+      repository.save([
+        { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+      ]),
+    ).rejects.toMatchObject({ reason: 'network' });
+    // הנתונים שנקראו נשארים.
+    expect((await repository.getSnapshot()).versions[CHILD]).toBe(1);
+  });
+
+  it('ends the session when the database rejects the access token', async () => {
+    const { repository, fake, onAccessLost } = setup();
+    const { child } = await loadedChild(repository);
+    fake.setRpcResponder(() => failure(401, 'PGRST301'));
+    await expect(
+      repository.save([
+        { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+      ]),
+    ).rejects.toMatchObject({ reason: 'access_lost' });
+    expect(onAccessLost).toHaveBeenCalledWith('session_expired');
+  });
+
+  it('does not write when the role changed to viewer in the meantime', async () => {
+    const { repository, fake, tables, onAccessLost } = setup();
+    const { child } = await loadedChild(repository);
+    const member = tables.study_members?.find((row) => row.id === MEMBERSHIP_ID);
+    if (member) member.role = 'viewer';
+
+    await expect(
+      repository.save([
+        { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+      ]),
+    ).rejects.toMatchObject({ reason: 'access_lost' });
+    expect(fake.rpcCalls).toEqual([]);
+    expect(onAccessLost).toHaveBeenCalledWith('access_revoked');
+  });
+
+  it('serializes saves, so a second action waits for the first', async () => {
+    const { repository, fake } = setup();
+    const { child } = await loadedChild(repository);
+    const first = repository.save([
+      { kind: 'update', entity: 'participant', record: { ...child, status: 'completed' }, expectedVersion: 1 },
+    ]);
+    const second = repository.save([
+      { kind: 'update', entity: 'participant', record: { ...child, status: 'withdrawn' }, expectedVersion: 1 },
+    ]);
+    await first;
+    await expect(second).rejects.toMatchObject({ reason: 'conflict' });
+    expect(fake.rpcCalls).toHaveLength(2);
+  });
+});
+
+describe('classifySaveError', () => {
+  it('maps codes, not messages', () => {
+    expect(classifySaveError({ code: 'RLC01', message: 'x' }, 400).reason).toBe('conflict');
+    expect(classifySaveError({ code: 'RLN01', message: 'x' }, 400).reason).toBe('not_found');
+    expect(classifySaveError({ code: '', message: 'x' }, 403).reason).toBe('forbidden');
+    expect(classifySaveError({ code: 'PGRST303', message: 'x' }, 401).reason).toBe('access_lost');
+    expect(classifySaveError({ code: '', message: 'x' }, 0).reason).toBe('network');
+  });
+
+  it('keeps only a record identifier from the details', () => {
+    const conflict = classifySaveError(
+      { code: 'RLC01', message: 'x', details: `participant:${CHILD}` } as never,
+      400,
+    );
+    expect(conflict.recordId).toBe(CHILD);
+    const malformed = classifySaveError(
+      { code: 'RLC01', message: 'x', details: 'participant: 007 code' } as never,
+      400,
+    );
+    expect(malformed.recordId).toBeNull();
+  });
+});
+
+describe('buildRpcChangeSet', () => {
+  it('rejects a reference that is neither new nor stored', () => {
+    const lookups = {
+      storyIdsByCode: new Map<string, string>(),
+      memberIdsByCode: new Map<string, string>(),
+      memberIds: new Set<string>(),
+      recordIds: new Set<string>(),
+    };
+    expect(() =>
+      buildRpcChangeSet(
+        [
+          {
+            kind: 'create',
+            entity: 'task',
+            record: {
+              id: 'RL-T-001',
+              title: 'משימה',
+              category: 'sessions',
+              status: 'open',
+              dueOn: null,
+              assigneeId: null,
+              participantId: 'RL-C-404',
+              recordingId: null,
+            },
+          },
+        ],
+        lookups,
+        () => uuid(500),
+      ),
+    ).toThrow(WriteError);
+  });
+});

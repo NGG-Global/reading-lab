@@ -984,10 +984,53 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 2, '1', null, undefined]) {
+    for (const schemaVersion of [0, 3, '1', '2', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
+  });
+
+  it('reads a version 1 backup, whose tasks have no assignee or links', () => {
+    const dataset = datasetOf({ participants: [child('RL-C-001')] });
+    dataset.tasks.push({
+      id: 'RL-T-001',
+      title: 'בקרת איכות',
+      category: 'quality_review',
+      status: 'open',
+      dueOn: null,
+      assigneeId: null,
+      participantId: null,
+      recordingId: null,
+    });
+    const v1 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
+      schemaVersion: number;
+      dataset: { tasks: Record<string, unknown>[] };
+    };
+    v1.schemaVersion = 1;
+    for (const task of v1.dataset.tasks) {
+      delete task.assigneeId;
+      delete task.participantId;
+      delete task.recordingId;
+    }
+    const parsed = parseBackup(JSON.stringify(v1));
+    expect(parsed).toMatchObject({ ok: true });
+    expect(parsed.ok && parsed.dataset.tasks).toEqual(dataset.tasks);
+  });
+
+  it('rejects task links in a version 1 backup, which did not have them', () => {
+    const dataset = datasetOf({ participants: [child('RL-C-001')] });
+    dataset.tasks.push({
+      id: 'RL-T-001',
+      title: 'בקרת איכות',
+      category: 'quality_review',
+      status: 'open',
+      dueOn: null,
+      assigneeId: 'RA-01',
+      participantId: null,
+      recordingId: null,
+    });
+    const text = JSON.stringify({ ...createBackup(dataset, exportedAt), schemaVersion: 1 });
+    expect(parseBackup(text)).toMatchObject({ ok: false });
   });
 
   it('rejects fields that are not part of the permitted model, such as names and notes', () => {

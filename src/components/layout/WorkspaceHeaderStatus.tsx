@@ -1,8 +1,12 @@
 import { Database, HardDrive, LogOut } from 'lucide-react';
-import { useWorkspace } from '../../hooks/useWorkspace';
+import { useStudyData } from '../../hooks/useStudyData';
+import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
+import { useCapabilities, useWorkspace } from '../../hooks/useWorkspace';
+import { accessModeLabel } from '../../services/capabilities';
 import { STUDY_ROLE_LABELS } from '../../utils/labels';
 import { DataClassificationBadge } from '../DataClassificationBadge';
 import { DemoModeBadge } from '../DemoModeBadge';
+import { SyncIndicator } from '../sync/SyncIndicator';
 import { LtrText } from '../ui/LtrText';
 
 const EXIT_BUTTON_CLASS =
@@ -26,6 +30,10 @@ function ExitButton({ label, onClick }: ExitButtonProps) {
 /** החלק השמאלי של הכותרת העליונה: מקור הנתונים, החשבון המחובר ופעולת היציאה. */
 export function WorkspaceHeaderStatus() {
   const workspace = useWorkspace();
+  const capabilities = useCapabilities();
+  const { hasUnsavedWork } = useStudyData();
+  // יציאה מוחקת את הנתונים מהזיכרון; טופס שלא נשמר דורש אישור לפני כן.
+  const { guard, dialog } = useUnsavedGuard(hasUnsavedWork);
 
   if (workspace.kind === 'demo') {
     return (
@@ -39,18 +47,26 @@ export function WorkspaceHeaderStatus() {
         </p>
         <DemoModeBadge />
         {workspace.onExit ? (
-          <ExitButton label="יציאה ממצב הדגמה" onClick={workspace.onExit} />
+          <ExitButton
+            label="יציאה ממצב הדגמה"
+            onClick={() => {
+              const { onExit } = workspace;
+              if (onExit) guard(onExit);
+            }}
+          />
         ) : null}
+        {dialog}
       </div>
     );
   }
 
-  const { study } = workspace;
+  const { study, onSignOut } = workspace;
   return (
-    <div className="flex shrink-0 items-center gap-2 md:gap-3">
+    <div className="flex min-w-0 items-center gap-2 md:gap-3">
+      <SyncIndicator />
       <section
         aria-label="החשבון המחובר"
-        className="hidden max-w-60 min-w-0 border-e border-line pe-3 md:block"
+        className="hidden max-w-60 min-w-0 shrink border-e border-line pe-3 md:block"
       >
         <p
           className="truncate text-[0.8125rem] leading-5 font-semibold text-ink"
@@ -69,16 +85,22 @@ export function WorkspaceHeaderStatus() {
         </p>
       </section>
       <p
-        className="hidden h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 xl:inline-flex"
-        title="הנתונים נקראים ממסד הנתונים ומוחזקים בזיכרון בלבד עד היציאה"
+        className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 2xl:inline-flex"
+        title="הנתונים נקראים ממסד הנתונים המשותף ומוחזקים בזיכרון בלבד עד היציאה"
       >
         <Database size={14} className="text-ink-3" aria-hidden="true" />
-        מסד נתונים · קריאה בלבד
+        מסד נתונים · {accessModeLabel(capabilities)}
       </p>
       <span className="hidden sm:contents">
         <DataClassificationBadge origin={study.dataOrigin} />
       </span>
-      <ExitButton label="יציאה" onClick={workspace.onSignOut} />
+      <ExitButton
+        label="יציאה"
+        onClick={() => {
+          guard(onSignOut);
+        }}
+      />
+      {dialog}
     </div>
   );
 }

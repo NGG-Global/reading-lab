@@ -1,5 +1,6 @@
 import { Database, ShieldCheck } from 'lucide-react';
-import { useWorkspace } from '../../hooks/useWorkspace';
+import { useCapabilities, useWorkspace } from '../../hooks/useWorkspace';
+import { accessModeLabel } from '../../services/capabilities';
 import { cn } from '../../utils/cn';
 import { DATA_CLASSIFICATION_LABELS, STUDY_ROLE_LABELS } from '../../utils/labels';
 import { LtrText } from '../ui/LtrText';
@@ -13,6 +14,7 @@ interface WorkspaceFootnoteProps {
 /** שורת מידע בתחתית הניווט: מקור הנתונים, ובמסד הנתונים – גם המחקר והתפקיד. */
 export function WorkspaceFootnote({ collapsed = false, className }: WorkspaceFootnoteProps) {
   const workspace = useWorkspace();
+  const access = accessModeLabel(useCapabilities());
 
   if (workspace.kind === 'demo') {
     const text = 'המערכת אינה מכילה נתוני נבדקים אמיתיים';
@@ -28,7 +30,7 @@ export function WorkspaceFootnote({ collapsed = false, className }: WorkspaceFoo
   }
 
   const { study } = workspace;
-  const summary = `${study.studyName} · ${STUDY_ROLE_LABELS[study.role]} · ${DATA_CLASSIFICATION_LABELS[study.dataOrigin]} · קריאה בלבד`;
+  const summary = `${study.studyName} · ${STUDY_ROLE_LABELS[study.role]} · ${DATA_CLASSIFICATION_LABELS[study.dataOrigin]} · ${access}`;
   return (
     <div
       className={cn('flex items-start gap-2 text-xs leading-relaxed text-ink-3', className)}
@@ -50,7 +52,7 @@ export function WorkspaceFootnote({ collapsed = false, className }: WorkspaceFoo
             ) : null}
           </span>
           <span className="block">
-            {DATA_CLASSIFICATION_LABELS[study.dataOrigin]} · קריאה בלבד
+            {DATA_CLASSIFICATION_LABELS[study.dataOrigin]} · {access}
           </span>
         </span>
       )}

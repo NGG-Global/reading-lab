@@ -1,10 +1,13 @@
 import { Pencil, Plus, Trash2, TriangleAlert, VideoOff } from 'lucide-react';
 import { useState } from 'react';
 import { useStudyData } from '../../hooks/useStudyData';
-import { useCanEdit } from '../../hooks/useWorkspace';
+import { useSaveAction } from '../../hooks/useSaveAction';
+import { useCapabilities } from '../../hooks/useWorkspace';
 import type { QualityReviewStatus, Recording, StudyDataset } from '../../models';
 import type { ParticipantTableRow, SessionView } from '../../services/participantTable';
 import { buildRemoveRecordingChanges } from '../../services/recordingEditing';
+import { pickVersions, withExpectedVersions } from '../../services/writePlan';
+import { SaveFeedback } from '../sync/SaveFeedback';
 import { formatDuration } from '../../utils/format';
 import {
   AOI_ANNOTATION_LABELS,
@@ -39,11 +42,13 @@ interface RecordingItemProps {
   recording: Recording;
   onEdit: () => void;
   onRemove: () => void;
-  /** לקריאה בלבד: ללא עריכה והסרה. */
+  /** לקריאה בלבד: ללא עריכה. */
   canEdit: boolean;
+  /** הסרת הפניה (במסד הנתונים: העברה לארכיון, למנהלי מחקר בלבד). */
+  canRemove: boolean;
 }
 
-function RecordingItem({ recording, onEdit, onRemove, canEdit }: RecordingItemProps) {
+function RecordingItem({ recording, onEdit, onRemove, canEdit, canRemove }: RecordingItemProps) {
   const isAvailable = recording.availability === 'available';
   return (
     <li className="rounded-md border border-line bg-surface-sunken p-3">
@@ -61,14 +66,16 @@ function RecordingItem({ recording, onEdit, onRemove, canEdit }: RecordingItemPr
             >
               <Pencil size={16} aria-hidden="true" />
             </Button>
-            <Button
-              variant="ghost"
-              className="min-h-10 px-2.5"
-              aria-label={`הסרת ההפניה ${recording.id}`}
-              onClick={onRemove}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-            </Button>
+            {canRemove ? (
+              <Button
+                variant="ghost"
+                className="min-h-10 px-2.5"
+                aria-label={`הסרת ההפניה ${recording.id}`}
+                onClick={onRemove}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -126,8 +133,11 @@ interface RecordingsTabProps {
 
 /** הקלטות: כרטיס לכל אחד משלושת התנאים, עם ההפניות להקלטות שלו. */
 export function RecordingsTab({ dataset, row, view, onSelectSession }: RecordingsTabProps) {
-  const { applyChanges } = useStudyData();
-  const canEdit = useCanEdit();
+  const { versions, storage } = useStudyData();
+  const { save, failure } = useSaveAction();
+  const { canEdit, canArchive } = useCapabilities();
+  // נתונים מקומיים: ההפניה מוסרת וניתן לבטל. מסד הנתונים: ההפניה מועברת לארכיון.
+  const canRemove = storage === 'local' ? canEdit : canArchive;
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [removing, setRemoving] = useState<Recording | null>(null);
 
@@ -144,6 +154,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
 
   return (
     <div className="space-y-5">
+      <SaveFeedback failure={failure} />
       {row.sessions.length > 1 ? (
         <SessionPicker
           sessions={row.sessions}
@@ -196,6 +207,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
                       key={recording.id}
                       recording={recording}
                       canEdit={canEdit}
+                      canRemove={canRemove}
                       onEdit={() => {
                         setEditor({
                           conditionId: recording.conditionId,
@@ -242,6 +254,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
                 key={recording.id}
                 recording={recording}
                 canEdit={canEdit}
+                canRemove={canRemove}
                 onEdit={() => {
                   setEditor({ conditionId: null, conditionLabel: 'ללא תנאי', recording });
                 }}
@@ -266,7 +279,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
         />
       ) : null}
 
-      {removing && canEdit ? (
+      {removing && canRemove ? (
         <ConfirmDialog
           title="הסרת הפניה להקלטה"
           confirmLabel="הסרת ההפניה"
@@ -276,11 +289,23 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
           onConfirm={() => {
             const { id } = removing;
             setRemoving(null);
-            void applyChanges(buildRemoveRecordingChanges(id), `הוסרה ההפניה להקלטה ${id}`);
+            void save(
+              withExpectedVersions(buildRemoveRecordingChanges(id), pickVersions(versions, [id])),
+              `הוסרה ההפניה להקלטה ${id}`,
+            );
           }}
         >
-          ההפניה <LtrText>{removing.id}</LtrText> תוסר מהמפגש. מוסרת רשומת ההפניה בלבד, ואפשר לבטל
-          את הפעולה באמצעות "ביטול השינוי האחרון".
+          {storage === 'local' ? (
+            <>
+              ההפניה <LtrText>{removing.id}</LtrText> תוסר מהמפגש. מוסרת רשומת ההפניה בלבד, ואפשר
+              לבטל את הפעולה באמצעות "ביטול השינוי האחרון".
+            </>
+          ) : (
+            <>
+              ההפניה <LtrText>{removing.id}</LtrText> תועבר לארכיון ולא תוצג עוד במפגש. הרשומה
+              נשמרת במסד הנתונים ואינה נמחקת.
+            </>
+          )}
         </ConfirmDialog>
       ) : null}
     </div>

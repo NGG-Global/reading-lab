@@ -4,8 +4,12 @@ import { validateDataset } from './datasetValidation';
 import type { ExportFile } from './exportCsv';
 
 export const BACKUP_FORMAT = 'reading-lab-backup';
-/** גרסת מבנה הגיבוי. יש להעלות אותה בכל שינוי שאינו תואם לאחור במודל הנתונים. */
-export const BACKUP_SCHEMA_VERSION = 1;
+/**
+ * גרסת מבנה הגיבוי. יש להעלות אותה בכל שינוי שאינו תואם לאחור במודל הנתונים.
+ * גרסה 2: משימות כוללות קישור לחוקר/ת, לנבדק/ת ולהקלטה. קובץ בגרסה 1 עדיין משוחזר,
+ * ומשימותיו ללא קישורים.
+ */
+export const BACKUP_SCHEMA_VERSION = 2;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -39,7 +43,7 @@ const participantBase = {
   archivedOn: z.nullable(isoDate),
 };
 
-const datasetSchema = z.strictObject({
+const datasetFields = {
   origin: z.enum(['synthetic', 'imported', 'study']),
   asOf: isoDate,
   stories: z.array(
@@ -137,22 +141,53 @@ const datasetSchema = z.strictObject({
       languageUseScore: z.nullable(z.number()),
     }),
   ),
+};
+
+const taskBase = {
+  id,
+  title: z.string().max(200),
+  category: z.enum(['recruitment', 'sessions', 'questionnaires', 'quality_review', 'mapping']),
+  status: z.enum(['open', 'in_progress', 'done']),
+  dueOn: z.nullable(isoDate),
+};
+
+const datasetSchema = z.strictObject({
+  ...datasetFields,
   tasks: z.array(
     z.strictObject({
-      id,
-      title: z.string().max(200),
-      category: z.enum(['recruitment', 'sessions', 'questionnaires', 'quality_review', 'mapping']),
-      status: z.enum(['open', 'in_progress', 'done']),
-      dueOn: z.nullable(isoDate),
+      ...taskBase,
+      assigneeId: z.nullable(shortText),
+      participantId: z.nullable(id),
+      recordingId: z.nullable(id),
     }),
   ),
 }) satisfies z.ZodType<StudyDataset>;
+
+/** גרסה 1: משימות ללא קישורים. בשחזור הקישורים ריקים (`null`) – לא מנוחשים. */
+const datasetSchemaV1 = z.strictObject({
+  ...datasetFields,
+  tasks: z.array(
+    z.strictObject(taskBase).transform((task) => ({
+      ...task,
+      assigneeId: null,
+      participantId: null,
+      recordingId: null,
+    })),
+  ),
+}) satisfies z.ZodType<StudyDataset, unknown>;
 
 const backupSchema = z.strictObject({
   format: z.literal(BACKUP_FORMAT),
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV1 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(1),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV1,
 });
 
 /** קובץ גיבוי מלא של מערך הנתונים. */
@@ -220,9 +255,12 @@ export function parseBackup(text: string): BackupParseResult {
     return reject('not_json');
   }
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
-  if (parsed.schemaVersion !== BACKUP_SCHEMA_VERSION) return reject('unsupported_version');
+  if (parsed.schemaVersion !== BACKUP_SCHEMA_VERSION && parsed.schemaVersion !== 1) {
+    return reject('unsupported_version');
+  }
 
-  const result = backupSchema.safeParse(parsed);
+  const result =
+    parsed.schemaVersion === 1 ? backupSchemaV1.safeParse(parsed) : backupSchema.safeParse(parsed);
   if (!result.success) {
     // מדווחים מיקומים בלבד: ערכים שנדחו עלולים להכיל מידע שאינו מותר.
     const paths = [...new Set(result.error.issues.map((issue) => issue.path.join('.')))];

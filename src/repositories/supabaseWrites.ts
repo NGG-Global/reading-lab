@@ -1,0 +1,272 @@
+import type {
+  ExperimentalCondition,
+  Participant,
+  Questionnaire,
+  Recording,
+  ResearchTask,
+  Session,
+  WriteOperation,
+} from '../models';
+import type { WriteLookups } from './supabaseRows';
+import { WriteError } from './WriteError';
+
+/*
+ * תרגום פעולות הכתיבה של האפליקציה לפעולות של הפונקציה `public.save_study_changes`
+ * (supabase/migrations/0004_transactional_writes.sql). לכל ישות נשלחות רק העמודות
+ * שהפונקציה כותבת; עמודות שהשרת מנהל (study_id, version, created_*, updated_*,
+ * archived_*) אינן נשלחות כלל.
+ */
+
+/** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
+export interface RpcOperation {
+  entity: WriteOperation['entity'];
+  kind: 'create' | 'update' | 'archive' | 'initialize';
+  id?: string;
+  version?: number;
+  values?: Record<string, unknown>;
+}
+
+export interface RpcChangeSet {
+  operations: RpcOperation[];
+  /** המזהה שהתבקש לרשומה חדשה → המזהה שנשמר במסד. */
+  createdIds: Record<string, string>;
+  /** הרשומות שהשתנו, לפי טבלה – לקריאה מחדש לאחר השמירה. */
+  affected: {
+    participants: string[];
+    sessions: string[];
+    conditions: string[];
+    /** מפגשים חדשים: התנאים שלהם נוצרו במסד ונקראים לפי המפגש. */
+    conditionsOfSessions: string[];
+    recordings: string[];
+    questionnaires: string[];
+    tasks: string[];
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string): boolean {
+  return UUID.test(value);
+}
+
+/**
+ * בונה את אצוות הפעולות לשליחה. רשומה חדשה מקבלת מזהה UUID חדש, וכל ההפניות
+ * אליה באותה אצווה מתורגמות למזהה החדש. קוד חוקר/ת וקוד סיפור מתורגמים למזהים
+ * במסד; קוד שאינו קיים במחקר נדחה (`unknown_reference`).
+ */
+export function buildRpcChangeSet(
+  operations: readonly WriteOperation[],
+  lookups: WriteLookups,
+  newId: () => string,
+): RpcChangeSet {
+  const createdIds: Record<string, string> = {};
+  const createdSessions = new Set<string>();
+  for (const operation of operations) {
+    if (operation.kind !== 'create') continue;
+    // רשומה קיימת אינה נוצרת מחדש: הדבר היה יוצר כפילות במקום עדכון.
+    if (lookups.recordIds.has(operation.record.id)) {
+      throw new WriteError('invalid', operation.record.id, 'An existing record was sent as new');
+    }
+    // התנאים של מפגש חדש נוצרים במסד עם המפגש; אין להם מזהה מהאפליקציה.
+    if (operation.entity === 'condition') continue;
+    createdIds[operation.record.id] = newId();
+    if (operation.entity === 'session') createdSessions.add(operation.record.id);
+  }
+
+  const ref = (value: string): string => {
+    const mapped = createdIds[value] ?? value;
+    if (!isUuid(mapped)) {
+      throw new WriteError('invalid', null, 'Reference to a record that is neither new nor stored');
+    }
+    return mapped;
+  };
+  const optionalRef = (value: string | null): string | null => (value === null ? null : ref(value));
+  const researcher = (code: string | null): string | null => {
+    if (code === null) return null;
+    const memberId = lookups.memberIdsByCode.get(code);
+    if (memberId !== undefined) return memberId;
+    if (lookups.memberIds.has(code)) return code;
+    throw new WriteError('unknown_reference', null, 'Unknown researcher code');
+  };
+  const story = (code: string | null): string | null => {
+    if (code === null) return null;
+    const storyId = lookups.storyIdsByCode.get(code);
+    if (storyId === undefined) throw new WriteError('unknown_reference', null, 'Unknown story');
+    return storyId;
+  };
+
+  const participantValues = (record: Participant) =>
+    record.role === 'child'
+      ? {
+          role: 'child',
+          participant_code: record.code,
+          dyad_code: record.dyadId,
+          family_code: record.familyId,
+          sex: record.sex,
+          language_exposure: record.languageExposure.map((entry) => ({
+            language: entry.language,
+            percent: entry.percent,
+          })),
+          status: record.status,
+          registered_on: record.registeredOn,
+        }
+      : {
+          role: 'caregiver',
+          participant_code: null,
+          dyad_code: record.dyadId,
+          family_code: record.familyId,
+          sex: null,
+          language_exposure: null,
+          status: record.status,
+          registered_on: record.registeredOn,
+        };
+
+  const sessionValues = (record: Session) => ({
+    status: record.status,
+    experiment_date: record.experimentDate,
+    age_months: record.ageMonths,
+    researcher_member_id: researcher(record.researcherId),
+    protocol_version: record.protocolVersion,
+    assigned_order: record.assignedOrder,
+    participation: record.participation,
+    completion_reason: record.completionReason,
+    interruption_reasons: [...record.interruptionReasons],
+  });
+
+  const conditionValues = (record: ExperimentalCondition) => ({
+    story_id: story(record.storyId),
+    printed_language: record.printedLanguage,
+    presentation_order: record.presentationOrder,
+    participation: record.participation,
+    spreads_presented: record.spreadsPresented,
+    interruption_reason: record.interruptionReason,
+  });
+
+  const recordingValues = (record: Recording) => ({
+    pupil_cloud_recording_id: record.pupilCloudId,
+    duration_seconds: record.durationSeconds,
+    availability: record.availability,
+    quality_review: record.qualityReview,
+    mapping_status: record.mapping,
+    aoi_status: record.aoiAnnotation,
+    quality_flags: [...record.qualityFlags],
+  });
+
+  const questionnaireValues = (record: Questionnaire) => ({
+    questionnaire_version: record.version,
+    status: record.status,
+    completed_on: record.completedOn,
+    vocabulary_score: record.vocabularyScore,
+    grammatical_complexity_score: record.grammaticalComplexityScore,
+    language_use_score: record.languageUseScore,
+  });
+
+  const taskValues = (record: ResearchTask) => ({
+    title: record.title,
+    category: record.category,
+    status: record.status,
+    due_on: record.dueOn,
+    assignee_member_id: researcher(record.assigneeId),
+    participant_id: optionalRef(record.participantId),
+    recording_id: optionalRef(record.recordingId),
+  });
+
+  const affected: RpcChangeSet['affected'] = {
+    participants: [],
+    sessions: [],
+    conditions: [],
+    conditionsOfSessions: [],
+    recordings: [],
+    questionnaires: [],
+    tasks: [],
+  };
+
+  const rpcOperations = operations.map((operation): RpcOperation => {
+    if (operation.kind === 'archive') {
+      affected.recordings.push(ref(operation.id));
+      return {
+        entity: 'recording',
+        kind: 'archive',
+        id: ref(operation.id),
+        version: operation.expectedVersion,
+      };
+    }
+
+    const isCreate = operation.kind === 'create';
+    const createdId = createdIds[operation.record.id] ?? '';
+    const target: { kind: 'create' | 'update'; id: string; version?: number } = isCreate
+      ? { kind: 'create', id: createdId }
+      : { kind: 'update', id: ref(operation.record.id), version: operation.expectedVersion };
+
+    switch (operation.entity) {
+      case 'participant': {
+        const values: Record<string, unknown> = participantValues(operation.record);
+        if (!isCreate) values.archived = operation.record.archivedOn !== null;
+        affected.participants.push(target.id);
+        return { entity: 'participant', ...target, values };
+      }
+      case 'session': {
+        const values: Record<string, unknown> = sessionValues(operation.record);
+        if (isCreate) {
+          values.participant_id = ref(operation.record.childId);
+          values.sequence_number = operation.record.sequence;
+        }
+        affected.sessions.push(target.id);
+        return { entity: 'session', ...target, values };
+      }
+      case 'condition': {
+        if (isCreate) {
+          // תנאי חדש קיים במסד רק כחלק ממפגש חדש באותה אצווה.
+          if (!createdSessions.has(operation.record.sessionId)) {
+            throw new WriteError('invalid', null, 'A condition can only be new with its session');
+          }
+          const sessionId = ref(operation.record.sessionId);
+          affected.conditionsOfSessions.push(sessionId);
+          return {
+            entity: 'condition',
+            kind: 'initialize',
+            values: {
+              session_id: sessionId,
+              condition_type: operation.record.type,
+              ...conditionValues(operation.record),
+            },
+          };
+        }
+        affected.conditions.push(target.id);
+        return { entity: 'condition', ...target, values: conditionValues(operation.record) };
+      }
+      case 'recording': {
+        const values: Record<string, unknown> = recordingValues(operation.record);
+        if (isCreate) {
+          values.session_id = ref(operation.record.sessionId);
+          values.condition_id = optionalRef(operation.record.conditionId);
+        }
+        affected.recordings.push(target.id);
+        return { entity: 'recording', ...target, values };
+      }
+      case 'questionnaire': {
+        const values: Record<string, unknown> = questionnaireValues(operation.record);
+        if (isCreate) {
+          values.participant_id = ref(operation.record.childId);
+          values.session_id = optionalRef(operation.record.sessionId);
+          values.questionnaire_type = operation.record.type;
+        }
+        affected.questionnaires.push(target.id);
+        return { entity: 'questionnaire', ...target, values };
+      }
+      case 'task': {
+        affected.tasks.push(target.id);
+        return { entity: 'task', ...target, values: taskValues(operation.record) };
+      }
+    }
+  });
+
+  return {
+    operations: rpcOperations,
+    createdIds,
+    affected: {
+      ...affected,
+      conditionsOfSessions: [...new Set(affected.conditionsOfSessions)],
+    },
+  };
+}

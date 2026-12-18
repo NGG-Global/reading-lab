@@ -1,10 +1,9 @@
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AccessError, ReadOnlyRepositoryError } from '../repositories';
+import { AccessError } from '../repositories';
 import { SupabaseAuthRepository } from '../repositories/SupabaseAuthRepository';
 import { SupabaseStudyRepository, type StudyAccessScope } from '../repositories/SupabaseStudyRepository';
 import { COLUMNS } from '../repositories/supabaseRows';
-import { createEmptyDataset } from '../services/emptyDataset';
 import {
   createFakeSupabase,
   failure,
@@ -23,7 +22,7 @@ const TODAY = '2026-12-18';
 const SCOPE: StudyAccessScope = { studyId: STUDY_ID, membershipId: MEMBERSHIP_ID, role: 'researcher' };
 
 function databaseTables() {
-  const inStudy = { study_id: STUDY_ID };
+  const inStudy = { study_id: STUDY_ID, version: 1 };
   return {
     studies: [
       { id: STUDY_ID, name: 'מחקר סינתטי', data_origin: 'synthetic', archived_at: null },
@@ -81,6 +80,7 @@ function databaseTables() {
       {
         id: 'part-99',
         study_id: OTHER_STUDY_ID,
+        version: 1,
         role: 'child',
         participant_code: '999',
         dyad_code: 'D-999',
@@ -199,8 +199,8 @@ function databaseTables() {
       },
     ],
     tasks: [
-      { id: 'task-01', ...inStudy, title: 'בדיקת איכות', category: 'quality_review', status: 'open', due_on: null, archived_at: null },
-      { id: 'task-02', ...inStudy, title: 'משימה בארכיון', category: 'mapping', status: 'done', due_on: null, archived_at: '2026-12-01T00:00:00Z' },
+      { id: 'task-01', ...inStudy, title: 'בדיקת איכות', category: 'quality_review', status: 'open', due_on: null, assignee_member_id: MEMBERSHIP_ID, participant_id: 'part-01', recording_id: null, archived_at: null },
+      { id: 'task-02', ...inStudy, title: 'משימה בארכיון', category: 'mapping', status: 'done', due_on: null, assignee_member_id: null, participant_id: null, recording_id: null, archived_at: '2026-12-01T00:00:00Z' },
     ],
   };
 }
@@ -211,7 +211,15 @@ function setup(options: { tables?: Tables; serverMaxRows?: number; respond?: Res
   const tables = options.tables ?? databaseTables();
   const fake = createFakeSupabase(options.respond ?? tableResponder(tables, options.serverMaxRows));
   const onAccessLost = vi.fn();
-  const repository = new SupabaseStudyRepository(fake.client, SCOPE, onAccessLost, () => TODAY);
+  let sequence = 0;
+  const repository = new SupabaseStudyRepository(fake.client, SCOPE, onAccessLost, {
+    today: () => TODAY,
+    // מזהים צפויים לרשומות חדשות, במבנה UUID.
+    newId: () => {
+      sequence += 1;
+      return `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`;
+    },
+  });
   return { fake, onAccessLost, repository, tables };
 }
 
@@ -360,16 +368,6 @@ describe('SupabaseStudyRepository', () => {
 
     await expect(repository.getDataset()).rejects.toMatchObject({ code: 'access_revoked' });
     expect(onAccessLost).toHaveBeenCalledWith('access_revoked');
-  });
-
-  it('is read-only: writes and clearing are rejected without any request', async () => {
-    const { repository, fake } = setup();
-    const empty = createEmptyDataset(TODAY, 'synthetic');
-
-    await expect(repository.applyChanges({})).rejects.toBeInstanceOf(ReadOnlyRepositoryError);
-    await expect(repository.replaceDataset(empty)).rejects.toBeInstanceOf(ReadOnlyRepositoryError);
-    await expect(repository.clear()).rejects.toBeInstanceOf(ReadOnlyRepositoryError);
-    expect(fake.calls).toEqual([]);
   });
 
   it('returns nothing once disposed, even for a load that was already running', async () => {

@@ -1,14 +1,25 @@
-import { BookOpen, Database, FlaskConical, Info, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Database,
+  FlaskConical,
+  Info,
+  LogOut,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { PageIntro } from '../components/PageIntro';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { LtrText } from '../components/ui/LtrText';
 import { useStudyData } from '../hooks/useStudyData';
-import { useWorkspace } from '../hooks/useWorkspace';
+import { useUnsavedGuard } from '../hooks/useUnsavedGuard';
+import { useCapabilities, useWorkspace } from '../hooks/useWorkspace';
 import type { AuthorizedStudy } from '../models';
+import { accessModeLabel } from '../services/capabilities';
 import { listChildren } from '../services/participants';
-import { formatNumber } from '../utils/format';
-import { DATA_CLASSIFICATION_LABELS, STUDY_ROLE_LABELS } from '../utils/labels';
+import { formatClockTime, formatNumber, MISSING_VALUE } from '../utils/format';
+import { DATA_CLASSIFICATION_LABELS, STUDY_ROLE_LABELS, SYNC_STATUS_LABELS } from '../utils/labels';
 
 const DEMO_PRIVACY_PRINCIPLES = [
   'במצב הדגמה המערכת פועלת בדפדפן בלבד ואינה מחוברת לשרת או למסד הנתונים.',
@@ -22,12 +33,23 @@ const DATABASE_PRIVACY_PRINCIPLES = [
   'הכניסה היא לחשבון שהוקם על ידי מנהל/ת המחקר בלבד; אין הרשמה עצמית.',
   'הגישה לנתונים מותנית בחברות פעילה במחקר, ונאכפת במסד הנתונים עצמו (Row Level Security).',
   'ההתחברות והנתונים מוחזקים בזיכרון הדפדפן בלבד ונמחקים ביציאה, ברענון העמוד או בסגירתו.',
-  'בגרסה זו הנתונים ממסד הנתונים מוצגים לקריאה בלבד.',
+  'צופים רואים את הנתונים בלבד; חוקרים יוצרים ומעדכנים; מנהלי מחקר גם מעבירים לארכיון. ההרשאה נאכפת בשרת, לא בדפדפן.',
+  'כל שמירה נשלחת כפעולה אחת, נבדקת מול הגרסה שנערכה, ואינה דורסת עדכון של חוקר/ת אחר/ת.',
+  'רשומות אינן נמחקות. ייצוא וגיבוי של נתוני מסד הנתונים אינם זמינים בשלב זה.',
   'הדפדפן פונה רק לאתר עצמו ולפרויקט מסד הנתונים שהוגדר; אין שירותי ניתוח, מעקב או בינה מלאכותית חיצוניים.',
   'אין חיבור ל-Pupil Cloud.',
 ];
 
-function AccountCard({ study, onSignOut }: { study: AuthorizedStudy; onSignOut: () => void }) {
+interface AccountCardProps {
+  study: AuthorizedStudy;
+  onSignOut: () => void;
+  onSwitchStudy: (() => void) | null;
+}
+
+function AccountCard({ study, onSignOut, onSwitchStudy }: AccountCardProps) {
+  const capabilities = useCapabilities();
+  const { hasUnsavedWork, sync } = useStudyData();
+  const { guard, dialog } = useUnsavedGuard(hasUnsavedWork);
   return (
     <Card
       headingId="account-heading"
@@ -47,18 +69,40 @@ function AccountCard({ study, onSignOut }: { study: AuthorizedStudy; onSignOut: 
         <dt className="text-ink-3">סיווג הנתונים</dt>
         <dd className="font-medium text-ink">{DATA_CLASSIFICATION_LABELS[study.dataOrigin]}</dd>
         <dt className="text-ink-3">אופן הגישה</dt>
-        <dd className="font-medium text-ink">קריאה בלבד בגרסה זו</dd>
+        <dd className="font-medium text-ink">
+          {study.isArchived ? 'קריאה בלבד – המחקר הועבר לארכיון' : accessModeLabel(capabilities)}
+        </dd>
+        <dt className="text-ink-3">מצב החיבור</dt>
+        <dd className="font-medium text-ink">{SYNC_STATUS_LABELS[sync.status]}</dd>
+        <dt className="text-ink-3">סנכרון אחרון</dt>
+        <dd className="font-medium text-ink">
+          {sync.lastSyncedAt ? <LtrText>{formatClockTime(sync.lastSyncedAt)}</LtrText> : MISSING_VALUE}
+        </dd>
       </dl>
-      <Button
-        className="mt-5"
-        icon={<LogOut size={17} className="rtl:-scale-x-100" aria-hidden="true" />}
-        onClick={onSignOut}
-      >
-        יציאה מהמערכת
-      </Button>
+      <div className="mt-5 flex flex-wrap gap-3">
+        {onSwitchStudy ? (
+          <Button
+            icon={<ArrowLeftRight size={17} aria-hidden="true" />}
+            onClick={() => {
+              guard(onSwitchStudy);
+            }}
+          >
+            החלפת מחקר
+          </Button>
+        ) : null}
+        <Button
+          icon={<LogOut size={17} className="rtl:-scale-x-100" aria-hidden="true" />}
+          onClick={() => {
+            guard(onSignOut);
+          }}
+        >
+          יציאה מהמערכת
+        </Button>
+      </div>
       <p className="mt-2 text-[0.8125rem] text-ink-3">
-        ביציאה נמחקים מזיכרון הדפדפן כל נתוני המחקר שנטענו.
+        ביציאה או בהחלפת מחקר נמחקים מזיכרון הדפדפן כל נתוני המחקר שנטענו.
       </p>
+      {dialog}
     </Card>
   );
 }
@@ -125,7 +169,11 @@ export function SettingsPage() {
       </PageIntro>
 
       {workspace.kind === 'database' ? (
-        <AccountCard study={workspace.study} onSignOut={workspace.onSignOut} />
+        <AccountCard
+          study={workspace.study}
+          onSignOut={workspace.onSignOut}
+          onSwitchStudy={workspace.onSwitchStudy}
+        />
       ) : (
         <DemoDataCard />
       )}
@@ -187,11 +235,11 @@ export function SettingsPage() {
             <LtrText>{__APP_VERSION__}</LtrText>
           </dd>
           <dt className="text-ink-3">שלב פיתוח</dt>
-          <dd className="font-medium text-ink">שלב 7 – התחברות מאובטחת והרשאת גישה למחקר</dd>
+          <dd className="font-medium text-ink">שלב 8 – נתוני מחקר משותפים ושמורים במסד הנתונים</dd>
           <dt className="text-ink-3">אופן פעולה</dt>
           <dd className="font-medium text-ink">
             {workspace.kind === 'database'
-              ? 'מחובר למסד הנתונים – קריאה בלבד'
+              ? 'מחובר למסד הנתונים המשותף'
               : workspace.onExit
                 ? 'מצב הדגמה – ללא חיבור למסד הנתונים'
                 : 'גרסת הדגמה בלבד – ללא חיבור למסד נתונים'}

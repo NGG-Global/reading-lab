@@ -19,7 +19,7 @@ interface AuthGateProps {
  * וסינונים של כניסה קודמת אינם נשארים בזיכרון.
  */
 export function AuthGate({ renderWorkspace }: AuthGateProps) {
-  const { state, signOut, exitDemo } = useAuth();
+  const { state, signOut, switchStudy, exitDemo } = useAuth();
 
   const workspace = useMemo<Workspace | null>(() => {
     if (state.status === 'authorized') {
@@ -29,13 +29,14 @@ export function AuthGate({ renderWorkspace }: AuthGateProps) {
         onSignOut: () => {
           void signOut();
         },
+        onSwitchStudy: state.canSwitchStudy ? switchStudy : null,
       };
     }
     if (state.status === 'demo') {
       return { kind: 'demo', onExit: exitDemo };
     }
     return null;
-  }, [state, signOut, exitDemo]);
+  }, [state, signOut, switchStudy, exitDemo]);
 
   switch (state.status) {
     case 'initializing':

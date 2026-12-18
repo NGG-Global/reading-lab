@@ -5,6 +5,8 @@ import { Button } from '../ui/Button';
 
 interface ImportDoneProps {
   importedCount: number;
+  /** הרשומות נשמרו במסד הנתונים המשותף. */
+  isShared?: boolean;
   /** הייבוא הוא עדיין השינוי האחרון, ולכן ניתן לבטל אותו. */
   canUndo: boolean;
   isBusy: boolean;
@@ -13,7 +15,14 @@ interface ImportDoneProps {
 }
 
 /** סיום האשף: אישור שהייבוא בוצע, ואפשרות לבטל אותו. */
-export function ImportDone({ importedCount, canUndo, isBusy, onUndo, onRestart }: ImportDoneProps) {
+export function ImportDone({
+  importedCount,
+  isShared = false,
+  canUndo,
+  isBusy,
+  onUndo,
+  onRestart,
+}: ImportDoneProps) {
   return (
     <div className="space-y-4">
       <div
@@ -23,8 +32,10 @@ export function ImportDone({ importedCount, canUndo, isBusy, onUndo, onRestart }
         <CircleCheck size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
         <p>
           <strong className="font-semibold">הייבוא הושלם.</strong>{' '}
-          {formatCount(importedCount, 'נוסף נבדק אחד', 'נבדקים נוספו')}. הנתונים מוחזקים בזיכרון
-          הדפדפן בלבד; כדי לשמור אותם יש להוריד גיבוי מלא.
+          {formatCount(importedCount, 'נוסף נבדק אחד', 'נבדקים נוספו')}.{' '}
+          {isShared
+            ? 'מסד הנתונים אישר את השמירה, והרשומות זמינות לכל צוות המחקר.'
+            : 'הנתונים מוחזקים בזיכרון הדפדפן בלבד; כדי לשמור אותם יש להוריד גיבוי מלא.'}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">

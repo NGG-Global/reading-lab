@@ -9,8 +9,9 @@ section 10.
 > **Status.** Implemented on a development branch for review. The database may
 > hold synthetic data only (`studies.data_origin = 'synthetic'`) until the
 > security and ethics review required by `CLAUDE.md` has approved real data.
-> In this version the application **reads** study data; it does not write to the
-> database.
+> Since Phase 8, researchers and administrators also write to the database
+> ([`shared-data.md`](shared-data.md)); writing from the published site requires
+> the same review.
 
 ## 1. Application modes
 
@@ -19,7 +20,7 @@ The mode is decided once, in `src/main.tsx`, from two build-time values.
 | Build configuration | Mode | What the user sees |
 | ------------------- | ---- | ------------------ |
 | Neither variable set | `demo_only` | The demonstration app as before: synthetic data in memory, no sign-in. Supabase code is not part of the build at all. |
-| Both variables set and valid | `database` | The sign-in screen. After sign-in and a successful membership check, the authorized study's data, read-only. An isolated demo can be opened explicitly from the sign-in screen. |
+| Both variables set and valid | `database` | The sign-in screen. After sign-in and a successful membership check, the authorized study's data, editable according to the role (section 6). An isolated demo can be opened explicitly from the sign-in screen. |
 | One variable missing, or a value invalid | — | **The build fails** (`vite.config.ts`). If such a bundle were produced anyway, the app shows a configuration error and nothing else (`configuration_error`). |
 
 The application never switches to demonstration data on its own. Demo data
@@ -130,6 +131,11 @@ a provisional decision for the research team to confirm.
 - **Sign-out** first removes the research interface and disposes the repository,
   then calls `signOut({ scope: 'local' })`. The local session is cleared even if
   the network request fails.
+- **Switching study.** A user with several active memberships can choose another
+  study from the settings page ("החלפת מחקר"). The research interface is removed
+  and the repository disposed before access is resolved again, so no record of
+  the previous study remains in memory. Unsaved form content triggers a
+  confirmation first, as for sign-out.
 - **Expired session.** When the library ends the session (for example a refresh
   token is rejected), when the authentication server rejects the token during a
   re-check, or when the Data API answers 401, the data is cleared and the sign-in
@@ -169,12 +175,13 @@ over the Data API:
 - mapping to the application model is documented in
   [`database-schema.md`](database-schema.md#mapping-to-the-application-model).
 
-**Read-only in this version.** `applyChanges`, `replaceDataset` and `clear` reject
-with `ReadOnlyRepositoryError`, and the interface hides editing, archiving, CSV
-import, export and backup restore in database mode (`useCanEdit()`). Writing to
-the database needs separate decisions – identifier allocation, the
-database-created condition rows, archive semantics, optimistic locking with the
-`version` column, and undo – before it is implemented.
+**Writing (Phase 8).** Researchers and administrators create and update records
+through `save()`, which sends one transaction per user action to the database
+function `public.save_study_changes`, with the version every edit was based on.
+Viewers, and every member of an archived study, read only; archiving is reserved
+for administrators. The interface follows `useCapabilities()`; the database
+enforces the same rules independently. The repository has no operation that
+replaces or empties the study. Details: [`shared-data.md`](shared-data.md).
 
 ## 7. Code map
 
@@ -184,12 +191,15 @@ database-created condition rows, archive semantics, optimistic locking with the
 | `src/utils/contentSecurityPolicy.ts` | Builds the policy |
 | `src/repositories/AuthRepository.ts` | Interface for sign-in, memberships and sign-out |
 | `src/repositories/SupabaseAuthRepository.ts` | Supabase implementation |
-| `src/repositories/SupabaseStudyRepository.ts` | Read-only study repository |
+| `src/repositories/SupabaseStudyRepository.ts` | Study repository: reads, versioned saves, targeted re-reads |
 | `src/repositories/supabaseRows.ts` | Column lists, row schemas, mapping |
+| `src/repositories/supabaseWrites.ts` | Translates write operations into the database function's change set |
+| `src/services/capabilities.ts` | What a role may do in the interface |
+| `src/components/sync/` | Connection state, last synchronisation, refresh, save feedback |
 | `src/repositories/createSupabaseServices.ts` | Creates the client (lazy-loaded) |
 | `src/services/studyAccess.ts` | The access decision (pure) |
 | `src/components/auth/` | `AuthProvider`, `AuthGate` and the screens |
-| `src/hooks/useAuth.ts`, `useWorkspace.ts` | Auth state; demo or database workspace; `useCanEdit()` |
+| `src/hooks/useAuth.ts`, `useWorkspace.ts` | Auth state; demo or database workspace; `useCapabilities()`, `useCanEdit()` |
 | `src/ResearchApp.tsx` | The research interface, mounted per session |
 
 ## 8. Tests
@@ -199,20 +209,26 @@ All tests use mocks; none contacts a network or a database.
 - `supabaseConfig.test.ts` – variables, refused keys, the policy.
 - `studyAccess.test.ts` – access decision.
 - `supabaseRepositories.test.ts` – mapping, pagination, column lists, 401/403,
-  suspended membership, read-only repository, sign-in error mapping.
+  suspended membership, sign-in error mapping.
+- `supabaseWrites.test.ts`, `versionedWrites.test.ts` – the change set sent to the
+  database function, identifier translation, error classification, conflicts,
+  targeted re-reads; versioned saves in the in-memory repository.
+- `sharedEditing.test.tsx` – roles in the interface, connection states, refresh,
+  conflicts between two researchers, retained form content, duplicate submissions,
+  import into the database.
 - `supabaseClientOptions.test.ts`, `supabaseClientStorage.test.ts` – client options;
   no storage, cookie or request without sign-in.
 - `auth.test.tsx` – successful and failed sign-in, validation, loading state, no
   membership, suspended and anonymous users, expired session, revoked access,
-  sign-out, clearing data on sign-out, no demo fallback, read-only mode, missing
-  configuration, no storage or console output.
+  sign-out, clearing data on sign-out, no demo fallback, the viewer's read-only
+  interface, missing configuration, no storage or console output.
 - `scripts/validate-dist.test.mjs` – privileged keys and the policy check.
 
 ## 9. Open decisions
 
 - Researcher code as display name (above).
-- Whether viewers, researchers and administrators should be able to edit from the
-  application, and how (section 6).
+- The open decisions of shared editing (questionnaire uniqueness, archiving of
+  tasks and sessions, background refresh): [`shared-data.md`](shared-data.md#11-open-decisions).
 - Password reset and account recovery: done by the project administrator in
   Supabase for now; there is no flow in the application.
 - Whether to keep the session across page reloads (would require browser storage,

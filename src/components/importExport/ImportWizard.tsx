@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStudyData } from '../../hooks/useStudyData';
-import type { ColumnMapping, ImportFileErrorCode, StudyDataset } from '../../models';
+import type {
+  ColumnMapping,
+  ImportFileErrorCode,
+  StudyDataset,
+  WriteFailureReason,
+} from '../../models';
 import { MAX_IMPORT_FILE_BYTES, parseCsv, type CsvTable } from '../../services/csv';
 import { createEmptyDataset } from '../../services/emptyDataset';
 import { suggestMapping } from '../../services/importFields';
@@ -8,6 +13,8 @@ import { buildImportChanges, buildImportPreview } from '../../services/importPla
 import { toIsoDate } from '../../utils/dates';
 import { hasFileType, readTextFile } from '../../utils/files';
 import { formatCount } from '../../utils/format';
+import { SAVE_FAILURE_MESSAGES } from '../../utils/labels';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ConfirmStep } from './ConfirmStep';
 import { FileStep } from './FileStep';
 import { ImportDone } from './ImportDone';
@@ -32,9 +39,16 @@ interface ImportWizardProps {
 /**
  * אשף הייבוא. הקובץ נקרא ומעובד בזיכרון הדפדפן בלבד. עד לאישור בשלב האחרון
  * דבר אינו נשמר, וביטול בכל שלב משאיר את הנתונים כפי שהיו.
+ *
+ * במסד הנתונים המשותף הייבוא יוצר רשומות חדשות בלבד, בפעולה אחת (הכול או כלום),
+ * לאחר תצוגה מקדימה, בדיקה ואישור נוסף; אין לו ביטול.
  */
 export function ImportWizard({ dataset }: ImportWizardProps) {
-  const { importChanges, isBusy, actionError, lastChange, undoLastChange } = useStudyData();
+  const { importChanges, isBusy, actionError, lastChange, undoLastChange, storage } =
+    useStudyData();
+  const isShared = storage === 'shared';
+  const [isConfirmingShared, setIsConfirmingShared] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<WriteFailureReason | null>(null);
   const [step, setStep] = useState<Step>('file');
   const [loaded, setLoaded] = useState<LoadedFile | null>(null);
   const [fileError, setFileError] = useState<ImportFileErrorCode | null>(null);
@@ -68,6 +82,7 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
 
   const reset = (message: string | null) => {
     setStep('file');
+    setSaveFailure(null);
     setLoaded(null);
     setFileError(null);
     setIncludeReviewRows(true);
@@ -104,13 +119,18 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
 
   const confirm = async () => {
     if (!preview) return;
+    setSaveFailure(null);
     const { changes, importedCount } = buildImportChanges(base, preview, { includeReviewRows });
     const description = `ייבוא של ${formatCount(importedCount, 'נבדק אחד', 'נבדקים')} מקובץ`;
-    const saved = await importChanges(changes, description);
-    if (saved) {
+    const outcome = await importChanges(changes, description);
+    if (outcome.ok) {
       setResult({ count: importedCount, description });
       setLoaded(null);
       setStep('done');
+    } else if (outcome.reason !== 'busy') {
+      // הקובץ והבחירות נשמרים; אפשר לנסות שוב. כפילות טוענת את הנתונים מחדש,
+      // והתצוגה המקדימה מחושבת מחדש מולם.
+      setSaveFailure(outcome.reason);
     }
   };
 
@@ -182,21 +202,45 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
           includeReviewRows={includeReviewRows}
           onIncludeReviewRowsChange={setIncludeReviewRows}
           isBusy={isBusy}
-          error={actionError}
+          isShared={isShared}
+          error={saveFailure ? SAVE_FAILURE_MESSAGES[saveFailure] : actionError}
           onCancel={cancel}
           onBack={() => {
             setStep('review');
           }}
           onConfirm={() => {
-            void confirm();
+            if (isShared) {
+              setIsConfirmingShared(true);
+            } else {
+              void confirm();
+            }
           }}
         />
+      ) : null}
+
+      {isConfirmingShared && preview ? (
+        <ConfirmDialog
+          title="ייבוא למסד הנתונים המשותף"
+          confirmLabel="ייבוא למסד הנתונים"
+          onCancel={() => {
+            setIsConfirmingShared(false);
+          }}
+          onConfirm={() => {
+            setIsConfirmingShared(false);
+            void confirm();
+          }}
+        >
+          הרשומות החדשות יישמרו במסד הנתונים של המחקר ויוצגו לכל חברי הצוות. הייבוא יוצר רשומות
+          חדשות בלבד ואינו משנה רשומות קיימות; אם רשומה אחת נדחית, דבר אינו נשמר. לייבוא זה אין
+          ביטול, והרשומות אינן נמחקות לאחר שנשמרו. יש לוודא שהקובץ מכיל נתונים סינתטיים בלבד.
+        </ConfirmDialog>
       ) : null}
 
       {step === 'done' && result ? (
         <ImportDone
           importedCount={result.count}
-          canUndo={lastChange === result.description}
+          isShared={isShared}
+          canUndo={!isShared && lastChange === result.description}
           isBusy={isBusy}
           onUndo={() => {
             void undoLastChange().then(() => {

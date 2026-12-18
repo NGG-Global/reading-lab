@@ -23,5 +23,6 @@ export function applyDatasetChanges(dataset: StudyDataset, changes: DatasetChang
       (recording) => !removedRecordingIds.has(recording.id),
     ),
     questionnaires: upsert(dataset.questionnaires, changes.questionnaires),
+    tasks: upsert(dataset.tasks, changes.tasks),
   };
 }

@@ -1,6 +1,8 @@
 import { ListOrdered, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useDraft } from '../../hooks/useDraft';
+import { useReportUnsaved } from '../../hooks/useReportUnsaved';
+import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import type {
   CounterbalancingOrder,
@@ -22,6 +24,7 @@ import {
   type SessionWarning,
 } from '../../services/sessionEditing';
 import { hasErrors } from '../../services/validationErrors';
+import { pickVersions, withExpectedVersions } from '../../services/writePlan';
 import {
   CONDITION_TYPE_LABELS,
   COUNTERBALANCING_ORDER_LABELS,
@@ -128,12 +131,35 @@ export function SessionForm({
   onDiscardNew,
   onDirtyChange,
 }: SessionFormProps) {
-  const { applyChanges, isBusy } = useStudyData();
-  const { draft, setDraft, isDirty, reset } = useDraft(source);
+  const { versions, researcherCodes } = useStudyData();
+  const { save, failure, isBusy, reloadLatest } = useSaveAction();
+  // המפגש ושלוש רשומות התנאי שלו נשמרים יחד, ולכן כולם נבדקים בשמירה.
+  const recordVersions = useMemo(
+    () =>
+      sessionId === null
+        ? {}
+        : pickVersions(versions, [
+            sessionId,
+            ...dataset.conditions
+              .filter((condition) => condition.sessionId === sessionId)
+              .map((condition) => condition.id),
+          ]),
+    [versions, dataset.conditions, sessionId],
+  );
+  const { draft, setDraft, isDirty, isOutdated, baseVersions, reset, markSaved } = useDraft(
+    source,
+    recordVersions,
+  );
   const [errors, setErrors] = useState<ValidationErrors>({});
-  const [saveFailed, setSaveFailed] = useState(false);
   const isNew = sessionId === null;
   const needsSaving = isDirty || isNew;
+  useReportUnsaved(isDirty);
+  // במסד הנתונים: קודי החוקרים הפעילים במחקר, וקוד שכבר שמור במפגש.
+  const researcherOptions = researcherCodes ?? researcherIds;
+  const allowedResearchers = useMemo(
+    () => (researcherCodes ? [...researcherCodes, source.researcherId] : null),
+    [researcherCodes, source.researcherId],
+  );
 
   useEffect(() => {
     onDirtyChange(needsSaving);
@@ -158,7 +184,7 @@ export function SessionForm({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const nextErrors = validateSessionDraft(draft);
+    const nextErrors = validateSessionDraft(draft, allowedResearchers);
     setErrors(nextErrors);
     if (hasErrors(nextErrors)) {
       focusFirstInvalidField(event.currentTarget);
@@ -166,9 +192,13 @@ export function SessionForm({
     }
 
     const saved = buildSessionChanges(dataset, childId, sessionId, draft);
-    void applyChanges(saved.changes, isNew ? 'נוסף מפגש' : 'עודכנו פרטי המפגש').then((ok) => {
-      setSaveFailed(!ok);
-      if (ok) onSaved(saved.sessionId);
+    void save(
+      withExpectedVersions(saved.changes, baseVersions),
+      isNew ? 'נוסף מפגש' : 'עודכנו פרטי המפגש',
+    ).then((outcome) => {
+      if (!outcome.ok) return;
+      markSaved();
+      onSaved(outcome.createdIds[saved.sessionId] ?? saved.sessionId);
     });
   };
 
@@ -253,7 +283,7 @@ export function SessionForm({
                     className={INPUT_CLASS}
                   />
                   <datalist id="session-form-researchers">
-                    {researcherIds.map((id) => (
+                    {researcherOptions.map((id) => (
                       <option key={id} value={id} />
                     ))}
                   </datalist>
@@ -487,7 +517,12 @@ export function SessionForm({
           isDirty={needsSaving}
           isBusy={isBusy}
           hasErrors={hasErrors(errors)}
-          saveFailed={saveFailed}
+          failure={failure}
+          isOutdated={isOutdated}
+          onReloadLatest={() => {
+            setErrors({});
+            reloadLatest(reset);
+          }}
           saveLabel={isNew ? 'שמירת המפגש החדש' : 'שמירת המפגש'}
           onCancel={() => {
             setErrors({});
