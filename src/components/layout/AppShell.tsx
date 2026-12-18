@@ -6,6 +6,7 @@ import { Header } from './Header';
 import { MobileDrawer } from './MobileDrawer';
 import { getPageTitle } from './navigation';
 import { Sidebar } from './Sidebar';
+import { TemporaryChangesNotice } from './TemporaryChangesNotice';
 
 /** מרוחב זה ומעלה סרגל הניווט מוצג באופן קבוע (טאבלט ומעלה). */
 const PERSISTENT_SIDEBAR_QUERY = '(min-width: 768px)';
@@ -77,6 +78,10 @@ export function AppShell() {
         menuButtonRef={menuButtonRef}
         inert={isDrawerOpen}
       />
+
+      <div inert={isDrawerOpen}>
+        <TemporaryChangesNotice />
+      </div>
 
       <div className="flex min-h-0 flex-1" inert={isDrawerOpen}>
         {hasPersistentSidebar ? <Sidebar collapsed={isSidebarCollapsed} /> : null}

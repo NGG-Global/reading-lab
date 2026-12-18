@@ -57,6 +57,7 @@ src/
     layout/         App shell: header, sidebar, mobile drawer, navigation config.
     ui/             Generic primitives (Button, Card, Badge, Meter, ...).
     dashboard/      Overview widgets and charts.
+    participants/   Participants table, filters, forms and the detail workspace.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
   tests/          All tests and test helpers (`fixtures.ts` builds test records).
@@ -113,6 +114,28 @@ The rules below are binding.
   `InMemoryStudyRepository` directly.
 - Derived figures (dashboard metrics, table rows) are computed by pure functions
   in `services/` and unit-tested there, not inside components.
+
+### Editing
+
+- A user action is saved as one batch of `DatasetChanges` (`models/changes.ts`)
+  through `useStudyData().applyChanges(changes, description)`, which calls
+  `StudyRepository.applyChanges`. Components never mutate records.
+- Each form has a string-based draft and three pure functions in
+  `services/*Editing.ts`: create the draft, validate it, build the changes.
+  Validation returns error codes (`models/validation.ts`); the Hebrew messages
+  are in `utils/labels.ts`. Parse numeric fields with `parseOptionalNumber`
+  (`utils/numbers.ts`) so an empty field stays `null`.
+- Saving is always explicit. Forms use `useDraft` for dirty tracking and
+  `useUnsavedGuard` to confirm before unsaved changes are discarded.
+- Records are archived (`archivedOn`), not deleted. Summaries are computed on
+  `excludeArchived(dataset)`. Destructive actions ask for confirmation.
+- `undoLastChange()` restores the dataset as it was before the most recent
+  change. `localChangeCount` drives the temporary-changes notice in the shell.
+- Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
+  The selected participant is component state. Neither appears in the URL.
+- Recordings are edited as references and statuses. Do not add a file input or
+  any upload of video files.
+- No calculated questionnaire scores, percentiles or attention metrics.
 
 ### Routing
 
@@ -215,7 +238,9 @@ has been designed and approved.
 - Breakpoints: below 768px the sidebar becomes a drawer; from 768px it is a
   persistent icon rail; from 1024px it is expanded by default.
 - Every chart has an equivalent table view. Pages must never scroll
-  horizontally; wide tables scroll inside their own container.
+  horizontally; wide tables scroll inside their own container. Give such a
+  container `relative`, otherwise screen-reader-only text inside it widens the
+  page.
 
 ### Accessibility
 
@@ -234,6 +259,9 @@ has been designed and approved.
 - UI behaviour is tested through `renderApp()` (`src/tests/renderApp.tsx`), which
   renders the full app over an in-memory repository. Use
   `setViewportWidth()` to exercise responsive behaviour.
+- Editing flows (create, edit, cancel, duplicate codes, undo, archive, session
+  editing, dashboard synchronisation) are covered in
+  `participantsPage.test.tsx`; assert on the repository as well as the screen.
 - The demo generator takes a `referenceDate` and a seed; always pass a fixed
   date in tests so results are deterministic.
 - Privacy safeguards (no console output, no storage writes, no data in the URL)
@@ -250,7 +278,7 @@ branch for review. Nothing is merged automatically.
 | 1     | App shell, navigation, dashboard, read-only lists, synthetic data        | Done    |
 | 2     | GitHub Pages deployment, build validation                                | Done    |
 | 3     | Research data architecture: sessions, conditions, recordings, CDI-III    | Done    |
-| 4     | Participant management: table, filters, detail workspace, editing        | Planned |
+| 4     | Participant management: table, filters, detail workspace, editing        | Done    |
 | 5     | Local import, validation and export (processed in the browser only)      | Planned |
 | 6     | Tasks: create, assign, update; links to participants and recordings      | Planned |
 | 7     | Secure backend: authentication, authorisation, audit trail, real data    | Planned |
@@ -273,5 +301,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
   quality flags are provisional.
 - The demo age range and all demo distributions, spread counts and
   questionnaire scores are arbitrary.
+- The rules behind the overall research status in the participants table, the
+  exclusion of archived records from the metrics, and the filter each dashboard
+  metric opens are a first proposal.
 
 The complete list is in `docs/data-model.md`.

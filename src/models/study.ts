@@ -141,3 +141,26 @@ export interface DataIssue {
   /** השדה או הערך הרלוונטי, כמזהה טכני (לא טקסט חופשי). */
   detail: string | null;
 }
+
+/**
+ * הסטטוס המחקרי הכולל של ילד/ה, כפי שהוא נגזר מהרשומות.
+ * זהו סיכום לתצוגה בלבד; הכללים זמניים ומתועדים ב-`docs/data-model.md`.
+ */
+export type ResearchStatus =
+  | 'archived'
+  | 'withdrawn'
+  | 'awaiting_session'
+  | 'session_scheduled'
+  | 'needs_attention'
+  | 'in_processing'
+  | 'data_complete';
+
+export type ResearchStatusReason =
+  | 'no_participation'
+  | 'participation_unknown'
+  | 'session_cancelled'
+  | 'missing_recording'
+  | 'mapping_failed'
+  | 'questionnaire_pending'
+  | 'review_pending'
+  | 'mapping_pending';

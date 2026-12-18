@@ -220,6 +220,7 @@ describe('dashboard', () => {
       listQuestionnaires: () => Promise.resolve([]),
       listTasks: () => Promise.resolve([]),
       replaceDataset: () => Promise.reject(new Error('unavailable')),
+      applyChanges: () => Promise.resolve(),
       clear: () => Promise.resolve(),
       subscribe: () => () => undefined,
     };
@@ -239,6 +240,7 @@ describe('dashboard', () => {
       listQuestionnaires: () => Promise.resolve([]),
       listTasks: () => Promise.resolve([]),
       replaceDataset: () => Promise.resolve(),
+      applyChanges: () => Promise.resolve(),
       clear: () => Promise.resolve(),
       subscribe: () => () => undefined,
     };
@@ -248,33 +250,7 @@ describe('dashboard', () => {
 });
 
 describe('participants page', () => {
-  it('lists participants by internal identifier and research code, and filters by role', async () => {
-    const { user } = renderApp({ route: '/participants', dataset });
-    const region = await screen.findByRole('region', { name: 'טבלת הנבדקים' });
-    const bodyRows = () => within(region).getAllByRole('row').slice(1);
-
-    expect(bodyRows()).toHaveLength(dataset.participants.length);
-    const firstId = within(region).getByText('RL-C-001');
-    expect(firstId).toHaveAttribute('dir', 'ltr');
-
-    await user.click(screen.getByRole('button', { name: 'ילדים' }));
-    expect(bodyRows()).toHaveLength(dataset.participants.length / 2);
-    expect(within(region).queryByText('RL-P-001')).not.toBeInTheDocument();
-    expect(screen.getByText(/40 ילדים רשומים/)).toBeInTheDocument();
-  });
-
-  it('shows participant codes exactly as stored, with leading zeros and letter suffixes', async () => {
-    renderApp({ route: '/participants', dataset });
-    const region = await screen.findByRole('region', { name: 'טבלת הנבדקים' });
-
-    const twinRow = within(region).getByText('007A').closest('tr');
-    expect(within(region).getByText('007A')).toHaveAttribute('dir', 'ltr');
-    expect(within(region).getByText('007B')).toBeInTheDocument();
-    expect(twinRow).toHaveTextContent('RL-F-001');
-    expect(twinRow).toHaveTextContent('33.5');
-    expect(within(region).getByText('001')).toBeInTheDocument();
-  });
-
+  // התנהגות הטבלה, הסינון והעריכה נבדקת ב-participantsPage.test.tsx.
   it('shows the empty state when no data is loaded', async () => {
     renderApp({ route: '/participants' });
     expect(await screen.findByText('עדיין אין נתונים להצגה')).toBeInTheDocument();

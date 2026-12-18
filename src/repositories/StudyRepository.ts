@@ -1,4 +1,5 @@
 import type {
+  DatasetChanges,
   ExperimentalCondition,
   Participant,
   Questionnaire,
@@ -41,6 +42,12 @@ export interface StudyRepository {
    * בשכבת השירותים ואינן גורמות לדחייה או לשינוי של רשומות.
    */
   replaceDataset(dataset: StudyDataset): Promise<void>;
+
+  /**
+   * מיישם אצוות שינויים (הוספה ועדכון של רשומות) כפעולה אחת.
+   * נדחה כאשר לא נטענו נתונים.
+   */
+  applyChanges(changes: DatasetChanges): Promise<void>;
 
   /** מוחק את כלל הנתונים. */
   clear(): Promise<void>;

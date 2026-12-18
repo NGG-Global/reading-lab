@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
+import { useNavigate } from 'react-router';
 import { DataStatusGate } from '../components/DataStatusGate';
 import { DataQualityCard } from '../components/dashboard/DataQualityCard';
 import { MetricsPanel } from '../components/dashboard/MetricsPanel';
@@ -9,9 +10,12 @@ import { PageIntro } from '../components/PageIntro';
 import { SyntheticDataNotice } from '../components/SyntheticDataNotice';
 import { Button } from '../components/ui/Button';
 import { LtrText } from '../components/ui/LtrText';
+import { useParticipantFilters } from '../hooks/useParticipantFilters';
 import { useStudyData } from '../hooks/useStudyData';
 import type { StudyDataset } from '../models';
+import { excludeArchived } from '../services/archive';
 import { computeDataQualityReport } from '../services/dataQuality';
+import { DASHBOARD_FILTER_PRESETS } from '../services/participantTable';
 import {
   computeRecordingStages,
   computeStudySummary,
@@ -22,13 +26,18 @@ import { formatDate } from '../utils/format';
 function DashboardContent({ dataset }: { dataset: StudyDataset }) {
   const { clearData, isBusy, actionError } = useStudyData();
 
-  const summary = useMemo(() => computeStudySummary(dataset), [dataset]);
+  const { setFilters } = useParticipantFilters();
+  const navigate = useNavigate();
+
+  // רשומות שהועברו לארכיון אינן נכללות במדדים; הן נשארות במערך הנתונים.
+  const active = useMemo(() => excludeArchived(dataset), [dataset]);
+  const summary = useMemo(() => computeStudySummary(active), [active]);
   const weeks = useMemo(
-    () => computeWeeklySessions(dataset.sessions, dataset.asOf),
-    [dataset.sessions, dataset.asOf],
+    () => computeWeeklySessions(active.sessions, active.asOf),
+    [active.sessions, active.asOf],
   );
-  const stages = useMemo(() => computeRecordingStages(dataset.recordings), [dataset.recordings]);
-  const dataQuality = useMemo(() => computeDataQualityReport(dataset), [dataset]);
+  const stages = useMemo(() => computeRecordingStages(active.recordings), [active.recordings]);
+  const dataQuality = useMemo(() => computeDataQualityReport(active), [active]);
 
   return (
     <>
@@ -58,7 +67,14 @@ function DashboardContent({ dataset }: { dataset: StudyDataset }) {
         הנתונים נכונים לתאריך <LtrText>{formatDate(dataset.asOf)}</LtrText>
       </p>
 
-      <MetricsPanel summary={summary} />
+      <MetricsPanel
+        summary={summary}
+        onSelectMetric={(metric) => {
+          // הסינון נשמר בזיכרון בלבד; כתובת העמוד מזהה את העמוד ולא את הסינון.
+          setFilters(DASHBOARD_FILTER_PRESETS[metric]);
+          void navigate('/participants');
+        }}
+      />
 
       <div className="grid gap-5 lg:grid-cols-5 lg:gap-6">
         <WeeklySessionsCard weeks={weeks} className="min-w-0 lg:col-span-3" />

@@ -83,6 +83,7 @@ describe('generateDemoDataset', () => {
 
   it('contains no identifying fields – only codes and research attributes', () => {
     const childKeys = [
+      'archivedOn',
       'code',
       'dyadId',
       'familyId',
@@ -93,7 +94,15 @@ describe('generateDemoDataset', () => {
       'sex',
       'status',
     ];
-    const caregiverKeys = ['dyadId', 'familyId', 'id', 'registeredOn', 'role', 'status'];
+    const caregiverKeys = [
+      'archivedOn',
+      'dyadId',
+      'familyId',
+      'id',
+      'registeredOn',
+      'role',
+      'status',
+    ];
     for (const participant of dataset.participants) {
       expect(Object.keys(participant).sort()).toEqual(
         participant.role === 'child' ? childKeys : caregiverKeys,

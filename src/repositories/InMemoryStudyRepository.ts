@@ -1,4 +1,5 @@
 import type {
+  DatasetChanges,
   ExperimentalCondition,
   Participant,
   Questionnaire,
@@ -8,6 +9,7 @@ import type {
   Story,
   StudyDataset,
 } from '../models';
+import { applyDatasetChanges } from './applyChanges';
 import type { StudyRepository, Unsubscribe } from './StudyRepository';
 
 /**
@@ -59,6 +61,15 @@ export class InMemoryStudyRepository implements StudyRepository {
 
   replaceDataset(dataset: StudyDataset): Promise<void> {
     this.dataset = structuredClone(dataset);
+    this.notify();
+    return Promise.resolve();
+  }
+
+  applyChanges(changes: DatasetChanges): Promise<void> {
+    if (!this.dataset) {
+      return Promise.reject(new Error('No dataset is loaded.'));
+    }
+    this.dataset = applyDatasetChanges(this.dataset, structuredClone(changes));
     this.notify();
     return Promise.resolve();
   }

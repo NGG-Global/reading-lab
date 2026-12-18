@@ -778,6 +778,7 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
       languageExposure: plan.languageExposure,
       status: plan.status,
       registeredOn,
+      archivedOn: null,
     };
     participants.push(child, {
       id: code('P', index, 3),
@@ -786,6 +787,7 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
       role: 'caregiver',
       status: plan.status,
       registeredOn,
+      archivedOn: null,
     });
 
     let firstCompletedSessionId: string | null = null;

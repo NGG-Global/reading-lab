@@ -45,6 +45,7 @@ erDiagram
         list languageExposure "language + nullable percent"
         enum status "registered, active, completed, withdrawn"
         date registeredOn
+        date archivedOn "nullable"
     }
     CAREGIVER {
         string id PK
@@ -52,6 +53,7 @@ erDiagram
         string familyId "nullable"
         enum status
         date registeredOn
+        date archivedOn "nullable"
     }
     SESSION {
         string id PK
@@ -194,6 +196,9 @@ discriminated union on `role`.
   scoring rules, no normative values, no percentiles and no maximum scores for
   the Hebrew questionnaire, and validation applies no upper limit.
 - A score of `0` is a real result. A score that was not entered is `null`.
+- `completedOn` is kept only for a completed questionnaire. A completed
+  questionnaire without a date means the date is unknown; a date on a
+  questionnaire that was not completed is reported as a data issue.
 
 ### Null is not zero
 
@@ -244,6 +249,53 @@ rejects or removes a record, and the repository stores data exactly as given.
 `computeDataQualityReport` summarises both, together with presented conditions
 that have no available recording, for the dashboard.
 
+## Editing, archiving and undo
+
+Phase 4 lets the team edit records in memory. The rules follow from the model:
+
+- **Changes are batches.** A user action produces one `DatasetChanges` value
+  (`models/changes.ts`) – records to add or replace, by identifier – which the
+  repository applies in a single step (`StudyRepository.applyChanges`). The
+  pure builders live in `services/*Editing.ts`; they turn a validated form
+  draft into changes and never touch the dataset themselves.
+- **Forms hold text, models hold values.** Numeric fields are edited as text
+  and parsed by `parseOptionalNumber`: an empty field becomes `null`, never
+  zero, and text that is not a number is rejected rather than converted.
+- **Participant codes are checked on entry.** A code that already exists is
+  rejected, and so is a code that differs from an existing one only by leading
+  zeros or letter case. The code itself is stored exactly as typed.
+- **Warnings do not block.** Protocol deviations and contradictory statuses in
+  a session form are shown as points to check; the data is saved as entered.
+- **Nothing is deleted.** A participant is archived (`archivedOn`), which hides
+  the dyad from the table and from the summary metrics (`excludeArchived`) and
+  keeps every session, recording and questionnaire. The only removal is a
+  recording *reference*; the application holds no files.
+- **Recordings are references.** The interface records metadata and statuses
+  only. There is no video upload.
+- **Undo covers the most recent change.** The provider keeps the dataset as it
+  was before the last change and restores it on request.
+- **Everything is temporary.** Edits live in memory and are lost on reload; a
+  notice says so for as long as local changes exist.
+
+### Overall research status
+
+The participants table shows one derived status per child
+(`services/participantTable.ts`). It is a working aid for the team, not a
+research variable, and its rules are provisional:
+
+| Status              | Rule                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------ |
+| `archived`          | The record was archived.                                                                               |
+| `withdrawn`         | The child withdrew from the study.                                                                     |
+| `awaiting_session`  | No session has been recorded.                                                                          |
+| `session_scheduled` | No session with participation yet, and one is scheduled.                                               |
+| `needs_attention`   | A session was cancelled or had no documented participation, a presented condition has no available recording, or mapping failed. |
+| `in_processing`     | The child took part; the questionnaire, quality review or mapping is still pending.                    |
+| `data_complete`     | Recordings are available and approved, mapping is complete and the questionnaire was completed.         |
+
+The status looks at the latest session in which the child took part. It does
+not judge data quality beyond the recorded statuses and involves no scores.
+
 ## Synthetic demonstration data
 
 `generateDemoDataset` is deterministic for a given reference date and seed. It
@@ -281,6 +333,14 @@ These points were decided provisionally and should be confirmed:
    are unknown to the application and must come from the research team.
 8. **Language exposure.** Languages are stored as ISO 639-1 codes with an
    optional percentage. Confirm the level of detail required.
+9. **Overall research status.** The rules in the table above, in particular
+   what counts as "data complete" and which situations need attention, are a
+   first proposal.
+10. **Dashboard links.** A metric opens the participants table with the closest
+    matching filter. Metrics that count sessions or recordings lead to the
+    children who own them, so the number of rows can differ from the metric.
+11. **Archived records.** Archived participants are excluded from the summary
+    metrics. Confirm that this is the intended treatment.
 
 ## מילון נתונים
 
@@ -309,6 +369,10 @@ These points were decided provisionally and should be confirmed:
 | ---------- | -------------- | ---- | ----------------------------------------------------------------- |
 | `language` | מחרוזת         | כן   | קוד שפה לפי ISO 639-1, למשל `he`, `en`, `ru`, `ar`.               |
 | `percent`  | מספר או `null` | לא   | אחוז החשיפה המשוער (0–100). `null` – לא דווח; אפס הוא ערך מדווח. |
+
+רשומת הילד/ה כוללת גם את השדה `archivedOn` (תאריך או `null`, לא חובה): תאריך
+ההעברה לארכיון. `null` – הרשומה פעילה. רשומה בארכיון אינה נמחקת; היא מוסתרת
+מהטבלה ואינה נכללת במדדי הסיכום. אותו שדה קיים גם ברשומת ההורה המלווה.
 
 ### הורה מלווה – `CaregiverParticipant`
 
@@ -401,7 +465,7 @@ These points were decided provisionally and should be confirmed:
 | `type`                       | `CDI-III`        | כן   | סוג השאלון.                                                            |
 | `version`                    | מחרוזת או `null` | לא   | גרסת השאלון.                                                           |
 | `status`                     | ערך מרשימה       | כן   | `not_sent` – טרם נשלח, `sent` – נשלח, `completed` – הושלם.             |
-| `completedOn`                | תאריך או `null`  | לא   | תאריך המילוי. קיים רק כאשר השאלון הושלם.                               |
+| `completedOn`                | תאריך או `null`  | לא   | תאריך המילוי. קיים רק כאשר השאלון הושלם; `null` בשאלון שהושלם – התאריך אינו ידוע. |
 | `vocabularyScore`            | מספר או `null`   | לא   | ציון גולמי – אוצר מילים.                                               |
 | `grammaticalComplexityScore` | מספר או `null`   | לא   | ציון גולמי – מורכבות דקדוקית.                                          |
 | `languageUseScore`           | מספר או `null`   | לא   | ציון גולמי – שימוש בשפה.                                               |

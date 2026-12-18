@@ -28,6 +28,7 @@ export function child(id: string, overrides: Partial<ChildParticipant> = {}): Ch
     languageExposure: [],
     status: 'active',
     registeredOn: '2026-11-01',
+    archivedOn: null,
     ...overrides,
   };
 }
@@ -43,6 +44,7 @@ export function caregiver(
     role: 'caregiver',
     status: 'active',
     registeredOn: '2026-11-01',
+    archivedOn: null,
     ...overrides,
   };
 }

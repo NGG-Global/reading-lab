@@ -24,6 +24,7 @@ describe('children and caregivers', () => {
 
   it('gives caregivers no research code, sex or language exposure', () => {
     expect(Object.keys(caregiver('RL-P-001')).sort()).toEqual([
+      'archivedOn',
       'dyadId',
       'familyId',
       'id',

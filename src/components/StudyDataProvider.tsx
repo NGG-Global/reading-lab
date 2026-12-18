@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { StudyDataContext, type StudyDataContextValue } from '../hooks/studyDataContext';
-import type { StudyDataset } from '../models';
+import type { DatasetChanges, StudyDataset } from '../models';
 import type { StudyRepository } from '../repositories';
 import { loadDemoData as loadDemoDataIntoRepository } from '../services/demoData';
 
 interface StudyDataProviderProps {
   repository: StudyRepository;
   children: ReactNode;
+}
+
+interface UndoState {
+  description: string;
+  before: StudyDataset;
 }
 
 interface DataState {
@@ -22,6 +27,9 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
   const [state, setState] = useState<DataState>({ status: 'loading', dataset: null });
   const [isBusy, setIsBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // מצב הביטול נשמר בזיכרון בלבד: תמונת המצב שלפני השינוי האחרון.
+  const [undoState, setUndoState] = useState<UndoState | null>(null);
+  const [localChangeCount, setLocalChangeCount] = useState(0);
 
   useEffect(() => {
     let isActive = true;
@@ -64,23 +72,78 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
     }
   }, []);
 
+  const resetLocalChanges = useCallback(() => {
+    setUndoState(null);
+    setLocalChangeCount(0);
+  }, []);
+
   const loadDemoData = useCallback(
     () =>
-      runAction(
-        () => loadDemoDataIntoRepository(repository),
-        'טעינת נתוני ההדגמה נכשלה. אפשר לנסות שוב.',
-      ),
-    [repository, runAction],
+      runAction(async () => {
+        await loadDemoDataIntoRepository(repository);
+        resetLocalChanges();
+      }, 'טעינת נתוני ההדגמה נכשלה. אפשר לנסות שוב.'),
+    [repository, runAction, resetLocalChanges],
   );
 
   const clearData = useCallback(
-    () => runAction(() => repository.clear(), 'ניקוי הנתונים נכשל. אפשר לנסות שוב.'),
+    () =>
+      runAction(async () => {
+        await repository.clear();
+        resetLocalChanges();
+      }, 'ניקוי הנתונים נכשל. אפשר לנסות שוב.'),
+    [repository, runAction, resetLocalChanges],
+  );
+
+  const applyChanges = useCallback(
+    async (changes: DatasetChanges, description: string) => {
+      let saved = false;
+      await runAction(async () => {
+        const before = await repository.getDataset();
+        await repository.applyChanges(changes);
+        if (before) setUndoState({ description, before });
+        setLocalChangeCount((count) => count + 1);
+        saved = true;
+      }, 'שמירת השינוי נכשלה. אפשר לנסות שוב.');
+      return saved;
+    },
     [repository, runAction],
   );
 
+  const undoLastChange = useCallback(async () => {
+    if (!undoState) return;
+    await runAction(async () => {
+      await repository.replaceDataset(undoState.before);
+      setUndoState(null);
+      setLocalChangeCount((count) => Math.max(0, count - 1));
+    }, 'ביטול השינוי נכשל. אפשר לנסות שוב.');
+  }, [repository, runAction, undoState]);
+
+  const lastChange = undoState?.description ?? null;
+
   const value = useMemo<StudyDataContextValue>(
-    () => ({ ...state, isBusy, actionError, loadDemoData, clearData }),
-    [state, isBusy, actionError, loadDemoData, clearData],
+    () => ({
+      ...state,
+      isBusy,
+      actionError,
+      loadDemoData,
+      clearData,
+      applyChanges,
+      lastChange,
+      undoLastChange,
+      localChangeCount,
+    }),
+    [
+      state,
+      isBusy,
+      actionError,
+      loadDemoData,
+      clearData,
+      applyChanges,
+      lastChange,
+      undoLastChange,
+      localChangeCount,
+    ],
   );
 
   return <StudyDataContext value={value}>{children}</StudyDataContext>;

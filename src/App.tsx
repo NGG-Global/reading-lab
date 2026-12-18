@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router';
 import { AppShell } from './components/layout/AppShell';
+import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
 import { DashboardPage } from './pages/DashboardPage';
 import { ImportExportPage } from './pages/ImportExportPage';
@@ -18,16 +19,18 @@ interface AppProps {
 export function App({ repository }: AppProps) {
   return (
     <StudyDataProvider repository={repository}>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route index element={<DashboardPage />} />
-          <Route path="participants" element={<ParticipantsPage />} />
-          <Route path="tasks" element={<TasksPage />} />
-          <Route path="import-export" element={<ImportExportPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
+      <ParticipantFiltersProvider>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route index element={<DashboardPage />} />
+            <Route path="participants" element={<ParticipantsPage />} />
+            <Route path="tasks" element={<TasksPage />} />
+            <Route path="import-export" element={<ImportExportPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </ParticipantFiltersProvider>
     </StudyDataProvider>
   );
 }

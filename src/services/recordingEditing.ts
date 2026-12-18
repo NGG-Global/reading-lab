@@ -1,0 +1,106 @@
+import type {
+  AoiAnnotationStatus,
+  DatasetChanges,
+  MappingStatus,
+  QualityFlag,
+  QualityReviewStatus,
+  Recording,
+  RecordingAvailability,
+  StudyDataset,
+} from '../models';
+import { numberToInput, parseOptionalNumber } from '../utils/numbers';
+import { createIdAllocator } from './ids';
+import type { ValidationErrors } from './validationErrors';
+
+const MAX_CLOUD_ID_LENGTH = 64;
+
+/**
+ * מצב הטופס של הפניה להקלטה. הטופס מתעד מטא־נתונים בלבד:
+ * קובצי וידאו אינם מועלים ואינם נקראים.
+ */
+export interface RecordingDraft {
+  pupilCloudId: string;
+  durationSeconds: string;
+  availability: RecordingAvailability;
+  qualityReview: QualityReviewStatus;
+  mapping: MappingStatus;
+  aoiAnnotation: AoiAnnotationStatus;
+  qualityFlags: QualityFlag[];
+}
+
+export function createRecordingDraft(recording: Recording | null): RecordingDraft {
+  return {
+    pupilCloudId: recording?.pupilCloudId ?? '',
+    durationSeconds: numberToInput(recording?.durationSeconds ?? null),
+    availability: recording?.availability ?? 'available',
+    qualityReview: recording?.qualityReview ?? 'not_reviewed',
+    mapping: recording?.mapping ?? 'not_started',
+    aoiAnnotation: recording?.aoiAnnotation ?? 'not_started',
+    qualityFlags: [...(recording?.qualityFlags ?? [])],
+  };
+}
+
+export function validateRecordingDraft(draft: RecordingDraft): ValidationErrors {
+  const errors: ValidationErrors = {};
+
+  const cloudId = draft.pupilCloudId.trim();
+  if (cloudId.length > MAX_CLOUD_ID_LENGTH) {
+    errors.pupilCloudId = 'too_long';
+  } else if (cloudId !== '' && !/^[A-Za-z0-9_-]+$/.test(cloudId)) {
+    errors.pupilCloudId = 'invalid_identifier';
+  }
+
+  const duration = parseOptionalNumber(draft.durationSeconds);
+  if (!duration.valid) {
+    errors.durationSeconds = 'invalid_number';
+  } else if (duration.value !== null && duration.value < 0) {
+    errors.durationSeconds = 'must_not_be_negative';
+  }
+  return errors;
+}
+
+export interface SavedRecording {
+  changes: DatasetChanges;
+  recordingId: string;
+}
+
+/** בונה את השינויים לשמירת הפניה להקלטה – חדשה (`recordingId` הוא `null`) או קיימת. */
+export function buildRecordingChanges(
+  dataset: StudyDataset,
+  target: { sessionId: string; conditionId: string | null },
+  recordingId: string | null,
+  draft: RecordingDraft,
+): SavedRecording {
+  const existing =
+    recordingId === null ? null : dataset.recordings.find((r) => r.id === recordingId);
+  if (recordingId !== null && !existing) {
+    throw new RangeError(`Unknown recording: ${recordingId}`);
+  }
+  const id =
+    existing?.id ??
+    createIdAllocator(
+      'R',
+      4,
+      dataset.recordings.map((recording) => recording.id),
+    )();
+  const duration = parseOptionalNumber(draft.durationSeconds);
+
+  const recording: Recording = {
+    id,
+    pupilCloudId: draft.pupilCloudId.trim() === '' ? null : draft.pupilCloudId.trim(),
+    sessionId: existing?.sessionId ?? target.sessionId,
+    conditionId: existing ? existing.conditionId : target.conditionId,
+    durationSeconds: duration.valid ? duration.value : null,
+    availability: draft.availability,
+    qualityReview: draft.qualityReview,
+    mapping: draft.mapping,
+    aoiAnnotation: draft.aoiAnnotation,
+    qualityFlags: [...draft.qualityFlags],
+  };
+  return { recordingId: id, changes: { recordings: [recording] } };
+}
+
+/** הסרת הפניה להקלטה. מוסרת רשומת ההפניה בלבד; המערכת אינה מחזיקה קבצים. */
+export function buildRemoveRecordingChanges(recordingId: string): DatasetChanges {
+  return { removedRecordingIds: [recordingId] };
+}

@@ -15,11 +15,14 @@ import type {
   QuestionnaireStatus,
   RecordingAvailability,
   RecordingStage,
+  ResearchStatus,
+  ResearchStatusReason,
   SessionCompletionReason,
   SessionStatus,
   Sex,
   TaskCategory,
   TaskStatus,
+  ValidationErrorCode,
 } from '../models';
 
 export const PARTICIPANT_ROLE_LABELS: Record<ParticipantRole, string> = {
@@ -203,4 +206,41 @@ export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
   questionnaire_session_mismatch: 'שאלון משויך למפגש של ילד/ה אחר/ת',
   invalid_value: 'ערך שאינו תקין',
   inconsistent_status: 'סטטוסים שאינם מתיישבים זה עם זה',
+};
+
+export const RESEARCH_STATUS_LABELS: Record<ResearchStatus, string> = {
+  archived: 'בארכיון',
+  withdrawn: 'פרש/ה',
+  awaiting_session: 'ממתין/ה לתיאום מפגש',
+  session_scheduled: 'מפגש מתוכנן',
+  needs_attention: 'דורש בדיקה',
+  in_processing: 'בעיבוד',
+  data_complete: 'הנתונים מלאים',
+};
+
+export const RESEARCH_STATUS_REASON_LABELS: Record<ResearchStatusReason, string> = {
+  no_participation: 'המפגש התקיים ללא השתתפות',
+  participation_unknown: 'מידת ההשתתפות לא תועדה',
+  session_cancelled: 'המפגש בוטל ולא תואם מחדש',
+  missing_recording: 'חסרה הקלטה לתנאי שהוצג',
+  mapping_failed: 'מיפוי של הקלטה נכשל',
+  questionnaire_pending: 'שאלון CDI-III טרם הושלם',
+  review_pending: 'הקלטות ממתינות לבקרת איכות',
+  mapping_pending: 'המיפוי טרם הושלם',
+};
+
+export const VALIDATION_ERROR_LABELS: Record<ValidationErrorCode, string> = {
+  required: 'שדה חובה.',
+  invalid_identifier: 'יש להזין מזהה בלבד: אותיות לטיניות, ספרות, מקף או קו תחתון.',
+  too_long: 'הערך ארוך מדי.',
+  duplicate_code: 'קוד הנבדק כבר קיים במערכת.',
+  ambiguous_code: 'קיים קוד נבדק הנבדל מקוד זה רק באפסים מובילים או בגודל האות.',
+  invalid_date: 'התאריך אינו תקין.',
+  invalid_number: 'יש להזין מספר, או להשאיר את השדה ריק אם הערך אינו ידוע.',
+  must_be_positive: 'הערך חייב להיות גדול מאפס.',
+  must_not_be_negative: 'הערך אינו יכול להיות שלילי.',
+  must_be_whole: 'יש להזין מספר שלם.',
+  percent_out_of_range: 'האחוז חייב להיות בין 0 ל־100.',
+  percent_total: 'סכום אחוזי החשיפה חייב להיות 100, או פחות כאשר חלק מהאחוזים לא דווחו.',
+  duplicate_language: 'השפה כבר מופיעה ברשימה.',
 };

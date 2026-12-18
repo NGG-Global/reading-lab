@@ -29,6 +29,11 @@ interface ParticipantBase {
   /** סטטוס הרישום. */
   status: ParticipantStatus;
   registeredOn: IsoDate;
+  /**
+   * תאריך ההעברה לארכיון. `null` – הרשומה פעילה.
+   * רשומה בארכיון נשמרת במלואה, אך אינה נכללת במדדי הסיכום.
+   */
+  archivedOn: IsoDate | null;
 }
 
 /**

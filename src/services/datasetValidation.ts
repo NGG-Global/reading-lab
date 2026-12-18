@@ -110,6 +110,9 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     if (!isIsoDate(participant.registeredOn)) {
       report('invalid_value', 'participant', participant.id, 'registeredOn');
     }
+    if (participant.archivedOn !== null && !isIsoDate(participant.archivedOn)) {
+      report('invalid_value', 'participant', participant.id, 'archivedOn');
+    }
     if (isChild(participant)) {
       if (participant.code.trim() === '') {
         report('invalid_value', 'participant', participant.id, 'code');
@@ -220,7 +223,8 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
         report('questionnaire_session_mismatch', 'questionnaire', questionnaire.id, 'sessionId');
       }
     }
-    if ((questionnaire.status === 'completed') !== (questionnaire.completedOn !== null)) {
+    // שאלון שהושלם ללא תאריך תקין – התאריך אינו ידוע. תאריך מילוי לשאלון שלא הושלם הוא סתירה.
+    if (questionnaire.status !== 'completed' && questionnaire.completedOn !== null) {
       report('inconsistent_status', 'questionnaire', questionnaire.id, 'completedOn');
     }
     const scores = [

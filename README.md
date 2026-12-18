@@ -17,7 +17,16 @@ children with Pupil Labs eye tracking.
 - Overview dashboard with six study metrics, a weekly sessions chart (with a
   table view), a breakdown of recordings by processing stage and a data-quality
   summary (protocol deviations, missing recordings, record consistency).
-- Read-only participant and task lists.
+- Participant management: a table with one row per child (search by code,
+  sorting, multi-select filters, session selector), an accessible form for
+  adding a participant, and a detail workspace with five tabs – general
+  details, experiment session, recordings, CDI-III questionnaire and data
+  processing.
+- Editing with explicit save and cancel, a warning before unsaved changes are
+  discarded, undo of the most recent change, archiving instead of deletion,
+  and a persistent notice that changes are temporary.
+- Dashboard metrics that open the participants table with the matching filter.
+- A read-only task list.
 - A research data model for the study: children and caregivers, sessions,
   the three experimental conditions, recordings, CDI-III questionnaires and
   counterbalancing orders.
@@ -44,6 +53,14 @@ includes an entity relationship diagram and a Hebrew data dictionary. In short:
 - Unavailable values are stored as `null`, never as zero.
 - Protocol deviations and data inconsistencies are **reported, not corrected**:
   observed data is stored exactly as recorded.
+
+### Editing in the current phase
+
+All edits are held in memory and are lost when the page is reloaded; nothing is
+written to browser storage or sent anywhere. Recordings are managed as
+references and statuses only – there is no video upload. Questionnaire scores
+are stored as entered, with no calculated scores or percentiles, and the
+processing tab shows mapping and annotation statuses without attention metrics.
 
 ## Requirements
 
@@ -198,7 +215,7 @@ src/
   repositories/   StudyRepository interface and in-memory implementation
   services/       pure business logic and the synthetic data generator
   hooks/          React hooks and context
-  components/     reusable UI (layout, ui, dashboard)
+  components/     reusable UI (layout, ui, dashboard, participants)
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers

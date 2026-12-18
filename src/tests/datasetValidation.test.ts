@@ -302,9 +302,10 @@ describe('status consistency', () => {
     ]);
   });
 
-  it('reports a completion date that does not match the questionnaire status', () => {
+  it('reports a completion date on a questionnaire that was not completed', () => {
     const dataset = validDataset();
     dataset.questionnaires = [
+      // שאלון שהושלם ללא תאריך: התאריך אינו ידוע, ואין בכך סתירה.
       questionnaire('Q1', 'RL-C-001', { status: 'completed', completedOn: null }),
       questionnaire('Q2', 'RL-C-001', { status: 'sent', completedOn: AS_OF }),
     ];
@@ -312,6 +313,15 @@ describe('status consistency', () => {
       validateDataset(dataset)
         .filter((issue) => issue.code === 'inconsistent_status')
         .map((issue) => issue.id),
-    ).toEqual(['Q1', 'Q2']);
+    ).toEqual(['Q2']);
+  });
+
+  it('reports an archive date that is not a valid date', () => {
+    const dataset = validDataset();
+    dataset.participants = [child('RL-C-001', { archivedOn: '2026-13-40' })];
+    expect(validateDataset(dataset).map((issue) => [issue.code, issue.id])).toContainEqual([
+      'invalid_value',
+      'RL-C-001',
+    ]);
   });
 });
