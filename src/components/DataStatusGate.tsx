@@ -2,6 +2,7 @@ import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useStudyData } from '../hooks/useStudyData';
 import type { StudyDataset } from '../models';
+import { FixationLoader } from './brand/FixationLoader';
 import { NoDataState } from './NoDataState';
 
 interface DataStatusGateProps {
@@ -15,18 +16,14 @@ export function DataStatusGate({ emptyLead, children }: DataStatusGateProps) {
   const { status, dataset } = useStudyData();
 
   if (status === 'loading') {
-    return (
-      <p role="status" className="py-12 text-center text-sm text-slate-600">
-        טוען נתונים…
-      </p>
-    );
+    return <FixationLoader className="py-16" />;
   }
 
   if (status === 'error') {
     return (
       <div
         role="alert"
-        className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+        className="flex items-start gap-2.5 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-ink"
       >
         <TriangleAlert size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
         <span>לא ניתן היה לקרוא את הנתונים. רענון העמוד עשוי לפתור את הבעיה.</span>

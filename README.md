@@ -1,4 +1,6 @@
-# Reading Lab – מעבדת קריאה משותפת
+# Daniel Test – ניהול מחקר קשב חזותי בקריאה משותפת
+
+> Repository name: `reading-lab`. The product was renamed from "Reading Lab" to "Daniel Test" in the visual redesign.
 
 A Hebrew-language (RTL) research management web application for a cognitive
 psychology team studying shared book reading and visual attention in young

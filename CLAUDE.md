@@ -1,12 +1,12 @@
-# Reading Lab – project guide
+# Daniel Test – project guide
 
 Guidance for anyone (human or AI assistant) working in this repository.
 Read the **Privacy** section before changing anything.
 
 ## What this project is
 
-Reading Lab (מעבדת קריאה משותפת) is a Hebrew-language research management web
-application for a cognitive psychology team studying shared book reading and
+Daniel Test (repository name: `reading-lab`) is a Hebrew-language research
+management web application for a cognitive psychology team studying shared book reading and
 visual attention in young children, using Pupil Labs eye tracking.
 
 The project is developed incrementally. **Phase 1 (current)** is a frontend-only
@@ -24,7 +24,7 @@ on clearly marked synthetic data held in memory.
 | Charts    | Recharts (lazy-loaded)                                        |
 | Tests     | Vitest, Testing Library, jsdom                                |
 | Lint      | ESLint 10 with typescript-eslint (type-checked rules)         |
-| Font      | IBM Plex Sans Hebrew, bundled locally via `@fontsource`       |
+| Fonts     | Heebo (variable) for the UI, IBM Plex Mono for identifiers – both bundled locally via `@fontsource` |
 | Packages  | npm                                                           |
 
 TypeScript is pinned to 6.0.x because typescript-eslint does not yet support
@@ -53,9 +53,12 @@ src/
   services/       Pure functions over models (summaries, sorting, demo data).
   hooks/          React hooks and the study-data context.
   components/     Reusable UI.
-    layout/         App shell: header, sidebar, mobile drawer, navigation config.
-    ui/             Generic primitives (Button, Card, Badge, Meter, ...).
-    dashboard/      Overview widgets and charts.
+    brand/          Logo (vector paths traced from the original), loader, empty-state motif.
+    layout/         App shell: sidebar, header, mobile drawer, navigation config.
+    ui/             Generic primitives (Button, Card, Badge, Drawer, Popover, ...).
+    workflow/       Stage markers, labels and legend shared by every screen.
+    dashboard/      Overview widgets, coverage map and charts.
+    participants/   Participants table, dyad details drawer, status badges.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
   tests/          All tests and test helpers.
@@ -82,7 +85,9 @@ Lower layers never import from higher ones. `utils` may be used anywhere.
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/tasks`, `#/import-export`,
-`#/settings`. Navigation entries live in `src/components/layout/navigation.ts`;
+`#/settings`. Links from the dashboard's "דורש טיפול" list pass a filter key
+(never a participant code) in router state, not in the URL. Dyad details open in
+a drawer on the current page; no route identifies a participant. Navigation entries live in `src/components/layout/navigation.ts`;
 add a page by adding an entry there and a `<Route>` in `src/App.tsx`.
 The production build uses the base path `/reading-lab/`, taken from the
 `homepage` field in `package.json` (the deployment workflow overrides it with the
@@ -158,6 +163,7 @@ has been designed and approved.
 
 - The whole interface is in natural Hebrew. `index.html` sets
   `lang="he" dir="rtl"`.
+- Identifiers (participant, dyad, recording, task codes) use `<LtrText mono>`.
 - Use logical Tailwind utilities (`ps-`, `pe-`, `ms-`, `me-`, `start-`, `end-`,
   `border-s`, `border-e`, `text-start`) – never `left`/`right` variants.
 - Wrap technical identifiers, study codes and dates in `<LtrText>` so their
@@ -169,17 +175,41 @@ has been designed and approved.
 
 ### Design
 
-- Light neutral canvas, white content surfaces, deep navy as the primary colour,
-  teal as the accent and the single data colour in charts.
-- Subtle 1px borders, minimal shadows, no gradients, no decorative animation.
-- Amber is reserved for the demo-mode indicator and "needs attention" states.
-- Target devices: desktop and tablets (notably an Android tablet in landscape),
-  with mobile supported. Touch targets are at least 40px high (44px for
-  primary actions and navigation).
+The visual system is defined as tokens in `src/index.css`:
+
+- **Base tokens** (`@theme`): navy and teal scales derived from the logo
+  (`#08132F`, `#01807C`, `#009891`), semantic colours (success, warning,
+  danger, info, pending – each with a base hue for marks and an `-ink` shade
+  for text), radii (4–14px), minimal shadows, motion easing.
+- **Semantic tokens** (`:root` → `@theme inline`): `canvas`, `surface`, `line`,
+  `ink`, `ink-2`, `ink-3`, `accent`, ... Components use these role names, so a
+  future dark mode only needs to redefine the `--dt-*` variables.
+- Text on white or tinted backgrounds must meet WCAG AA (4.5:1). Use the `-ink`
+  shades and `teal-700` for text; base hues and `teal-500` are for marks only.
+- Teal (`accent`) marks primary actions, selection and completed work. Amber is
+  reserved for the demo-mode indicator and "waiting for the team" states; red
+  for issues that need a decision.
+- Light canvas, white surfaces, 1px borders, `shadow-xs` at most on resting
+  surfaces. No gradients on data, no glassmorphism.
+- **Brand motifs** (fixation points, thin scanpaths, focal rings, dotted grid)
+  appear only in the logo, the active-navigation dot, the caregiver connector,
+  the loader and empty states. They are muted and carry no values, so they can
+  never be mistaken for gaze data. Never draw synthetic gaze visualisations.
+- **Workflow states** use one vocabulary everywhere (`StageState`): done,
+  active, todo, issue, none – each with a distinct *shape* (`StageMarker`), not
+  only a colour.
+- Motion: 150–250ms, `ease-out-soft`; used for entering content, drawers,
+  popovers and bar growth. Everything is disabled under
+  `prefers-reduced-motion`. No continuous animation except the loader.
+- Target devices: desktop and tablets (notably a Samsung Galaxy Tab S9 Ultra in
+  both orientations), with mobile supported. Touch targets are at least 40px
+  high (44px for primary actions and navigation).
 - Breakpoints: below 768px the sidebar becomes a drawer; from 768px it is a
   persistent icon rail; from 1024px it is expanded by default.
 - Every chart has an equivalent table view. Pages must never scroll
-  horizontally; wide tables scroll inside their own container.
+  horizontally; wide tables scroll inside their own container. A scroll
+  container must be `position: relative` so screen-reader-only text inside it
+  cannot escape and widen the page.
 
 ### Accessibility
 
