@@ -18,9 +18,12 @@ function WeekTooltip({ active, payload }: TooltipContentProps) {
   if (!active || !point) return null;
 
   return (
-    <div dir="rtl" className="rounded-md border border-line bg-white px-3 py-2 text-sm shadow-sm">
-      <p className="font-semibold text-navy-900">מפגשים שהושלמו: {formatNumber(point.count)}</p>
-      <p className="text-slate-600">
+    <div
+      dir="rtl"
+      className="rounded-md border border-line bg-surface px-3 py-2 text-[0.8125rem] shadow-overlay"
+    >
+      <p className="font-semibold text-ink">מפגשים שהושלמו: {formatNumber(point.count)}</p>
+      <p className="text-ink-3">
         שבוע שמתחיל ב־<LtrText>{formatDate(point.weekStart)}</LtrText>
       </p>
     </div>
@@ -52,7 +55,14 @@ export default function WeeklySessionsChart({ weeks }: WeeklySessionsChartProps)
           />
           <YAxis
             allowDecimals={false}
-            width={32}
+            width={44}
+            label={{
+              value: 'מפגשים',
+              angle: -90,
+              position: 'insideLeft',
+              offset: 10,
+              style: { fontSize: 11, fill: CHART_COLORS.tick, textAnchor: 'middle' },
+            }}
             tickLine={false}
             axisLine={false}
             tick={{ fontSize: 12, fill: CHART_COLORS.tick }}
@@ -62,8 +72,8 @@ export default function WeeklySessionsChart({ weeks }: WeeklySessionsChartProps)
             dataKey="count"
             fill={CHART_COLORS.series}
             activeBar={{ fill: CHART_COLORS.seriesActive }}
-            radius={[4, 4, 0, 0]}
-            maxBarSize={24}
+            radius={[3, 3, 0, 0]}
+            maxBarSize={28}
             isAnimationActive={false}
           />
         </BarChart>

@@ -44,8 +44,8 @@ export function ExportCard({ dataset }: ExportCardProps) {
             className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0"
           >
             <div className="min-w-0 flex-1 basis-56">
-              <p className="text-sm font-medium text-navy-900">{EXPORTS[kind].title}</p>
-              <p className="text-sm text-slate-600">{EXPORTS[kind].description}</p>
+              <p className="text-sm font-medium text-ink">{EXPORTS[kind].title}</p>
+              <p className="text-sm text-ink-2">{EXPORTS[kind].description}</p>
             </div>
             <Button
               disabled={!dataset}
@@ -60,7 +60,7 @@ export function ExportCard({ dataset }: ExportCardProps) {
           </li>
         ))}
       </ul>
-      <p className="mt-4 text-sm text-slate-600">
+      <p className="mt-4 text-sm text-ink-2">
         {dataset
           ? 'הקבצים כוללים גם רשומות שהועברו לארכיון. קוד נבדק עם אפסים מובילים נשמר בקובץ במלואו, אך Excel עשוי להציג אותו כמספר; כדי לשמור על האפסים יש לייבא את העמודה כטקסט. תא שמתחיל בסימן של נוסחה נכתב עם גרש מקדים.'
           : 'אין נתונים לייצוא. אפשר לטעון נתוני הדגמה בלוח הבקרה או לייבא קובץ.'}

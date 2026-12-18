@@ -57,7 +57,7 @@ export function Tooltip({ content, children }: TooltipProps) {
             close();
           }
         }}
-        className="inline-flex rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+        className="inline-flex rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         {children}
       </span>
@@ -69,7 +69,7 @@ export function Tooltip({ content, children }: TooltipProps) {
             <div
               aria-hidden="true"
               style={{ top: position.top, left: position.left }}
-              className="pointer-events-none fixed z-[60] w-max max-w-64 -translate-x-1/2 rounded-md bg-navy-900 px-2.5 py-1.5 text-xs leading-relaxed text-white"
+              className="pointer-events-none fixed z-[60] w-max max-w-64 -translate-x-1/2 rounded-md bg-navy-950 px-2.5 py-1.5 text-xs leading-relaxed text-white shadow-overlay"
             >
               {content}
             </div>,

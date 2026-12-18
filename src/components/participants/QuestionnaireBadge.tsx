@@ -8,8 +8,8 @@ const ICON_SIZE = 12;
 
 const QUESTIONNAIRE_TONES: Record<QuestionnaireStatus, BadgeTone> = {
   not_sent: 'neutral',
-  sent: 'navy',
-  completed: 'teal',
+  sent: 'info',
+  completed: 'success',
 };
 
 /** תג סטטוס השאלון. היעדר רשומה מוצג בנפרד משאלון שטרם נשלח. */
@@ -17,7 +17,7 @@ export function QuestionnaireBadge({ questionnaire }: { questionnaire: Questionn
   if (!questionnaire) {
     return (
       <Tooltip content="לא נוצרה רשומת שאלון עבור הילד/ה.">
-        <Badge tone="amber" icon={<TriangleAlert size={ICON_SIZE} aria-hidden="true" />}>
+        <Badge tone="warning" icon={<TriangleAlert size={ICON_SIZE} aria-hidden="true" />}>
           אין רשומה
         </Badge>
       </Tooltip>

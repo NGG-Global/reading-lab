@@ -6,8 +6,8 @@ const PARTICIPATION_BADGES: Record<
   ParticipationStatus,
   { label: string; tone: BadgeTone; icon: typeof Check }
 > = {
-  full: { label: 'הושלם', tone: 'teal', icon: Check },
-  partial: { label: 'חלקי', tone: 'amber', icon: CircleDashed },
+  full: { label: 'הושלם', tone: 'success', icon: Check },
+  partial: { label: 'חלקי', tone: 'warning', icon: CircleDashed },
   none: { label: 'לא הוצג', tone: 'neutral', icon: Minus },
   unknown: { label: 'לא ידוע', tone: 'neutral', icon: CircleHelp },
 };

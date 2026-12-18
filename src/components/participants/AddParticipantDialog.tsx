@@ -101,12 +101,12 @@ export function AddParticipantDialog({
     >
       <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-6">
         {hasErrors(errors) ? (
-          <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-ink">
             לא ניתן לשמור: יש לתקן את השדות המסומנים.
           </p>
         ) : null}
         {saveFailed ? (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-danger-ink">
             שמירת הנבדק נכשלה. אפשר לנסות שוב.
           </p>
         ) : null}
@@ -115,7 +115,7 @@ export function AddParticipantDialog({
 
         <fieldset className="min-w-0 border-t border-line pt-5">
           <legend className="sr-only">תיאום מפגש</legend>
-          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-navy-900">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
             <input
               type="checkbox"
               checked={withSession}

@@ -64,12 +64,12 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
   return (
     <div className="space-y-6">
       <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-        <dt className="text-slate-600">מזהה פנימי</dt>
-        <dd className="font-medium text-navy-900">
+        <dt className="text-ink-2">מזהה פנימי</dt>
+        <dd className="font-medium text-ink">
           <LtrText>{child.id}</LtrText>
         </dd>
-        <dt className="text-slate-600">קוד הצמד</dt>
-        <dd className="font-medium text-navy-900">
+        <dt className="text-ink-2">קוד הצמד</dt>
+        <dd className="font-medium text-ink">
           <LtrText>{child.dyadId}</LtrText>
         </dd>
       </dl>
@@ -89,10 +89,10 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
       </form>
 
       <section aria-labelledby="archive-heading" className="rounded-lg border border-line p-4">
-        <h3 id="archive-heading" className="text-sm font-semibold text-navy-900">
+        <h3 id="archive-heading" className="text-sm font-semibold text-ink">
           ארכיון
         </h3>
-        <p className="mt-1 text-sm leading-relaxed text-slate-600">
+        <p className="mt-1 text-sm leading-relaxed text-ink-2">
           {isArchived ? (
             <>
               הרשומה הועברה לארכיון בתאריך{' '}
@@ -127,7 +127,7 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
           {isArchived ? 'שחזור מהארכיון' : 'העברה לארכיון'}
         </Button>
         {isDirty ? (
-          <p className="mt-2 text-xs text-slate-600">יש לשמור או לבטל את השינויים תחילה.</p>
+          <p className="mt-2 text-xs text-ink-2">יש לשמור או לבטל את השינויים תחילה.</p>
         ) : null}
       </section>
 

@@ -33,7 +33,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="text-sm leading-relaxed text-slate-700">{children}</div>
+      <div className="text-sm leading-relaxed text-ink-2">{children}</div>
     </Modal>
   );
 }

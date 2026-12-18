@@ -15,8 +15,8 @@ export function TemporaryChangesNotice() {
 
   if (hasUnexportedChanges) {
     return (
-      <div role="status" className={`${BAR_CLASS} border-amber-300 bg-amber-50 text-amber-950`}>
-        <TriangleAlert size={18} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
+      <div role="status" className={`${BAR_CLASS} border-warning-line bg-warning-soft text-[#5c3a0a]`}>
+        <TriangleAlert size={18} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4">
           <p className="min-w-0 flex-1 basis-72">
             <strong className="font-semibold">שינויים זמניים.</strong>{' '}
@@ -42,10 +42,10 @@ export function TemporaryChangesNotice() {
   if (localChangeCount === 0) return null;
 
   return (
-    <div role="status" className={`${BAR_CLASS} border-line bg-white text-slate-700`}>
-      <ShieldCheck size={18} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
+    <div role="status" className={`${BAR_CLASS} border-line bg-surface text-ink-2`}>
+      <ShieldCheck size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
       <p>
-        <strong className="font-semibold text-navy-900">הגיבוי עדכני.</strong> כל השינויים כלולים
+        <strong className="font-semibold text-ink">הגיבוי עדכני.</strong> כל השינויים כלולים
         בקובץ הגיבוי שהורד. הנתונים עדיין מוחזקים בזיכרון הדפדפן בלבד, ויימחקו ממנו עם רענון העמוד
         או סגירתו.
       </p>

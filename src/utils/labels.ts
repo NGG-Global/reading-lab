@@ -1,5 +1,6 @@
 import type {
   AoiAnnotationStatus,
+  AttentionKey,
   BackupErrorCode,
   ConditionType,
   CounterbalancingOrder,
@@ -26,9 +27,11 @@ import type {
   SessionCompletionReason,
   SessionStatus,
   Sex,
+  StageState,
   TaskCategory,
   TaskStatus,
   ValidationErrorCode,
+  WorkflowStage,
 } from '../models';
 
 export const PARTICIPANT_ROLE_LABELS: Record<ParticipantRole, string> = {
@@ -234,6 +237,91 @@ export const RESEARCH_STATUS_REASON_LABELS: Record<ResearchStatusReason, string>
   review_pending: 'הקלטות ממתינות לבקרת איכות',
   mapping_pending: 'המיפוי טרם הושלם',
 };
+
+/** שם קבוצת ילדים לפי סטטוס הרישום – לכותרות הקבוצות במפת ההתקדמות. */
+export const PARTICIPANT_STATUS_GROUP_LABELS: Record<ParticipantStatus, string> = {
+  registered: 'רשומים',
+  active: 'בתהליך',
+  completed: 'סיימו',
+  withdrawn: 'פרשו',
+};
+
+export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
+  session: 'מפגש הניסוי',
+  recordings: 'קובצי הקלטה',
+  quality: 'בקרת איכות',
+  mapping: 'מיפוי',
+  cdi: 'שאלון CDI-III',
+};
+
+/** שמות קצרים לעמודות צרות. */
+export const WORKFLOW_STAGE_SHORT_LABELS: Record<WorkflowStage, string> = {
+  session: 'מפגש',
+  recordings: 'הקלטות',
+  quality: 'בקרה',
+  mapping: 'מיפוי',
+  cdi: 'CDI-III',
+};
+
+/** משמעות כללית של כל מצב – למקרא. */
+export const STAGE_STATE_LABELS: Record<StageState, string> = {
+  done: 'הושלם',
+  active: 'בתהליך',
+  todo: 'ממתין לטיפול',
+  issue: 'דורש החלטה',
+  none: 'טרם רלוונטי',
+};
+
+/** תיאור המצב בהקשר של כל שלב – לתיאורי הנגישות ולשורת הסיכום במפת ההתקדמות. */
+export const STAGE_STATE_DETAIL_LABELS: Record<WorkflowStage, Record<StageState, string>> = {
+  session: {
+    done: 'התקיים בהשתתפות הילד/ה',
+    active: 'מתוכנן',
+    todo: 'ממתין לתיאום',
+    issue: 'בוטל או התקיים ללא השתתפות מתועדת',
+    none: 'לא רלוונטי',
+  },
+  recordings: {
+    done: 'זמינים לכל תנאי שהוצג',
+    active: 'בהעברה',
+    todo: 'ממתינים להעברה',
+    issue: 'חסרה הקלטה לתנאי שהוצג',
+    none: 'אין הקלטות',
+  },
+  quality: {
+    done: 'הושלמה',
+    active: 'בבדיקה',
+    todo: 'ממתינה לבדיקה',
+    issue: 'תנאי ללא הקלטה שמישה',
+    none: 'אין הקלטה זמינה',
+  },
+  mapping: {
+    done: 'הושלם',
+    active: 'בתהליך',
+    todo: 'טרם התחיל',
+    issue: 'נכשל',
+    none: 'אין הקלטה מאושרת',
+  },
+  cdi: {
+    done: 'הושלם',
+    active: 'נשלח להורה',
+    todo: 'טרם נשלח',
+    issue: 'דורש בדיקה',
+    none: 'אין רשומת שאלון',
+  },
+};
+
+export const ATTENTION_LABELS: Record<AttentionKey | 'tasks_due', { title: string; unit: string }> =
+  {
+    review_pending: { title: 'הקלטות הממתינות לבקרת איכות', unit: 'הקלטות' },
+    missing_recording: { title: 'תנאים שהוצגו ואין להם קובץ הקלטה זמין', unit: 'תנאים' },
+    quality_unusable: { title: 'הקלטות שנמצאו לא שמישות', unit: 'הקלטות' },
+    mapping_failed: { title: 'הקלטות שהמיפוי שלהן נכשל', unit: 'הקלטות' },
+    mapping_waiting: { title: 'הקלטות מאושרות הממתינות למיפוי', unit: 'הקלטות' },
+    cdi_incomplete: { title: 'שאלוני CDI-III שטרם הושלמו לאחר המפגש', unit: 'ילדים' },
+    unscheduled: { title: 'ילדים רשומים שטרם תואם להם מפגש', unit: 'ילדים' },
+    tasks_due: { title: 'משימות שמועד היעד שלהן קרוב או חלף', unit: 'משימות' },
+  };
 
 export const VALIDATION_ERROR_LABELS: Record<ValidationErrorCode, string> = {
   required: 'שדה חובה.',

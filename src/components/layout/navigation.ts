@@ -7,23 +7,40 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+export type NavigationGroup = 'research' | 'team' | 'data' | 'system';
+
 export interface NavigationItem {
   /** נתיב בתוך ה-hash, למשל `/participants`. אין לכלול בנתיבים מידע על נבדקים. */
   path: string;
   label: string;
   icon: LucideIcon;
+  group: NavigationGroup;
 }
 
+export const NAVIGATION_GROUP_LABELS: Record<NavigationGroup, string> = {
+  research: 'מחקר',
+  team: 'צוות',
+  data: 'נתונים',
+  system: 'מערכת',
+};
+
+/** סדר הקבוצות בסרגל. קבוצת "מערכת" מוצמדת לתחתית הסרגל. */
+export const NAVIGATION_GROUP_ORDER: readonly NavigationGroup[] = ['research', 'team', 'data'];
+
 export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
-  { path: '/', label: 'סקירה כללית', icon: LayoutDashboard },
-  { path: '/participants', label: 'נבדקים', icon: Users },
-  { path: '/tasks', label: 'משימות', icon: ListChecks },
-  { path: '/import-export', label: 'ייבוא וייצוא', icon: ArrowLeftRight },
-  { path: '/settings', label: 'הגדרות', icon: Settings },
+  { path: '/', label: 'סקירה כללית', icon: LayoutDashboard, group: 'research' },
+  { path: '/participants', label: 'נבדקים', icon: Users, group: 'research' },
+  { path: '/tasks', label: 'משימות', icon: ListChecks, group: 'team' },
+  { path: '/import-export', label: 'ייבוא וייצוא', icon: ArrowLeftRight, group: 'data' },
+  { path: '/settings', label: 'הגדרות', icon: Settings, group: 'system' },
 ];
 
 export const NOT_FOUND_TITLE = 'העמוד לא נמצא';
 
+export function getNavigationItem(pathname: string): NavigationItem | undefined {
+  return NAVIGATION_ITEMS.find((item) => item.path === pathname);
+}
+
 export function getPageTitle(pathname: string): string {
-  return NAVIGATION_ITEMS.find((item) => item.path === pathname)?.label ?? NOT_FOUND_TITLE;
+  return getNavigationItem(pathname)?.label ?? NOT_FOUND_TITLE;
 }

@@ -71,8 +71,8 @@ export function Tabs<T extends string>({ label, idPrefix, tabs, activeId, onChan
             className={cn(
               '-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm whitespace-nowrap transition-colors',
               isActive
-                ? 'border-teal-700 font-semibold text-navy-900'
-                : 'border-transparent text-slate-600 hover:border-line-strong hover:text-navy-900',
+                ? 'border-accent font-semibold text-ink'
+                : 'border-transparent text-ink-2 hover:border-line-strong hover:text-ink',
             )}
           >
             {tab.label}

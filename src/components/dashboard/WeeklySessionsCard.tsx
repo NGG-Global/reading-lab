@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import type { WeeklySessionCount } from '../../models';
 import { formatDate, formatNumber } from '../../utils/format';
 import { Card } from '../ui/Card';
+import { Skeleton } from '../ui/Skeleton';
 import { LtrText } from '../ui/LtrText';
 import { SegmentedControl } from '../ui/SegmentedControl';
 
@@ -28,7 +29,7 @@ export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps
     <Card
       headingId="weekly-sessions-heading"
       title="מפגשים שהושלמו לפי שבוע"
-      description={`${formatNumber(weeks.length)} השבועות האחרונים, לפי תאריך תחילת השבוע (יום ראשון)`}
+      description={`${formatNumber(weeks.length)} השבועות האחרונים · ציר הזמן לפי תאריך תחילת השבוע (יום ראשון)`}
       actions={
         <SegmentedControl
           label="אופן הצגת הנתונים"
@@ -45,19 +46,19 @@ export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps
             תרשים עמודות: מספר המפגשים שהושלמו בכל שבוע. סך הכול {formatNumber(total)} מפגשים.
             הנתונים המלאים זמינים בתצוגת הטבלה.
           </figcaption>
-          <Suspense fallback={<div className="h-60 w-full" aria-hidden="true" />}>
+          <Suspense fallback={<Skeleton className="h-60 w-full" />}>
             <WeeklySessionsChart weeks={weeks} />
           </Suspense>
         </figure>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+        <div className="scroll-thin overflow-x-auto">
+          <table className="w-full border-collapse text-[0.8125rem]">
             <thead>
-              <tr className="border-b border-line-strong text-navy-900">
-                <th scope="col" className="py-2 ps-1 pe-3 text-start font-semibold">
+              <tr className="border-b border-line-strong text-ink-2">
+                <th scope="col" className="py-2 ps-1 pe-3 text-start font-medium">
                   תחילת השבוע
                 </th>
-                <th scope="col" className="py-2 ps-3 pe-1 text-start font-semibold">
+                <th scope="col" className="py-2 ps-3 pe-1 text-start font-medium">
                   מפגשים שהושלמו
                 </th>
               </tr>
@@ -73,7 +74,7 @@ export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t border-line-strong font-semibold text-navy-900">
+              <tr className="border-t border-line-strong font-semibold text-ink">
                 <th scope="row" className="py-2 ps-1 pe-3 text-start">
                   סך הכול
                 </th>

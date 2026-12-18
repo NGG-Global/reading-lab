@@ -39,7 +39,7 @@ export function ConditionBadge({
   if (!condition) {
     return (
       <Tooltip content="לא נמצאה רשומה לתנאי זה במפגש.">
-        <Badge tone="amber" icon={<TriangleAlert size={ICON_SIZE} aria-hidden="true" />}>
+        <Badge tone="warning" icon={<TriangleAlert size={ICON_SIZE} aria-hidden="true" />}>
           חסרה רשומה
         </Badge>
       </Tooltip>
@@ -80,7 +80,7 @@ export function ConditionBadge({
       <span className="inline-flex flex-wrap items-center gap-1">
         <ParticipationBadge status={condition.participation} />
         {isRecordingMissing ? (
-          <Badge tone="amber" icon={<TriangleAlert size={ICON_SIZE} aria-hidden="true" />}>
+          <Badge tone="warning" icon={<TriangleAlert size={ICON_SIZE} aria-hidden="true" />}>
             חסרה הקלטה
           </Badge>
         ) : null}

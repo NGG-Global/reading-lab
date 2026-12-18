@@ -3,7 +3,7 @@ import {
   CalendarCheck,
   ClipboardCheck,
   Hourglass,
-  Map as MapIcon,
+  Route,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -19,6 +19,8 @@ interface MetricProps {
   icon: LucideIcon;
   label: ReactNode;
   value: string;
+  /** ערך משני קטן לצד הערך הראשי, למשל "/ 40". */
+  suffix?: string;
   children: ReactNode;
   onSelect: () => void;
 }
@@ -28,24 +30,33 @@ interface MetricProps {
  * כך שהערכים של מדדים סמוכים נשארים על קו אחד גם כאשר תווית נשברת לשתי שורות.
  * התווית היא כפתור ששטח הלחיצה שלו מכסה את המדד כולו, כך שמבנה רשימת ההגדרות נשמר.
  */
-function Metric({ icon: Icon, label, value, children, onSelect }: MetricProps) {
+function Metric({ icon: Icon, label, value, suffix, children, onSelect }: MetricProps) {
   return (
-    <div className="relative row-span-3 grid grid-rows-subgrid gap-y-0 bg-white p-4 transition-colors focus-within:bg-navy-50 hover:bg-navy-50 md:p-5">
-      <dt className="flex items-start gap-2 text-sm leading-snug text-slate-600">
-        <Icon size={16} className="mt-0.5 shrink-0 text-navy-400" aria-hidden="true" />
+    <div className="relative row-span-3 grid grid-rows-subgrid gap-y-0 bg-surface px-4 py-4 transition-colors duration-150 focus-within:bg-surface-hover hover:bg-surface-hover md:px-5">
+      <dt className="flex items-start gap-2 text-[0.8125rem] leading-snug text-ink-2">
+        <Icon
+          size={15}
+          strokeWidth={1.75}
+          className="mt-0.5 shrink-0 text-ink-3"
+          aria-hidden="true"
+        />
         <button
           type="button"
           onClick={onSelect}
-          className="text-start underline decoration-line-strong underline-offset-4 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-navy-700"
+          className="text-start underline decoration-line-strong underline-offset-4 after:absolute after:inset-0 hover:decoration-accent focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
         >
           {label}
           <span className="sr-only"> – הצגה בטבלת הנבדקים</span>
         </button>
       </dt>
-      <dd className="pt-3 text-3xl leading-none font-semibold text-navy-900 md:text-4xl">
+      {/* הסיומת ("/ 40") מוצגת ב-CSS, כדי שתוכן הערך עצמו יישאר המספר בלבד. */}
+      <dd
+        data-suffix={suffix}
+        className="flex items-baseline pt-3 text-metric font-semibold text-ink-brand tabular-nums after:ms-1.5 after:text-sm after:font-normal after:tracking-normal after:text-ink-3 after:content-[attr(data-suffix)]"
+      >
         {value}
       </dd>
-      <dd className="pt-2 text-sm leading-snug text-slate-600">{children}</dd>
+      <dd className="pt-2.5 text-xs leading-snug text-ink-3">{children}</dd>
     </div>
   );
 }
@@ -57,7 +68,7 @@ interface MetricsPanelProps {
 }
 
 /**
- * ששת מדדי המחקר המרכזיים, בלוח אחד המחולק בקווי הפרדה דקים.
+ * ששת מדדי המחקר המרכזיים, ברצועה אחת המחולקת בקווי הפרדה דקים.
  * ילדים, מפגשים והקלטות נספרים בנפרד; הורים מלווים אינם נספרים.
  */
 export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
@@ -70,12 +81,12 @@ export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
   return (
     <section
       aria-labelledby="metrics-heading"
-      className="overflow-hidden rounded-lg border border-line bg-white"
+      className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs"
     >
       <h2 id="metrics-heading" className="sr-only">
         מדדי המחקר
       </h2>
-      <dl className="grid grid-cols-2 gap-px bg-line lg:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-px bg-line md:grid-cols-3 2xl:grid-cols-6">
         <Metric
           icon={Users}
           label="נבדקים רשומים"
@@ -90,6 +101,7 @@ export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
           icon={Baby}
           label="ילדים משתתפים"
           value={formatNumber(children.participating)}
+          suffix={`/ ${formatNumber(children.registered)}`}
           onSelect={select('participating')}
         >
           השתתפו במפגש אחד לפחות, מתוך {formatNumber(children.registered)} רשומים
@@ -114,6 +126,7 @@ export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
             </>
           }
           value={formatNumber(cdi.completed)}
+          suffix={`/ ${formatNumber(cdi.expected)}`}
           onSelect={select('questionnaires')}
         >
           מתוך {formatNumber(cdi.expected)} ילדים רשומים
@@ -129,12 +142,16 @@ export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             טרם נבדקו: {formatNumber(recordings.notReviewed)}, דורשות בדיקה נוספת:{' '}
             {formatNumber(recordings.requiresReview)}
-            {awaitingReview > 0 ? <Badge tone="amber">לטיפול</Badge> : null}
+            {awaitingReview > 0 ? (
+              <Badge tone="warning" className="h-5 px-1.5 text-2xs">
+                לטיפול
+              </Badge>
+            ) : null}
           </span>
         </Metric>
 
         <Metric
-          icon={MapIcon}
+          icon={Route}
           label="התקדמות המיפוי"
           value={formatPercent(mapping.percent)}
           onSelect={select('mapping')}

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
+import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
@@ -34,13 +35,7 @@ export function App({ repository }: AppProps) {
             <Route
               path="import-export"
               element={
-                <Suspense
-                  fallback={
-                    <p role="status" className="py-12 text-center text-sm text-slate-600">
-                      טוען…
-                    </p>
-                  }
-                >
+                <Suspense fallback={<FixationLoader className="py-16" />}>
                   <ImportExportPage />
                 </Suspense>
               }

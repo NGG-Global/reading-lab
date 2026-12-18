@@ -18,9 +18,9 @@ export function ImportDone({ importedCount, canUndo, isBusy, onUndo, onRestart }
     <div className="space-y-4">
       <div
         role="status"
-        className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-950"
+        className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-accent-soft px-4 py-3 text-sm text-teal-900"
       >
-        <CircleCheck size={18} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
+        <CircleCheck size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
         <p>
           <strong className="font-semibold">הייבוא הושלם.</strong>{' '}
           {formatCount(importedCount, 'נוסף נבדק אחד', 'נבדקים נוספו')}. הנתונים מוחזקים בזיכרון
@@ -30,7 +30,7 @@ export function ImportDone({ importedCount, canUndo, isBusy, onUndo, onRestart }
       <div className="flex flex-wrap items-center gap-3">
         <Link
           to="/participants"
-          className="inline-flex min-h-11 items-center justify-center rounded-md bg-navy-900 px-4 text-sm font-medium text-white hover:bg-navy-800"
+          className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 text-sm font-medium text-white shadow-xs hover:bg-accent-hover"
         >
           מעבר לעמוד הנבדקים
         </Link>

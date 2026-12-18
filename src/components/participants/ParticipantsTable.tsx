@@ -15,7 +15,7 @@ import { getSessionLabel } from './SessionPicker';
 import { QuestionnaireBadge } from './QuestionnaireBadge';
 import { ResearchStatusBadge } from './ResearchStatusBadge';
 
-const HEADER_CELL = 'px-3 py-1.5 text-start font-semibold whitespace-nowrap';
+const HEADER_CELL = 'px-3 py-1.5 text-start font-medium whitespace-nowrap';
 const BODY_CELL = 'px-3 py-2 align-middle';
 
 interface SortableHeaderProps {
@@ -41,8 +41,8 @@ function SortableHeader({
       scope="col"
       aria-sort={isActive ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
       className={cn(
-        'px-1 py-1 text-start font-semibold whitespace-nowrap',
-        isPinned && 'sticky start-0 z-10 bg-navy-50',
+        'px-1 py-1 text-start font-medium whitespace-nowrap',
+        isPinned && 'sticky start-0 z-10 bg-surface-sunken',
       )}
     >
       <button
@@ -53,12 +53,12 @@ function SortableHeader({
             direction: isActive && sort.direction === 'asc' ? 'desc' : 'asc',
           });
         }}
-        className="inline-flex min-h-10 items-center gap-1.5 rounded px-2 hover:bg-navy-100"
+        className="inline-flex min-h-10 items-center gap-1.5 rounded-sm px-2 hover:bg-navy-100 hover:text-ink"
       >
         {label}
         <Icon
           size={14}
-          className={isActive ? 'text-navy-900' : 'text-navy-400'}
+          className={isActive ? 'text-accent' : 'text-ink-3'}
           aria-hidden="true"
         />
       </button>
@@ -68,7 +68,7 @@ function SortableHeader({
 
 function Missing({ label }: { label: string }) {
   return (
-    <span className="text-slate-500">
+    <span className="text-ink-3">
       <span aria-hidden="true">{MISSING_VALUE}</span>
       <span className="sr-only">{label}</span>
     </span>
@@ -100,10 +100,10 @@ export function ParticipantsTable({
       role="region"
       aria-label="טבלת הנבדקים"
       tabIndex={0}
-      className="relative overflow-x-auto rounded-lg border border-line bg-white"
+      className="scroll-thin relative overflow-x-auto rounded-xl border border-line bg-surface shadow-xs"
     >
-      <table className="w-full min-w-[68rem] border-collapse text-sm">
-        <thead className="border-b border-line-strong bg-navy-50 text-navy-900">
+      <table className="w-full min-w-[68rem] border-collapse text-[0.8125rem]">
+        <thead className="border-b border-line-strong bg-surface-sunken text-ink-2">
           <tr>
             <SortableHeader label="קוד נבדק" sortKey="code" isPinned {...sortProps} />
             <SortableHeader label="גיל (חודשים)" sortKey="ageMonths" {...sortProps} />
@@ -137,8 +137,8 @@ export function ParticipantsTable({
               <tr
                 key={child.id}
                 className={cn(
-                  'hover:bg-slate-50',
-                  child.archivedOn === null ? 'bg-white' : 'bg-slate-50',
+                  'hover:bg-surface-hover',
+                  child.archivedOn === null ? 'bg-surface' : 'bg-surface-sunken',
                 )}
               >
                 <th
@@ -152,10 +152,10 @@ export function ParticipantsTable({
                       onOpen(child.id);
                     }}
                     aria-label={`פתיחת פרטי הנבדק ${child.code}`}
-                    className="inline-flex min-h-11 items-center gap-1 rounded px-2 font-semibold text-navy-900 underline decoration-navy-200 underline-offset-4 hover:bg-navy-50 hover:decoration-navy-800"
+                    className="inline-flex min-h-11 items-center gap-1 rounded px-2 font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:bg-surface-hover hover:decoration-accent"
                   >
-                    <LtrText>{child.code}</LtrText>
-                    <ChevronLeft size={14} className="text-navy-400" aria-hidden="true" />
+                    <LtrText mono>{child.code}</LtrText>
+                    <ChevronLeft size={14} className="text-ink-3" aria-hidden="true" />
                   </button>
                 </th>
                 <td className={cn(BODY_CELL, 'tabular-nums')}>
@@ -176,7 +176,7 @@ export function ParticipantsTable({
                       onChange={(event) => {
                         onSelectSession(child.id, event.target.value);
                       }}
-                      className="min-h-10 rounded-md border border-line-strong bg-white ps-2 pe-7 text-sm text-navy-900"
+                      className="min-h-10 rounded-md border border-line-strong bg-surface ps-2 pe-7 text-sm text-ink"
                     >
                       {row.sessions.map((sessionView) => (
                         <option key={sessionView.session.id} value={sessionView.session.id}>

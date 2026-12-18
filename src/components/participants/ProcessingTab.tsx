@@ -23,7 +23,7 @@ interface ProcessingTabProps {
 export function ProcessingTab({ row, view, onSelectSession }: ProcessingTabProps) {
   if (!view) {
     return (
-      <p className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-slate-600">
+      <p className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-2">
         לא נרשמו מפגשים, ולכן אין נתוני עיבוד להצגה.
       </p>
     );
@@ -46,7 +46,7 @@ export function ProcessingTab({ row, view, onSelectSession }: ProcessingTabProps
 
       <p
         role="status"
-        className="rounded-md border border-line bg-canvas px-3 py-2 text-sm font-medium text-navy-900"
+        className="rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm font-medium text-ink"
       >
         {view.recordings.length === 0
           ? 'אין הקלטות במפגש זה, ולכן המיפוי טרם התחיל.'
@@ -62,7 +62,7 @@ export function ProcessingTab({ row, view, onSelectSession }: ProcessingTabProps
         className="relative overflow-x-auto rounded-lg border border-line"
       >
         <table className="w-full min-w-[40rem] border-collapse text-sm">
-          <thead className="border-b border-line-strong bg-navy-50 text-navy-900">
+          <thead className="border-b border-line-strong bg-surface-sunken text-ink-2">
             <tr>
               {['תנאי', 'הקלטה', 'זמינות', 'בקרת איכות', 'מיפוי', 'סימון אזורי עניין'].map(
                 (heading) => (
@@ -78,17 +78,17 @@ export function ProcessingTab({ row, view, onSelectSession }: ProcessingTabProps
               slot.recordings.length === 0
                 ? [
                     <tr key={slot.type}>
-                      <th scope="row" className="px-3 py-2.5 text-start font-medium text-navy-900">
+                      <th scope="row" className="px-3 py-2.5 text-start font-medium text-ink">
                         {CONDITION_TYPE_LABELS[slot.type]}
                       </th>
-                      <td colSpan={5} className="px-3 py-2.5 text-slate-600">
+                      <td colSpan={5} className="px-3 py-2.5 text-ink-2">
                         אין הקלטה. המיפוי טרם התחיל.
                       </td>
                     </tr>,
                   ]
                 : slot.recordings.map((recording) => (
                     <tr key={recording.id}>
-                      <th scope="row" className="px-3 py-2.5 text-start font-medium text-navy-900">
+                      <th scope="row" className="px-3 py-2.5 text-start font-medium text-ink">
                         {CONDITION_TYPE_LABELS[slot.type]}
                       </th>
                       <td className="px-3 py-2.5">
@@ -98,7 +98,7 @@ export function ProcessingTab({ row, view, onSelectSession }: ProcessingTabProps
                         {RECORDING_AVAILABILITY_LABELS[recording.availability]}
                       </td>
                       <td className="px-3 py-2.5">{QUALITY_REVIEW_LABELS[recording.qualityReview]}</td>
-                      <td className="px-3 py-2.5 font-medium text-navy-900">
+                      <td className="px-3 py-2.5 font-medium text-ink">
                         {recording.mapping === 'not_started'
                           ? 'המיפוי טרם התחיל'
                           : MAPPING_STATUS_LABELS[recording.mapping]}
@@ -111,8 +111,8 @@ export function ProcessingTab({ row, view, onSelectSession }: ProcessingTabProps
         </table>
       </div>
 
-      <p className="flex items-start gap-2 text-sm leading-relaxed text-slate-600">
-        <Info size={16} className="mt-0.5 shrink-0 text-navy-600" aria-hidden="true" />
+      <p className="flex items-start gap-2 text-sm leading-relaxed text-ink-2">
+        <Info size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
         הלשונית מציגה את מצב העיבוד בלבד. מדדי קשב ומבט אינם מוצגים: המערכת אינה מחזיקה נתוני מבט
         ואינה מחשבת מדדים. עדכון הסטטוסים נעשה בלשונית "הקלטות".
       </p>

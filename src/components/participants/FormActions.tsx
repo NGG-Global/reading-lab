@@ -23,13 +23,13 @@ export function FormActions({
       {hasErrors ? (
         <p
           role="alert"
-          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+          className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-ink"
         >
           לא ניתן לשמור: יש לתקן את השדות המסומנים.
         </p>
       ) : null}
       {saveFailed ? (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-danger-ink">
           השמירה נכשלה. אפשר לנסות שוב.
         </p>
       ) : null}
@@ -40,7 +40,7 @@ export function FormActions({
         <Button onClick={onCancel} disabled={!isDirty || isBusy}>
           ביטול השינויים
         </Button>
-        <p className="text-sm text-slate-600" role="status">
+        <p className="text-sm text-ink-2" role="status">
           {isDirty ? 'יש שינויים שלא נשמרו.' : 'אין שינויים שלא נשמרו.'}
         </p>
       </div>

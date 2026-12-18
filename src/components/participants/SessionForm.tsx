@@ -181,7 +181,7 @@ export function SessionForm({
       <ExperimentSequence draft={draft} stories={dataset.stories} />
 
       <fieldset className="min-w-0">
-        <legend className="text-sm font-semibold text-navy-900">פרטי המפגש</legend>
+        <legend className="text-sm font-semibold text-ink">פרטי המפגש</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field
             label="תאריך הניסוי"
@@ -311,7 +311,7 @@ export function SessionForm({
       </fieldset>
 
       <fieldset className="min-w-0">
-        <legend className="text-sm font-semibold text-navy-900">סדר הספרים ושפת ההדפסה</legend>
+        <legend className="text-sm font-semibold text-ink">סדר הספרים ושפת ההדפסה</legend>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <Field label="סדר האיזון שהוקצה" className="w-44">
             {(control) => (
@@ -335,7 +335,7 @@ export function SessionForm({
             מילוי התנאים לפי הסדר שהוקצה
           </Button>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-slate-600">
+        <p className="mt-2 text-xs leading-relaxed text-ink-2">
           המילוי קובע את הספר, שפת ההדפסה וסדר ההצגה בשלושת התנאים. מידת ההשתתפות אינה משתנה, ואפשר
           לתקן כל ערך ידנית כאשר המפגש התנהל אחרת.
         </p>
@@ -348,7 +348,7 @@ export function SessionForm({
                 key={condition.type}
                 className="min-w-0 rounded-lg border border-line p-3 md:p-4"
               >
-                <legend className="px-1 text-sm font-semibold text-navy-900">
+                <legend className="px-1 text-sm font-semibold text-ink">
                   {CONDITION_TYPE_LABELS[condition.type]}
                 </legend>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -450,10 +450,10 @@ export function SessionForm({
       {warnings.length > 0 ? (
         <section
           aria-label="נקודות לבדיקה"
-          className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+          className="rounded-lg border border-warning-line bg-warning-soft p-3 text-[0.8125rem] leading-5 text-[#5c3a0a]"
         >
           <p className="flex items-center gap-2 font-semibold">
-            <TriangleAlert size={16} className="text-amber-700" aria-hidden="true" />
+            <TriangleAlert size={16} className="text-warning" aria-hidden="true" />
             נקודות לבדיקה
           </p>
           <ul className="mt-1.5 list-disc space-y-1 ps-6">

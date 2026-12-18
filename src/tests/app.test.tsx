@@ -18,11 +18,12 @@ describe('document shell', () => {
 });
 
 describe('application layout', () => {
-  it('shows the product name, subtitle, page title and demo-mode indicator in the header', async () => {
+  it('shows the product logo, page title and demo-mode indicator', async () => {
     renderApp();
     const header = screen.getByRole('banner');
-    expect(within(header).getByText('Reading Lab')).toBeInTheDocument();
-    expect(within(header).getByText('מעבדת קריאה משותפת')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Daniel Test – מעבר לסקירה הכללית' }),
+    ).toBeInTheDocument();
     expect(within(header).getByRole('heading', { level: 1, name: 'סקירה כללית' })).toBeInTheDocument();
     expect(within(header).getByText('מצב הדגמה')).toBeInTheDocument();
     await screen.findByText('עדיין אין נתונים להצגה');
@@ -47,7 +48,7 @@ describe('application layout', () => {
     await user.click(within(navigation).getByRole('link', { name: 'נבדקים' }));
     expect(screen.getByRole('heading', { level: 1, name: 'נבדקים' })).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'טבלת הנבדקים' })).toBeInTheDocument();
-    expect(document.title).toBe('נבדקים | Reading Lab');
+    expect(document.title).toBe('נבדקים | Daniel Test');
 
     await user.click(within(navigation).getByRole('link', { name: 'משימות' }));
     expect(screen.getByRole('heading', { level: 1, name: 'משימות' })).toBeInTheDocument();

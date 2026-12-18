@@ -1,4 +1,4 @@
-import { Database, FlaskConical } from 'lucide-react';
+import { FlaskConical } from 'lucide-react';
 import { useStudyData } from '../hooks/useStudyData';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
@@ -14,12 +14,11 @@ export function NoDataState({ lead }: NoDataStateProps) {
 
   return (
     <EmptyState
-      icon={Database}
       title="עדיין אין נתונים להצגה"
       description={
         <>
-          {lead} בשלב זה אפשר לטעון נתוני הדגמה סינתטיים כדי להתנסות בממשק. הנתונים נשמרים
-          בזיכרון הדפדפן בלבד ונמחקים עם רענון העמוד.
+          {lead} בשלב זה אפשר לטעון נתוני הדגמה סינתטיים כדי להתנסות בממשק. הנתונים נשמרים בזיכרון
+          הדפדפן בלבד ונמחקים עם רענון העמוד.
         </>
       }
       action={
@@ -35,7 +34,7 @@ export function NoDataState({ lead }: NoDataStateProps) {
             טעינת נתוני הדגמה
           </Button>
           {actionError ? (
-            <p role="alert" className="text-sm text-red-700">
+            <p role="alert" className="text-sm text-danger-ink">
               {actionError}
             </p>
           ) : null}

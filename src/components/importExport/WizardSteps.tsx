@@ -27,14 +27,14 @@ export function WizardSteps({ current }: WizardStepsProps) {
             className={cn(
               'flex min-h-11 items-center gap-2 rounded-md border px-3 py-2 text-sm',
               isCurrent
-                ? 'border-navy-900 bg-navy-50 font-semibold text-navy-900'
-                : 'border-line bg-white text-slate-600',
+                ? 'border-accent bg-accent-soft font-semibold text-accent-ink'
+                : 'border-line bg-surface text-ink-2',
             )}
           >
             <span
               className={cn(
                 'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-                isCurrent || isDone ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600',
+                isCurrent || isDone ? 'bg-accent text-white' : 'bg-navy-100 text-ink-2',
               )}
               aria-hidden="true"
             >

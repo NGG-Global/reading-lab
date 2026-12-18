@@ -69,10 +69,10 @@ export function ExperimentSequence({ draft, stories }: ExperimentSequenceProps) 
 
   return (
     <section aria-labelledby="sequence-heading" className="rounded-lg border border-line p-4">
-      <h3 id="sequence-heading" className="text-sm font-semibold text-navy-900">
+      <h3 id="sequence-heading" className="text-sm font-semibold text-ink">
         רצף הניסוי
       </h3>
-      <p className="mt-0.5 text-sm text-slate-600">
+      <p className="mt-0.5 text-sm text-ink-2">
         {isPlanned && draft.assignedOrder !== ''
           ? `רצף מתוכנן לפי ${COUNTERBALANCING_ORDER_LABELS[draft.assignedOrder]}. סדר ההצגה בפועל טרם תועד.`
           : hasObservedOrder
@@ -83,30 +83,30 @@ export function ExperimentSequence({ draft, stories }: ExperimentSequenceProps) 
         {steps.map((step, index) => (
           <Fragment key={step.key}>
             {index > 0 ? (
-              <li aria-hidden="true" className="hidden items-center text-navy-300 md:flex">
+              <li aria-hidden="true" className="hidden items-center text-ink-3 md:flex">
                 <ChevronLeft size={20} />
               </li>
             ) : null}
             <li
               className={cn(
                 'flex min-w-0 flex-1 gap-3 rounded-md border p-3',
-                isPlanned ? 'border-dashed border-line-strong' : 'border-line bg-canvas',
+                isPlanned ? 'border-dashed border-line-strong' : 'border-line bg-surface-sunken',
               )}
             >
               <span
-                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-navy-900 text-sm font-semibold text-white"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-navy-950 text-sm font-semibold text-white"
                 aria-hidden="true"
               >
                 {step.position ?? '?'}
               </span>
               <div className="min-w-0 space-y-1">
-                <p className="text-sm font-semibold text-navy-900">
+                <p className="text-sm font-semibold text-ink">
                   <span className="sr-only">
                     {step.position ? `מקום ${step.position}: ` : 'מקום לא ידוע: '}
                   </span>
                   {step.title}
                 </p>
-                <p className="text-xs leading-relaxed text-slate-600">
+                <p className="text-xs leading-relaxed text-ink-2">
                   {step.story ? `${step.story} · ` : null}
                   {step.language ? `מודפס ב${step.language}` : 'שפת ההדפסה לא תועדה'}
                 </p>

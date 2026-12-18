@@ -43,7 +43,7 @@ export function SessionTab({
   if (isCreating) {
     return (
       <div className="space-y-5">
-        <p className="text-sm font-semibold text-navy-900">מפגש חדש</p>
+        <p className="text-sm font-semibold text-ink">מפגש חדש</p>
         <SessionForm
           key="new"
           dataset={dataset}
@@ -68,8 +68,8 @@ export function SessionTab({
   if (!view || !existingDraft) {
     return (
       <div className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center">
-        <p className="text-sm font-semibold text-navy-900">לא נרשמו מפגשים</p>
-        <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-slate-600">
+        <p className="text-sm font-semibold text-ink">לא נרשמו מפגשים</p>
+        <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-ink-2">
           אפשר ליצור מפגש מתוכנן, ולעדכן אותו לאחר שהתקיים.
         </p>
         <div className="mt-4">{createButton}</div>
