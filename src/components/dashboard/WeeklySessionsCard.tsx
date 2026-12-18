@@ -1,0 +1,88 @@
+import { lazy, Suspense, useState } from 'react';
+import type { WeeklySessionCount } from '../../models';
+import { formatDate, formatNumber } from '../../utils/format';
+import { Card } from '../ui/Card';
+import { LtrText } from '../ui/LtrText';
+import { SegmentedControl } from '../ui/SegmentedControl';
+
+const WeeklySessionsChart = lazy(() => import('./WeeklySessionsChart'));
+
+type ViewMode = 'chart' | 'table';
+
+const VIEW_OPTIONS = [
+  { value: 'chart', label: 'תרשים' },
+  { value: 'table', label: 'טבלה' },
+] as const;
+
+interface WeeklySessionsCardProps {
+  weeks: readonly WeeklySessionCount[];
+  className?: string;
+}
+
+/** מפגשים שהושלמו בכל שבוע – כתרשים עמודות או כטבלה מקבילה. */
+export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps) {
+  const [view, setView] = useState<ViewMode>('chart');
+  const total = weeks.reduce((sum, week) => sum + week.count, 0);
+
+  return (
+    <Card
+      headingId="weekly-sessions-heading"
+      title="מפגשים שהושלמו לפי שבוע"
+      description={`${formatNumber(weeks.length)} השבועות האחרונים, לפי תאריך תחילת השבוע (יום ראשון)`}
+      actions={
+        <SegmentedControl
+          label="אופן הצגת הנתונים"
+          options={VIEW_OPTIONS}
+          value={view}
+          onChange={setView}
+        />
+      }
+      {...(className ? { className } : {})}
+    >
+      {view === 'chart' ? (
+        <figure>
+          <figcaption className="sr-only">
+            תרשים עמודות: מספר המפגשים שהושלמו בכל שבוע. סך הכול {formatNumber(total)} מפגשים.
+            הנתונים המלאים זמינים בתצוגת הטבלה.
+          </figcaption>
+          <Suspense fallback={<div className="h-60 w-full" aria-hidden="true" />}>
+            <WeeklySessionsChart weeks={weeks} />
+          </Suspense>
+        </figure>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line-strong text-navy-900">
+                <th scope="col" className="py-2 ps-1 pe-3 text-start font-semibold">
+                  תחילת השבוע
+                </th>
+                <th scope="col" className="py-2 ps-3 pe-1 text-start font-semibold">
+                  מפגשים שהושלמו
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {weeks.map((week) => (
+                <tr key={week.weekStart}>
+                  <td className="py-1.5 ps-1 pe-3">
+                    <LtrText>{formatDate(week.weekStart)}</LtrText>
+                  </td>
+                  <td className="py-1.5 ps-3 pe-1 tabular-nums">{formatNumber(week.count)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-line-strong font-semibold text-navy-900">
+                <th scope="row" className="py-2 ps-1 pe-3 text-start">
+                  סך הכול
+                </th>
+                <td className="py-2 ps-3 pe-1 tabular-nums">{formatNumber(total)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}

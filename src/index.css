@@ -1,0 +1,65 @@
+@import '@fontsource/ibm-plex-sans-hebrew/400.css';
+@import '@fontsource/ibm-plex-sans-hebrew/500.css';
+@import '@fontsource/ibm-plex-sans-hebrew/600.css';
+@import 'tailwindcss';
+
+@theme {
+  /* הגופן נטען מתוך החבילה המקומית – ללא פנייה לשרת גופנים חיצוני. */
+  --font-sans: 'IBM Plex Sans Hebrew', 'Segoe UI', 'Arial Hebrew', Arial, sans-serif;
+
+  /* כחול נייבי – הצבע הראשי של הממשק. */
+  --color-navy-50: #f2f5f9;
+  --color-navy-100: #e3e9f2;
+  --color-navy-200: #c8d3e3;
+  --color-navy-300: #9fb1cc;
+  --color-navy-400: #7089b0;
+  --color-navy-500: #4a6a98;
+  --color-navy-600: #33527f;
+  --color-navy-700: #254069;
+  --color-navy-800: #1b3154;
+  --color-navy-900: #13233f;
+  --color-navy-950: #0c172b;
+
+  /* רקע העמוד וקווי הפרדה. */
+  --color-canvas: #f4f5f7;
+  --color-line: #e1e5eb;
+  --color-line-strong: #cbd2dc;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-canvas);
+    color: var(--color-slate-800);
+    font-size: 1rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* מסגרת מיקוד אחידה לניווט במקלדת. */
+  :focus-visible {
+    outline: 2px solid var(--color-teal-600);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* מזהים טכניים ומספרים סידוריים – תמיד משמאל לימין, גם בתוך טקסט עברי. */
+  .ltr-text {
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}

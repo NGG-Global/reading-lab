@@ -155,3 +155,35 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# ---------------------------------------------------------------------------
+# Reading Lab
+# ---------------------------------------------------------------------------
+
+# Build output and local tooling
+dist/
+dist-ssr/
+*.local
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Test and browser-check output
+coverage/
+playwright-report/
+test-results/
+
+# Research data must never be committed (see CLAUDE.md, "Privacy").
+# Synthetic fixtures belong in TypeScript source, not in data files.
+/data/
+/exports/
+/recordings/
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.sav
+*.mp4
+*.mov

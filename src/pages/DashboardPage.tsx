@@ -1,0 +1,79 @@
+import { Trash2 } from 'lucide-react';
+import { useMemo } from 'react';
+import { DataStatusGate } from '../components/DataStatusGate';
+import { MetricsPanel } from '../components/dashboard/MetricsPanel';
+import { RecordingStagesCard } from '../components/dashboard/RecordingStagesCard';
+import { WeeklySessionsCard } from '../components/dashboard/WeeklySessionsCard';
+import { PageIntro } from '../components/PageIntro';
+import { SyntheticDataNotice } from '../components/SyntheticDataNotice';
+import { Button } from '../components/ui/Button';
+import { LtrText } from '../components/ui/LtrText';
+import { useStudyData } from '../hooks/useStudyData';
+import type { StudyDataset } from '../models';
+import {
+  computeRecordingStages,
+  computeStudySummary,
+  computeWeeklySessions,
+} from '../services/studySummary';
+import { formatDate } from '../utils/format';
+
+function DashboardContent({ dataset }: { dataset: StudyDataset }) {
+  const { clearData, isBusy, actionError } = useStudyData();
+
+  const summary = useMemo(() => computeStudySummary(dataset), [dataset]);
+  const weeks = useMemo(
+    () => computeWeeklySessions(dataset.sessions, dataset.asOf),
+    [dataset.sessions, dataset.asOf],
+  );
+  const stages = useMemo(() => computeRecordingStages(dataset.recordings), [dataset.recordings]);
+
+  return (
+    <>
+      {dataset.origin === 'synthetic' ? (
+        <SyntheticDataNotice
+          actions={
+            <Button
+              icon={<Trash2 size={16} aria-hidden="true" />}
+              disabled={isBusy}
+              onClick={() => {
+                void clearData();
+              }}
+            >
+              ניקוי נתוני ההדגמה
+            </Button>
+          }
+        />
+      ) : null}
+
+      {actionError ? (
+        <p role="alert" className="text-sm text-red-700">
+          {actionError}
+        </p>
+      ) : null}
+
+      <p className="text-sm text-slate-600">
+        הנתונים נכונים לתאריך <LtrText>{formatDate(dataset.asOf)}</LtrText>
+      </p>
+
+      <MetricsPanel summary={summary} />
+
+      <div className="grid gap-5 lg:grid-cols-5 lg:gap-6">
+        <WeeklySessionsCard weeks={weeks} className="min-w-0 lg:col-span-3" />
+        <RecordingStagesCard stages={stages} className="min-w-0 lg:col-span-2" />
+      </div>
+    </>
+  );
+}
+
+export function DashboardPage() {
+  return (
+    <div className="space-y-5 md:space-y-6">
+      <PageIntro>
+        תמונת מצב של המחקר: גיוס נבדקים, מפגשי קריאה, שאלונים ועיבוד הקלטות מעקב העיניים.
+      </PageIntro>
+      <DataStatusGate emptyLead="מדדי המחקר יוצגו כאן לאחר טעינת נתונים.">
+        {(dataset) => <DashboardContent dataset={dataset} />}
+      </DataStatusGate>
+    </div>
+  );
+}
