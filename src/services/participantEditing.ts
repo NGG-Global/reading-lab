@@ -50,7 +50,8 @@ export function createChildDraft(child: ChildParticipant | null, today: IsoDate)
     sex: child?.sex ?? 'unknown',
     familyId: child?.familyId ?? '',
     status: child?.status ?? 'registered',
-    registeredOn: child?.registeredOn ?? today,
+    // ברשומה קיימת, תאריך שלא תועד נשאר ריק; בנבדק/ת חדש/ה מוצע התאריך של היום.
+    registeredOn: child ? (child.registeredOn ?? '') : today,
     languageExposure: (child?.languageExposure ?? []).map((entry) => ({
       language: entry.language,
       percent: numberToInput(entry.percent),
@@ -140,9 +141,8 @@ export function validateChildDraft(
     if (familyError) errors.familyId = familyError;
   }
 
-  if (draft.registeredOn.trim() === '') {
-    errors.registeredOn = 'required';
-  } else if (!isIsoDate(draft.registeredOn)) {
+  // תאריך רישום ריק פירושו שהתאריך לא תועד.
+  if (draft.registeredOn.trim() !== '' && !isIsoDate(draft.registeredOn)) {
     errors.registeredOn = 'invalid_date';
   }
 
@@ -198,6 +198,51 @@ export interface CreatedChild {
 }
 
 /**
+ * מקצה את המספר הסידורי הבא של צמד. הילד/ה, ההורה והצמד חולקים מספר אחד,
+ * ולכן המספר הבא נקבע מול כל המזהים הקיימים.
+ */
+export function createDyadNumberAllocator(dataset: StudyDataset): () => string {
+  const allocate = createIdAllocator('N', 3, [
+    ...dataset.participants.map((participant) => participant.id.replace(/^RL-[CP]-/, 'RL-N-')),
+    ...dataset.participants.map((participant) => participant.dyadId.replace(/^RL-D-/, 'RL-N-')),
+  ]);
+  return () => allocate().replace('RL-N-', '');
+}
+
+/** רשומת הילד/ה ורשומת ההורה המלווה של צמד חדש. */
+export function buildDyad(
+  number: string,
+  draft: ChildDraft,
+): [ChildParticipant, CaregiverParticipant] {
+  const registeredOn = draft.registeredOn.trim() === '' ? null : draft.registeredOn;
+  const dyadId = `RL-D-${number}`;
+  const familyId = draft.familyId.trim() === '' ? null : draft.familyId.trim();
+  return [
+    {
+      id: `RL-C-${number}`,
+      dyadId,
+      familyId,
+      role: 'child',
+      code: draft.code.trim(),
+      sex: draft.sex,
+      languageExposure: toLanguageExposure(draft.languageExposure),
+      status: draft.status,
+      registeredOn,
+      archivedOn: null,
+    },
+    {
+      id: `RL-P-${number}`,
+      dyadId,
+      familyId,
+      role: 'caregiver',
+      status: draft.status,
+      registeredOn,
+      archivedOn: null,
+    },
+  ];
+}
+
+/**
  * בונה את השינויים להוספת ילד/ה: רשומת הילד/ה, רשומת ההורה המלווה של הצמד,
  * ואם התבקש – מפגש מתוכנן עם שלושת תנאי הניסוי הצפויים.
  * יש לקרוא לפונקציה רק לאחר שהטופס עבר בדיקה.
@@ -207,40 +252,8 @@ export function buildCreateChildChanges(
   draft: ChildDraft,
   firstSession: FirstSessionDraft | null,
 ): CreatedChild {
-  const participantIds = dataset.participants.map((participant) => participant.id);
-  // הילד/ה, ההורה והצמד חולקים מספר סידורי, ולכן המספר הבא נקבע מול כל המזהים הקיימים.
-  const sharedNumbers = [
-    ...participantIds.map((id) => id.replace(/^RL-[CP]-/, 'RL-N-')),
-    ...dataset.participants.map((participant) => participant.dyadId.replace(/^RL-D-/, 'RL-N-')),
-  ];
-  const number = createIdAllocator('N', 3, sharedNumbers)().replace('RL-N-', '');
-
-  const childId = `RL-C-${number}`;
-  const dyadId = `RL-D-${number}`;
-  const familyId = draft.familyId.trim() === '' ? null : draft.familyId.trim();
-
-  const child: ChildParticipant = {
-    id: childId,
-    dyadId,
-    familyId,
-    role: 'child',
-    code: draft.code.trim(),
-    sex: draft.sex,
-    languageExposure: toLanguageExposure(draft.languageExposure),
-    status: draft.status,
-    registeredOn: draft.registeredOn,
-    archivedOn: null,
-  };
-  const caregiver: CaregiverParticipant = {
-    id: `RL-P-${number}`,
-    dyadId,
-    familyId,
-    role: 'caregiver',
-    status: draft.status,
-    registeredOn: draft.registeredOn,
-    archivedOn: null,
-  };
-
+  const [child, caregiver] = buildDyad(createDyadNumberAllocator(dataset)(), draft);
+  const childId = child.id;
   const changes: DatasetChanges = { participants: [child, caregiver] };
 
   if (firstSession) {
@@ -298,7 +311,11 @@ export function buildUpdateChildChanges(
 ): DatasetChanges {
   const child = findChild(dataset, childId);
   const familyId = draft.familyId.trim() === '' ? null : draft.familyId.trim();
-  const shared = { familyId, status: draft.status, registeredOn: draft.registeredOn };
+  const shared = {
+    familyId,
+    status: draft.status,
+    registeredOn: draft.registeredOn.trim() === '' ? null : draft.registeredOn,
+  };
 
   return {
     participants: [

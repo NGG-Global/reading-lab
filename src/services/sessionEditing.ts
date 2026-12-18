@@ -84,7 +84,7 @@ export function createSessionDraft(
 ): SessionDraft {
   return {
     status: session.status,
-    experimentDate: session.experimentDate,
+    experimentDate: session.experimentDate ?? '',
     ageMonths: numberToInput(session.ageMonths),
     researcherId: session.researcherId ?? '',
     protocolVersion: session.protocolVersion ?? '',
@@ -135,9 +135,8 @@ export function applyAssignedOrder(draft: SessionDraft): SessionDraft {
 export function validateSessionDraft(draft: SessionDraft): ValidationErrors {
   const errors: ValidationErrors = {};
 
-  if (draft.experimentDate.trim() === '') {
-    errors.experimentDate = 'required';
-  } else if (!isIsoDate(draft.experimentDate)) {
+  // תאריך ריק פירושו שהתאריך לא תועד או טרם נקבע.
+  if (draft.experimentDate.trim() !== '' && !isIsoDate(draft.experimentDate)) {
     errors.experimentDate = 'invalid_date';
   }
 
@@ -179,7 +178,7 @@ function toSession(
   return {
     ...base,
     status: draft.status,
-    experimentDate: draft.experimentDate,
+    experimentDate: draft.experimentDate.trim() === '' ? null : draft.experimentDate,
     ageMonths: age.valid ? age.value : null,
     researcherId: draft.researcherId.trim() === '' ? null : draft.researcherId.trim(),
     protocolVersion: draft.protocolVersion.trim() === '' ? null : draft.protocolVersion.trim(),

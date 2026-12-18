@@ -1,6 +1,7 @@
 export type * from './changes';
 export type * from './common';
 export type * from './condition';
+export type * from './importing';
 export type * from './participant';
 export type * from './protocol';
 export type * from './questionnaire';

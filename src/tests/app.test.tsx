@@ -53,7 +53,9 @@ describe('application layout', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'משימות' })).toBeInTheDocument();
 
     await user.click(within(navigation).getByRole('link', { name: 'ייבוא וייצוא' }));
-    expect(screen.getByRole('heading', { level: 2, name: 'ייבוא נתונים' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'ייבוא מקובץ CSV' }),
+    ).toBeInTheDocument();
 
     await user.click(within(navigation).getByRole('link', { name: 'הגדרות' }));
     expect(screen.getByRole('heading', { level: 2, name: 'נתוני הדגמה' })).toBeInTheDocument();

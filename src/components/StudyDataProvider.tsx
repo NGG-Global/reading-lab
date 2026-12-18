@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { StudyDataContext, type StudyDataContextValue } from '../hooks/studyDataContext';
+import { useBeforeUnloadWarning } from '../hooks/useBeforeUnloadWarning';
 import type { DatasetChanges, StudyDataset } from '../models';
-import type { StudyRepository } from '../repositories';
+import { applyDatasetChanges, type StudyRepository } from '../repositories';
 import { loadDemoData as loadDemoDataIntoRepository } from '../services/demoData';
+import { createEmptyDataset } from '../services/emptyDataset';
+import { toIsoDate } from '../utils/dates';
 
 interface StudyDataProviderProps {
   repository: StudyRepository;
@@ -11,7 +14,43 @@ interface StudyDataProviderProps {
 
 interface UndoState {
   description: string;
-  before: StudyDataset;
+  /** `null` – לפני השינוי לא היו נתונים. */
+  before: StudyDataset | null;
+  beforeRevision: number;
+  beforeChangeCount: number;
+}
+
+/**
+ * מעקב אחר שינויים שלא יוצאו: לכל מצב של הנתונים מספר גרסה, ונשמרת רשימת הגרסאות
+ * שתואמות לקובץ שבידי המשתמש (גיבוי שהורד או שוחזר) או שאין בהן מה לייצא.
+ */
+interface RevisionState {
+  next: number;
+  active: number;
+  exported: readonly number[];
+  changeCount: number;
+}
+
+const INITIAL_REVISIONS: RevisionState = { next: 1, active: 0, exported: [0], changeCount: 0 };
+
+/** מצב חדש שתואם לקובץ שבידי המשתמש, או שאין בו מה לייצא. */
+function cleanRevision(revisions: RevisionState): RevisionState {
+  return {
+    next: revisions.next + 1,
+    active: revisions.next,
+    exported: [...revisions.exported, revisions.next],
+    changeCount: 0,
+  };
+}
+
+/** מצב חדש שנוצר משינוי מקומי. */
+function changedRevision(revisions: RevisionState): RevisionState {
+  return {
+    ...revisions,
+    next: revisions.next + 1,
+    active: revisions.next,
+    changeCount: revisions.changeCount + 1,
+  };
 }
 
 interface DataState {
@@ -29,7 +68,7 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
   const [actionError, setActionError] = useState<string | null>(null);
   // מצב הביטול נשמר בזיכרון בלבד: תמונת המצב שלפני השינוי האחרון.
   const [undoState, setUndoState] = useState<UndoState | null>(null);
-  const [localChangeCount, setLocalChangeCount] = useState(0);
+  const [revisions, setRevisions] = useState<RevisionState>(INITIAL_REVISIONS);
 
   useEffect(() => {
     let isActive = true;
@@ -74,7 +113,7 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
 
   const resetLocalChanges = useCallback(() => {
     setUndoState(null);
-    setLocalChangeCount(0);
+    setRevisions(cleanRevision);
   }, []);
 
   const loadDemoData = useCallback(
@@ -95,29 +134,85 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
     [repository, runAction, resetLocalChanges],
   );
 
-  const applyChanges = useCallback(
-    async (changes: DatasetChanges, description: string) => {
+  /** מבצע שינוי בנתונים ושומר את המצב שלפניו לצורך ביטול. */
+  const runChange = useCallback(
+    async (
+      description: string,
+      failureMessage: string,
+      nextRevision: (revisions: RevisionState) => RevisionState,
+      change: (before: StudyDataset | null) => Promise<void>,
+    ) => {
       let saved = false;
       await runAction(async () => {
         const before = await repository.getDataset();
-        await repository.applyChanges(changes);
-        if (before) setUndoState({ description, before });
-        setLocalChangeCount((count) => count + 1);
+        await change(before);
+        setUndoState({
+          description,
+          before,
+          beforeRevision: revisions.active,
+          beforeChangeCount: revisions.changeCount,
+        });
+        setRevisions(nextRevision);
         saved = true;
-      }, 'שמירת השינוי נכשלה. אפשר לנסות שוב.');
+      }, failureMessage);
       return saved;
     },
-    [repository, runAction],
+    [repository, runAction, revisions],
+  );
+
+  const applyChanges = useCallback(
+    (changes: DatasetChanges, description: string) =>
+      runChange(description, 'שמירת השינוי נכשלה. אפשר לנסות שוב.', changedRevision, () =>
+        repository.applyChanges(changes),
+      ),
+    [repository, runChange],
+  );
+
+  const importChanges = useCallback(
+    (changes: DatasetChanges, description: string) =>
+      runChange(description, 'הייבוא נכשל. הנתונים לא השתנו.', changedRevision, (before) => {
+        if (before) return repository.applyChanges(changes);
+        // אין נתונים טעונים: השינויים מיושמים על מערך ריק, בפעולה אחת.
+        const empty = createEmptyDataset(toIsoDate(new Date()), 'imported');
+        return repository.replaceDataset(applyDatasetChanges(empty, changes));
+      }),
+    [repository, runChange],
+  );
+
+  const restoreDataset = useCallback(
+    (dataset: StudyDataset, description: string) =>
+      // המערך המשוחזר זהה לקובץ שבידי המשתמש, ולכן אין בו שינויים שלא יוצאו.
+      runChange(description, 'שחזור הגיבוי נכשל. הנתונים לא השתנו.', cleanRevision, () =>
+        repository.replaceDataset(dataset),
+      ),
+    [repository, runChange],
   );
 
   const undoLastChange = useCallback(async () => {
     if (!undoState) return;
     await runAction(async () => {
-      await repository.replaceDataset(undoState.before);
+      if (undoState.before) {
+        await repository.replaceDataset(undoState.before);
+      } else {
+        await repository.clear();
+      }
       setUndoState(null);
-      setLocalChangeCount((count) => Math.max(0, count - 1));
+      setRevisions((latest) => ({
+        ...latest,
+        active: undoState.beforeRevision,
+        changeCount: undoState.beforeChangeCount,
+      }));
     }, 'ביטול השינוי נכשל. אפשר לנסות שוב.');
   }, [repository, runAction, undoState]);
+
+  const markExported = useCallback(() => {
+    setRevisions((latest) => ({ ...latest, exported: [...latest.exported, latest.active] }));
+  }, []);
+
+  const localChangeCount = revisions.changeCount;
+  const hasUnexportedChanges =
+    state.dataset !== null && !revisions.exported.includes(revisions.active);
+  useBeforeUnloadWarning(hasUnexportedChanges);
 
   const lastChange = undoState?.description ?? null;
 
@@ -129,9 +224,13 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
       loadDemoData,
       clearData,
       applyChanges,
+      importChanges,
+      restoreDataset,
       lastChange,
       undoLastChange,
       localChangeCount,
+      hasUnexportedChanges,
+      markExported,
     }),
     [
       state,
@@ -140,9 +239,13 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
       loadDemoData,
       clearData,
       applyChanges,
+      importChanges,
+      restoreDataset,
       lastChange,
       undoLastChange,
       localChangeCount,
+      hasUnexportedChanges,
+      markExported,
     ],
   );
 

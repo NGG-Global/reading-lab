@@ -183,7 +183,11 @@ export function SessionForm({
       <fieldset className="min-w-0">
         <legend className="text-sm font-semibold text-navy-900">פרטי המפגש</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="תאריך הניסוי" error={errorText(errors, 'experimentDate')}>
+          <Field
+            label="תאריך הניסוי"
+            error={errorText(errors, 'experimentDate')}
+            hint="שדה ריק – התאריך לא תועד או טרם נקבע."
+          >
             {(control) => (
               <input
                 {...control}

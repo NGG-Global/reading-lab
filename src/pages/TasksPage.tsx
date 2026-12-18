@@ -1,8 +1,8 @@
 import { CircleCheck, CircleDashed, LoaderCircle, type LucideIcon } from 'lucide-react';
 import { useMemo } from 'react';
+import { DataOriginNotice } from '../components/DataOriginNotice';
 import { DataStatusGate } from '../components/DataStatusGate';
 import { PageIntro } from '../components/PageIntro';
-import { SyntheticDataNotice } from '../components/SyntheticDataNotice';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
 import { LtrText } from '../components/ui/LtrText';
 import type { StudyDataset, TaskStatus } from '../models';
@@ -22,7 +22,7 @@ function TasksContent({ dataset }: { dataset: StudyDataset }) {
 
   return (
     <>
-      {dataset.origin === 'synthetic' ? <SyntheticDataNotice /> : null}
+      <DataOriginNotice origin={dataset.origin} />
 
       <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-white">
         {tasks.map((task) => {

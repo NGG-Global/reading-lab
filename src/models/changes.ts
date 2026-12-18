@@ -1,3 +1,4 @@
+import type { DataOrigin } from './common';
 import type { ExperimentalCondition } from './condition';
 import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
@@ -9,6 +10,8 @@ import type { Session } from './session';
  * רשומה שהמזהה שלה קיים מוחלפת; רשומה חדשה נוספת בסוף הרשימה.
  */
 export interface DatasetChanges {
+  /** מקור הנתונים לאחר השינוי, כאשר הוא משתנה (למשל בעקבות ייבוא מקובץ). */
+  origin?: DataOrigin;
   participants?: Participant[];
   sessions?: Session[];
   conditions?: ExperimentalCondition[];

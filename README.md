@@ -5,9 +5,9 @@ psychology team studying shared book reading and visual attention in young
 children with Pupil Labs eye tracking.
 
 > **Demo mode.** The project is developed in phases. The application is
-> frontend-only and runs entirely on synthetic, clearly marked demonstration
-> data. It contains no real participant information and connects to no external
-> service.
+> frontend-only and is intended for synthetic data only: the built-in, clearly
+> marked demonstration data, or a synthetic file imported in the browser. It
+> contains no real participant information and connects to no external service.
 
 ## What is included
 
@@ -26,6 +26,10 @@ children with Pupil Labs eye tracking.
   discarded, undo of the most recent change, archiving instead of deletion,
   and a persistent notice that changes are temporary.
 - Dashboard metrics that open the participants table with the matching filter.
+- Local import and export, processed in the browser only: a four-step CSV
+  import wizard (file, column mapping, validation, confirmation), four CSV
+  exports, a full JSON backup with validated restore, and a downloadable
+  synthetic CSV template.
 - A read-only task list.
 - A research data model for the study: children and caregivers, sessions,
   the three experimental conditions, recordings, CDI-III questionnaires and
@@ -61,6 +65,30 @@ written to browser storage or sent anywhere. Recordings are managed as
 references and statuses only – there is no video upload. Questionnaire scores
 are stored as entered, with no calculated scores or percentiles, and the
 processing tab shows mapping and annotation statuses without attention metrics.
+
+### Import, export and backup
+
+Files chosen on the ייבוא וייצוא page are read in the browser's memory. They are
+not uploaded, and nothing is written to browser storage.
+
+- **Import** reads a UTF-8 CSV file (with or without a byte order mark) and
+  only the columns on an explicit allowlist: מספר סידורי, מספר נבדק,
+  גיל (בחודשים) ביום הניסוי, מין, ספר ראשון, ספר שני, מילאו שאלון?. Notes, names,
+  contact details and unknown columns are never read, shown or stored.
+  Participant codes stay strings (`007`, `003a`), empty cells stay missing, and
+  existing participants are never changed. Nothing is saved before the explicit
+  confirmation in the last step, and the import can be undone.
+- **Export** produces participant, session, recording and questionnaire CSV
+  files with a UTF-8 byte order mark for Excel and protection against
+  spreadsheet formula injection.
+- **Backup** downloads the whole dataset as JSON with a `schemaVersion`.
+  Restoring validates the file against the permitted model and rejects invalid
+  files in full.
+- While the data in memory has changes that are not in a downloaded backup, the
+  application shows a notice and the browser warns before the page is closed.
+
+Use synthetic files only. The rules and their assumptions are described in
+[`docs/data-model.md`](docs/data-model.md#import-export-and-backup).
 
 ## Requirements
 
@@ -231,7 +259,8 @@ privacy restrictions and the phased development plan.
 
 - No real participant information or research data.
 - No browser storage (`localStorage`, `IndexedDB`, cookies).
-- No analytics, external AI services, or third-party requests.
+- No analytics, external AI services, or third-party requests. Files selected
+  for import are processed in the browser and are never uploaded.
 - No Pupil Labs API integration and no API tokens in this phase.
 - No participant information in URLs or console output.
 

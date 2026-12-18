@@ -9,6 +9,13 @@ export function formatNumber(value: number): string {
 /** ערך חסר מוצג כקו מפריד ולא כאפס. */
 export const MISSING_VALUE = '–';
 
+/**
+ * ניסוח של כמות בעברית: ליחיד ניסוח מלא ("נבדק אחד"), ולכל כמות אחרת מספר ושם ברבים.
+ */
+export function formatCount(count: number, one: string, many: string): string {
+  return count === 1 ? one : `${formatNumber(count)} ${many}`;
+}
+
 /** אחוז שלם. `null` – אין בסיס לחישוב; מוצג כערך חסר ולא כ-0%. */
 export function formatPercent(value: number | null): string {
   return value === null ? MISSING_VALUE : `${formatNumber(Math.round(value))}%`;

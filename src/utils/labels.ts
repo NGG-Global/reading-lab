@@ -1,9 +1,15 @@
 import type {
   AoiAnnotationStatus,
+  BackupErrorCode,
   ConditionType,
   CounterbalancingOrder,
   DataIssueCode,
+  ImportField,
+  ImportFileErrorCode,
+  ImportIssueCode,
+  ImportRowStatus,
   InterruptionReason,
+  MappingErrorCode,
   MappingStatus,
   ParticipantRole,
   ParticipantStatus,
@@ -243,4 +249,68 @@ export const VALIDATION_ERROR_LABELS: Record<ValidationErrorCode, string> = {
   percent_out_of_range: 'האחוז חייב להיות בין 0 ל־100.',
   percent_total: 'סכום אחוזי החשיפה חייב להיות 100, או פחות כאשר חלק מהאחוזים לא דווחו.',
   duplicate_language: 'השפה כבר מופיעה ברשימה.',
+};
+
+/** שמות השדות המותרים לייבוא, כפי שהם מופיעים בגיליון של המעבדה. */
+export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
+  serialNumber: 'מספר סידורי',
+  participantCode: 'מספר נבדק',
+  ageMonths: 'גיל (בחודשים) ביום הניסוי',
+  sex: 'מין',
+  firstBook: 'ספר ראשון (שם הספר + שפה)',
+  secondBook: 'ספר שני (שם הספר + שפה)',
+  questionnaireCompleted: 'מילאו שאלון?',
+};
+
+export const MAPPING_ERROR_LABELS: Record<MappingErrorCode, string> = {
+  required_not_mapped: 'שדה חובה. יש לבחור את העמודה שמכילה אותו.',
+  column_mapped_twice: 'העמודה נבחרה ליותר משדה אחד.',
+};
+
+export const IMPORT_FILE_ERROR_LABELS: Record<ImportFileErrorCode, string> = {
+  not_csv: 'הקובץ אינו קובץ CSV. יש לשמור את הגיליון בתבנית CSV (UTF-8) ולבחור אותו מחדש.',
+  too_large: 'הקובץ גדול מדי. הגודל המרבי לייבוא הוא 2MB.',
+  not_utf8: 'הקובץ אינו מקודד ב-UTF-8. יש לשמור אותו בתבנית CSV UTF-8 ולנסות שוב.',
+  empty: 'הקובץ ריק.',
+  no_data_rows: 'בקובץ יש שורת כותרות בלבד, ללא שורות נתונים.',
+  too_many_rows: 'בקובץ יש יותר מדי שורות. אפשר לייבא עד 5,000 שורות בקובץ אחד.',
+  read_failed: 'לא ניתן היה לקרוא את הקובץ. אפשר לנסות שוב.',
+};
+
+/** ההודעות מתארות את סוג הממצא בלבד, ואינן כוללות את תוכן התא. */
+export const IMPORT_ISSUE_LABELS: Record<ImportIssueCode, string> = {
+  malformed_row: 'מבנה השורה פגום (מירכאות שאינן סגורות)',
+  missing_code: 'חסר מספר נבדק',
+  invalid_code: 'מספר הנבדק אינו בתבנית מותרת (אותיות לטיניות, ספרות, מקף וקו תחתון)',
+  duplicate_in_file: 'מספר הנבדק מופיע בשורה קודמת בקובץ',
+  ambiguous_code_in_file: 'מספר הנבדק נבדל ממספר אחר בקובץ רק באפסים מובילים או בגודל האות',
+  ambiguous_code_existing: 'מספר הנבדק נבדל מקוד של נבדק קיים רק באפסים מובילים או בגודל האות',
+  age_not_a_number: 'הגיל אינו מספר – נשמר כחסר',
+  age_not_positive: 'הגיל אינו מספר חיובי – נשמר כחסר',
+  sex_unrecognized: 'ערך המין לא זוהה – נשמר כ"לא ידוע"',
+  first_book_unrecognized: 'הספר הראשון לא זוהה – נשמר כחסר',
+  second_book_unrecognized: 'הספר השני לא זוהה – נשמר כחסר',
+  first_book_dash: 'בספר הראשון מופיע מקף – ההשתתפות וההקלטה אינן ידועות',
+  second_book_dash: 'בספר השני מופיע מקף – ההשתתפות וההקלטה אינן ידועות',
+  books_same_language: 'שני הספרים באותה שפה',
+  books_same_story: 'אותו ספר מופיע פעמיים',
+  questionnaire_unrecognized: 'ערך השאלון לא זוהה – מצב השאלון נשמר כלא ידוע',
+};
+
+export const IMPORT_ROW_STATUS_LABELS: Record<ImportRowStatus, string> = {
+  ready: 'תקין – ייובא',
+  review: 'דורש בדיקה',
+  existing: 'נבדק קיים – לא ישתנה',
+  duplicate: 'כפול בקובץ – לא ייובא',
+  conflict: 'קוד לא חד-משמעי – לא ייובא',
+  invalid: 'לא תקין – לא ייובא',
+};
+
+export const BACKUP_ERROR_LABELS: Record<BackupErrorCode, string> = {
+  too_large: 'קובץ הגיבוי גדול מדי.',
+  not_json: 'הקובץ אינו קובץ JSON תקין.',
+  not_a_backup: 'הקובץ אינו קובץ גיבוי של מעבדת הקריאה.',
+  unsupported_version: 'גרסת קובץ הגיבוי אינה נתמכת בגרסה זו של המערכת.',
+  invalid_structure:
+    'מבנה קובץ הגיבוי אינו תואם את מבנה הנתונים המותר. הקובץ נדחה במלואו ודבר לא נטען.',
 };

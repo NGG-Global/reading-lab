@@ -1,0 +1,51 @@
+import { CircleCheck, Undo2 } from 'lucide-react';
+import { Link } from 'react-router';
+import { formatCount } from '../../utils/format';
+import { Button } from '../ui/Button';
+
+interface ImportDoneProps {
+  importedCount: number;
+  /** הייבוא הוא עדיין השינוי האחרון, ולכן ניתן לבטל אותו. */
+  canUndo: boolean;
+  isBusy: boolean;
+  onUndo: () => void;
+  onRestart: () => void;
+}
+
+/** סיום האשף: אישור שהייבוא בוצע, ואפשרות לבטל אותו. */
+export function ImportDone({ importedCount, canUndo, isBusy, onUndo, onRestart }: ImportDoneProps) {
+  return (
+    <div className="space-y-4">
+      <div
+        role="status"
+        className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-950"
+      >
+        <CircleCheck size={18} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
+        <p>
+          <strong className="font-semibold">הייבוא הושלם.</strong>{' '}
+          {formatCount(importedCount, 'נוסף נבדק אחד', 'נבדקים נוספו')}. הנתונים מוחזקים בזיכרון
+          הדפדפן בלבד; כדי לשמור אותם יש להוריד גיבוי מלא.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Link
+          to="/participants"
+          className="inline-flex min-h-11 items-center justify-center rounded-md bg-navy-900 px-4 text-sm font-medium text-white hover:bg-navy-800"
+        >
+          מעבר לעמוד הנבדקים
+        </Link>
+        <Button onClick={onRestart}>ייבוא קובץ נוסף</Button>
+        {canUndo ? (
+          <Button
+            variant="ghost"
+            disabled={isBusy}
+            icon={<Undo2 size={16} aria-hidden="true" />}
+            onClick={onUndo}
+          >
+            ביטול הייבוא
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}

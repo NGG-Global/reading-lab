@@ -107,7 +107,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
   }
 
   for (const participant of dataset.participants) {
-    if (!isIsoDate(participant.registeredOn)) {
+    if (participant.registeredOn !== null && !isIsoDate(participant.registeredOn)) {
       report('invalid_value', 'participant', participant.id, 'registeredOn');
     }
     if (participant.archivedOn !== null && !isIsoDate(participant.archivedOn)) {
@@ -138,7 +138,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
 
   for (const session of dataset.sessions) {
     checkChildReference('session', session.id, session.childId);
-    if (!isIsoDate(session.experimentDate)) {
+    if (session.experimentDate !== null && !isIsoDate(session.experimentDate)) {
       report('invalid_value', 'session', session.id, 'experimentDate');
     }
     if (

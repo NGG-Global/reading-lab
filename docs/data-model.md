@@ -4,7 +4,9 @@ This document describes the research data model introduced in Phase 3. The
 TypeScript definitions in `src/models/` are the source of truth; this document
 explains them and records the decisions behind them.
 
-All data in the application is synthetic and held in memory. The model contains
+All data in the application is held in memory, and only synthetic data may be
+used in the current phase: the built-in demonstration data, or a synthetic file
+imported in the browser (see "Import, export and backup"). The model contains
 no names, birth dates, contact details or free-text notes.
 
 ## Study design in brief
@@ -44,7 +46,7 @@ erDiagram
         enum sex "male, female, unknown"
         list languageExposure "language + nullable percent"
         enum status "registered, active, completed, withdrawn"
-        date registeredOn
+        date registeredOn "nullable"
         date archivedOn "nullable"
     }
     CAREGIVER {
@@ -52,7 +54,7 @@ erDiagram
         string dyadId
         string familyId "nullable"
         enum status
-        date registeredOn
+        date registeredOn "nullable"
         date archivedOn "nullable"
     }
     SESSION {
@@ -60,7 +62,7 @@ erDiagram
         string childId FK
         int sequence
         enum status "scheduled, completed, cancelled"
-        date experimentDate
+        date experimentDate "nullable"
         decimal ageMonths "nullable"
         string researcherId "nullable"
         string protocolVersion "nullable"
@@ -296,6 +298,123 @@ research variable, and its rules are provisional:
 The status looks at the latest session in which the child took part. It does
 not judge data quality beyond the recorded statuses and involves no scores.
 
+## Import, export and backup
+
+Phase 5 adds local import and export. Every file is read and written in the
+browser's memory; nothing is uploaded and nothing is stored in the browser.
+
+### Dataset origin
+
+`StudyDataset.origin` is `synthetic` (the built-in demonstration data),
+`imported` (records were added from a file, or the dataset was restored from a
+backup that contained imported records) or `study` (reserved; not used in this
+phase). Importing into the demonstration data changes the origin to `imported`,
+and the pages replace the "synthetic demonstration data" notice with a
+"data from a local file" notice. The demo-mode indicator in the header stays.
+
+### Importable fields
+
+Import works from an explicit allowlist (`services/importFields.ts`). A column
+is read only when it is mapped to one of these fields:
+
+| Field                    | Hebrew header in the lab's sheet   | Stored as                                             |
+| ------------------------ | ---------------------------------- | ----------------------------------------------------- |
+| `serialNumber`           | מספר סידורי                        | Shown in the preview only; not stored.                |
+| `participantCode`        | מספר נבדק (required)               | `ChildParticipant.code`, exactly as written.          |
+| `ageMonths`              | גיל (בחודשים) ביום הניסוי          | `Session.ageMonths`.                                  |
+| `sex`                    | מין                                | `ChildParticipant.sex`.                               |
+| `firstBook`              | ספר ראשון (שם הספר + שפה)          | Story and presentation order of one condition.        |
+| `secondBook`             | ספר שני (שם הספר + שפה)            | Story and presentation order of one condition.        |
+| `questionnaireCompleted` | מילאו שאלון?                       | A `completed` questionnaire record for "כן" only.     |
+
+Headers are matched after removing surrounding and repeated whitespace,
+invisible direction marks and a trailing question mark. Any other column –
+notes, names, researcher names, contact details – is never read: its content
+does not reach the preview, the validation findings, the dataset or any export.
+In the mapping step a column whose header is not recognised is identified by
+its spreadsheet letter only, because in a file without a header row the "header"
+would be a participant's row. Findings name the kind of problem and never quote
+the cell.
+
+### Import rules
+
+`buildImportPreview` compares the file with the existing records and changes
+nothing; `buildImportChanges` builds one `DatasetChanges` batch that is applied
+only after explicit confirmation. The rules:
+
+- **Codes are strings.** `007`, `0012` and `003a` are kept as written. Twins
+  with letter suffixes are two children; no family link is inferred from a code.
+- **Existing participants are never updated.** A row whose code already exists
+  is reported as existing and skipped. A code that appears twice in the file is
+  imported once. A code that differs from another only by leading zeros or
+  letter case is a conflict and is not imported.
+- **Unreadable values stay missing.** An age that is not a positive decimal
+  number, an unrecognised sex, book or questionnaire value is stored as `null`
+  or `unknown` and the row is flagged for review. An empty numeric cell is
+  `null`, never zero. The user chooses whether flagged rows are imported.
+- **No dates are invented.** The lab's sheet has no date column, so
+  `registeredOn` and `experimentDate` are `null` for imported records; both
+  fields became nullable for this reason. The current date is never used to
+  decide whether a session took place.
+- **Session status comes from the row.** When the experiment fields (age,
+  books) hold content, a `completed` session is created with participation
+  `unknown`. When they are empty, a `scheduled` session without a date is
+  created, even if the questionnaire was completed.
+- **Books.** A book cell is read as a Hebrew title followed by the printed
+  language in parentheses. The book is assigned to the condition of its printed
+  language. "ספר ראשון" and "ספר שני" are stored as presentation positions 2 and
+  3, on the assumption that the fictional-script book is always presented
+  first. Condition participation stays `unknown` and no spread counts are set.
+- **A dash is not interpreted.** A dash in a book field is not confirmation
+  that the condition was skipped and not confirmation of a recording; the
+  condition stays `unknown` and the row is flagged.
+- **No recordings are created.** A populated book field does not show that a
+  recording exists or that its quality is adequate, and a completed
+  questionnaire does not show that eye tracking succeeded.
+- **Questionnaire.** "כן" creates a `completed` CDI-III record with no date
+  and no scores. "לא", an empty cell or an unrecognised value creates no
+  record, because the sheet does not say whether the questionnaire was sent.
+- Imported children get the status `registered`.
+
+### CSV export
+
+Four files are built by `services/exportCsv.ts`: participant summary, sessions
+(with the three conditions of each session), recordings and questionnaires.
+They use Hebrew headers and Hebrew value labels, ISO dates and empty cells for
+missing values, and include archived records. Files start with a UTF-8 byte
+order mark so that Excel displays Hebrew correctly. A text cell that starts
+with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading
+apostrophe so that a spreadsheet does not run it as a formula. The coded values
+of the model are available in the JSON backup.
+
+### JSON backup
+
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 1,
+exportedAt, dataset }`. Restoring validates the whole file against a strict Zod
+schema of the permitted model before anything is loaded:
+
+- A file that is not JSON, is not a Reading Lab backup, has another
+  `schemaVersion` or contains a wrong type or an unknown value is rejected in
+  full.
+- Unknown keys are rejected too, so a file cannot bring names, notes or other
+  fields outside the model into the application.
+- The rejection message reports the location of the offending fields, never
+  their content.
+- Consistency findings (`validateDataset`) in a structurally valid backup are
+  reported and do not block the restore: observed data is not corrected.
+
+Increase `BACKUP_SCHEMA_VERSION` whenever the model changes in a way that an
+older backup would not satisfy, and decide then whether to migrate or reject
+older versions.
+
+### Unexported changes
+
+The provider tracks whether the data in memory differs from every full backup
+the user has downloaded or restored. While it does, the shell shows a notice,
+and the browser is asked to warn before the page is closed or reloaded. Only a
+full JSON backup clears the notice; CSV exports do not, because they cannot be
+restored.
+
 ## Synthetic demonstration data
 
 `generateDemoDataset` is deterministic for a given reference date and seed. It
@@ -341,6 +460,25 @@ These points were decided provisionally and should be confirmed:
     children who own them, so the number of rows can differ from the metric.
 11. **Archived records.** Archived participants are excluded from the summary
     metrics. Confirm that this is the intended treatment.
+12. **Dates in the lab's sheet.** The expected columns contain no session or
+    registration date, so imported sessions have none. If the sheet has a date
+    column, it can be added to the import allowlist.
+13. **"First book" and "second book".** Stored as presentation positions 2 and
+    3, assuming the fictional-script book always comes first. Confirm.
+14. **Session status on import.** A row with age or book content becomes a
+    session that took place with unknown participation; a row without becomes
+    a scheduled session. Confirm that this reading of the sheet is correct.
+15. **Questionnaire column.** "לא" and an empty cell create no questionnaire
+    record. Confirm whether "לא" should instead be recorded as sent and not
+    yet completed.
+16. **Accepted values.** Sex: בן, זכר, ז, male, m / בת, נקבה, נ, female, f.
+    Questionnaire: כן, yes / לא, no. Printed language: עברית, אנגלית. Confirm
+    the vocabulary the lab actually uses.
+17. **Participant code format.** Import accepts Latin letters, digits, hyphen
+    and underscore, up to 24 characters. Confirm against the coding scheme.
+18. **Existing participants.** Import never updates an existing child, also
+    when the file holds a session the system does not have. Such rows are
+    reported and left for manual entry.
 
 ## מילון נתונים
 
@@ -359,7 +497,7 @@ These points were decided provisionally and should be confirmed:
 | `sex`              | ערך מרשימה       | כן   | `male` – בן, `female` – בת, `unknown` – לא ידוע.                                            |
 | `languageExposure` | רשימה            | כן   | חשיפה לשפות. רשימה ריקה – לא דווח.                                                          |
 | `status`           | ערך מרשימה       | כן   | סטטוס הרישום: `registered` – רשום/ה, `active` – בתהליך, `completed` – סיים/ה, `withdrawn` – פרש/ה. |
-| `registeredOn`     | תאריך            | כן   | תאריך הרישום למחקר, בתבנית `YYYY-MM-DD`.                                                    |
+| `registeredOn`     | תאריך או `null`  | לא   | תאריך הרישום למחקר, בתבנית `YYYY-MM-DD`. `null` – התאריך לא תועד (למשל ברשומה שיובאה מקובץ). |
 
 המודל אינו כולל שם, תאריך לידה, טלפון, כתובת או הערות חופשיות.
 
@@ -383,7 +521,7 @@ These points were decided provisionally and should be confirmed:
 | `familyId`     | מחרוזת או `null` | לא   | מזהה המשפחה, זהה לזה של הילד/ה.                           |
 | `role`         | `caregiver`      | כן   | רשומה נלווית. הורה מלווה אינו/ה נספר/ת כנבדק/ת או כילד/ה. |
 | `status`       | ערך מרשימה       | כן   | סטטוס הרישום של הצמד.                                     |
-| `registeredOn` | תאריך            | כן   | תאריך הרישום.                                             |
+| `registeredOn` | תאריך או `null`  | לא   | תאריך הרישום. `null` – לא תועד.                           |
 
 ### מפגש – `Session`
 
@@ -393,7 +531,7 @@ These points were decided provisionally and should be confirmed:
 | `childId`             | מחרוזת           | כן   | המזהה הפנימי של הילד/ה.                                                                                 |
 | `sequence`            | מספר שלם         | כן   | המספר הסידורי של המפגש עבור הילד/ה (1, 2, …).                                                           |
 | `status`              | ערך מרשימה       | כן   | מצב הפגישה: `scheduled` – מתוכנן, `completed` – הושלם, `cancelled` – בוטל.                              |
-| `experimentDate`      | תאריך            | כן   | תאריך הניסוי, או התאריך המתוכנן.                                                                        |
+| `experimentDate`      | תאריך או `null`  | לא   | תאריך הניסוי, או התאריך המתוכנן. `null` – התאריך לא תועד או טרם נקבע.                                   |
 | `ageMonths`           | מספר או `null`   | לא   | גיל הילד/ה בחודשים ביום הניסוי, בדיוק עשרוני (למשל 33.4).                                               |
 | `researcherId`        | מחרוזת או `null` | לא   | מזהה החוקר/ת שערך/ה את המפגש. מזהה בלבד, ללא שם.                                                        |
 | `protocolVersion`     | מחרוזת או `null` | לא   | גרסת פרוטוקול הניסוי.                                                                                   |

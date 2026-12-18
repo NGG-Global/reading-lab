@@ -1,14 +1,15 @@
 import { Trash2 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { DataOriginNotice } from '../components/DataOriginNotice';
 import { DataStatusGate } from '../components/DataStatusGate';
 import { DataQualityCard } from '../components/dashboard/DataQualityCard';
 import { MetricsPanel } from '../components/dashboard/MetricsPanel';
 import { RecordingStagesCard } from '../components/dashboard/RecordingStagesCard';
 import { WeeklySessionsCard } from '../components/dashboard/WeeklySessionsCard';
 import { PageIntro } from '../components/PageIntro';
-import { SyntheticDataNotice } from '../components/SyntheticDataNotice';
 import { Button } from '../components/ui/Button';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { LtrText } from '../components/ui/LtrText';
 import { useParticipantFilters } from '../hooks/useParticipantFilters';
 import { useStudyData } from '../hooks/useStudyData';
@@ -24,7 +25,8 @@ import {
 import { formatDate } from '../utils/format';
 
 function DashboardContent({ dataset }: { dataset: StudyDataset }) {
-  const { clearData, isBusy, actionError } = useStudyData();
+  const { clearData, isBusy, actionError, hasUnexportedChanges } = useStudyData();
+  const [isConfirmingClear, setIsConfirmingClear] = useState(false);
 
   const { setFilters } = useParticipantFilters();
   const navigate = useNavigate();
@@ -41,20 +43,41 @@ function DashboardContent({ dataset }: { dataset: StudyDataset }) {
 
   return (
     <>
-      {dataset.origin === 'synthetic' ? (
-        <SyntheticDataNotice
-          actions={
-            <Button
-              icon={<Trash2 size={16} aria-hidden="true" />}
-              disabled={isBusy}
-              onClick={() => {
+      <DataOriginNotice
+        origin={dataset.origin}
+        actions={
+          <Button
+            icon={<Trash2 size={16} aria-hidden="true" />}
+            disabled={isBusy}
+            onClick={() => {
+              // נתונים שיש בהם שינויים שלא יוצאו נמחקים רק לאחר אישור.
+              if (hasUnexportedChanges) {
+                setIsConfirmingClear(true);
+              } else {
                 void clearData();
-              }}
-            >
-              ניקוי נתוני ההדגמה
-            </Button>
-          }
-        />
+              }
+            }}
+          >
+            {dataset.origin === 'synthetic' ? 'ניקוי נתוני ההדגמה' : 'ניקוי הנתונים'}
+          </Button>
+        }
+      />
+
+      {isConfirmingClear ? (
+        <ConfirmDialog
+          title="ניקוי הנתונים"
+          confirmLabel="ניקוי ללא גיבוי"
+          onCancel={() => {
+            setIsConfirmingClear(false);
+          }}
+          onConfirm={() => {
+            setIsConfirmingClear(false);
+            void clearData();
+          }}
+        >
+          יש בזיכרון שינויים שלא נכללו בקובץ גיבוי. ניקוי הנתונים ימחק אותם, ולא ניתן יהיה לשחזר
+          אותם. כדי לשמור אותם יש להוריד תחילה גיבוי מלא בעמוד ייבוא וייצוא.
+        </ConfirmDialog>
       ) : null}
 
       {actionError ? (

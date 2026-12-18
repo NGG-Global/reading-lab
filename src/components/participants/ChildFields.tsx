@@ -108,7 +108,11 @@ export function ChildFields({ draft, errors, onChange }: ChildFieldsProps) {
           )}
         </Field>
 
-        <Field label="תאריך הרישום" error={errorText(errors, 'registeredOn')}>
+        <Field
+          label="תאריך הרישום"
+          error={errorText(errors, 'registeredOn')}
+          hint="שדה ריק – התאריך לא תועד."
+        >
           {(control) => (
             <input
               {...control}

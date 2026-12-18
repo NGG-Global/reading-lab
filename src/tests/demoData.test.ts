@@ -166,15 +166,17 @@ describe('generateDemoDataset', () => {
 
   it('keeps dates chronologically consistent', () => {
     for (const session of dataset.sessions) {
-      expect(isIsoDate(session.experimentDate)).toBe(true);
+      const date = session.experimentDate ?? '';
+      expect(isIsoDate(date)).toBe(true);
       if (session.status === 'scheduled') {
-        expect(session.experimentDate > AS_OF).toBe(true);
+        expect(date > AS_OF).toBe(true);
       } else {
-        expect(session.experimentDate <= AS_OF).toBe(true);
+        expect(date <= AS_OF).toBe(true);
       }
     }
     for (const participant of dataset.participants) {
-      expect(participant.registeredOn < AS_OF).toBe(true);
+      expect(isIsoDate(participant.registeredOn ?? '')).toBe(true);
+      expect((participant.registeredOn ?? '') < AS_OF).toBe(true);
     }
     for (const questionnaire of dataset.questionnaires) {
       expect(questionnaire.completedOn === null).toBe(questionnaire.status !== 'completed');
@@ -250,7 +252,7 @@ describe('synthetic edge cases', () => {
     expect(second).toMatchObject({ sequence: 2, status: 'completed', participation: 'full' });
     if (!first || !second) throw new Error('expected two sessions');
 
-    expect(first.experimentDate < second.experimentDate).toBe(true);
+    expect((first.experimentDate ?? '') < (second.experimentDate ?? '')).toBe(true);
     expect((second.ageMonths ?? 0) > (first.ageMonths ?? 0)).toBe(true);
     expect(conditionsOf(first).map((condition) => condition.participation)).toEqual([
       'none',

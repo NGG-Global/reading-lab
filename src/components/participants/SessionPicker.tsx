@@ -11,7 +11,7 @@ interface SessionPickerProps {
 }
 
 export function getSessionLabel({ session }: SessionView): string {
-  return `מפגש ${formatNumber(session.sequence)} · ${formatDate(session.experimentDate)} · ${SESSION_STATUS_LABELS[session.status]}`;
+  return `מפגש ${formatNumber(session.sequence)} · ${session.experimentDate === null ? 'ללא תאריך' : formatDate(session.experimentDate)} · ${SESSION_STATUS_LABELS[session.status]}`;
 }
 
 /** בחירת המפגש המוצג, לילדים שיש להם יותר ממפגש אחד. */

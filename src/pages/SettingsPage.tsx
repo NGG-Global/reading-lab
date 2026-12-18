@@ -99,7 +99,7 @@ export function SettingsPage() {
           </dd>
           <dt className="text-slate-600">שלב פיתוח</dt>
           <dd className="font-medium text-navy-900">
-            שלב 4 – ניהול נבדקים: טבלה, סינון, סביבת עבודה ועריכה בזיכרון
+            שלב 5 – ייבוא, בדיקת תקינות וייצוא מקומיים, בזיכרון הדפדפן בלבד
           </dd>
         </dl>
       </Card>

@@ -47,9 +47,10 @@ function attended(view: SessionView): boolean {
   return status === 'completed' && (participation === 'full' || participation === 'partial');
 }
 
-function latestBy<T>(items: readonly T[], key: (item: T) => string): T | null {
+/** הפריט שהתאריך שלו מאוחר ביותר. פריט ללא תאריך נחשב מוקדם מכל פריט מתוארך. */
+function latestBy<T>(items: readonly T[], key: (item: T) => string | null): T | null {
   return items.reduce<T | null>(
-    (latest, item) => (latest === null || key(item) >= key(latest) ? item : latest),
+    (latest, item) => (latest === null || (key(item) ?? '') >= (key(latest) ?? '') ? item : latest),
     null,
   );
 }
@@ -64,7 +65,11 @@ export function findRelevantSession(sessions: readonly SessionView[]): SessionVi
   if (completed.length > 0) return latestBy(completed, date);
   const scheduled = sessions.filter((view) => view.session.status === 'scheduled');
   if (scheduled.length > 0) {
-    return scheduled.reduce((earliest, view) => (date(view) < date(earliest) ? view : earliest));
+    // המפגש המתוכנן הקרוב; מפגש שתאריכו טרם נקבע בא אחרי מפגשים מתוארכים.
+    const sortKey = (view: SessionView) => date(view) ?? '9999-12-31';
+    return scheduled.reduce((earliest, view) =>
+      sortKey(view) < sortKey(earliest) ? view : earliest,
+    );
   }
   return latestBy(sessions, date);
 }
@@ -119,8 +124,10 @@ function deriveResearchStatus(
   }
 
   const reasons = [...blocking, ...pending];
-  if (blocking.length > 0) return { researchStatus: 'needs_attention', researchStatusReasons: reasons };
-  if (pending.length > 0) return { researchStatus: 'in_processing', researchStatusReasons: reasons };
+  if (blocking.length > 0)
+    return { researchStatus: 'needs_attention', researchStatusReasons: reasons };
+  if (pending.length > 0)
+    return { researchStatus: 'in_processing', researchStatusReasons: reasons };
   return { researchStatus: 'data_complete', researchStatusReasons: [] };
 }
 

@@ -28,7 +28,8 @@ interface ParticipantBase {
   familyId: string | null;
   /** סטטוס הרישום. */
   status: ParticipantStatus;
-  registeredOn: IsoDate;
+  /** תאריך הרישום למחקר. `null` – לא תועד (למשל ברשומה שיובאה מקובץ ללא תאריך). */
+  registeredOn: IsoDate | null;
   /**
    * תאריך ההעברה לארכיון. `null` – הרשומה פעילה.
    * רשומה בארכיון נשמרת במלואה, אך אינה נכללת במדדי הסיכום.

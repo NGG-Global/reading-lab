@@ -115,7 +115,8 @@ export function computeWeeklySessions(
   }
 
   for (const session of sessions) {
-    if (session.status !== 'completed') continue;
+    // מפגש שתאריכו לא תועד אינו משויך לשבוע כלשהו.
+    if (session.status !== 'completed' || session.experimentDate === null) continue;
     const weekStart = startOfWeek(session.experimentDate);
     const current = counts.get(weekStart);
     if (current !== undefined) {

@@ -15,6 +15,7 @@ export function applyDatasetChanges(dataset: StudyDataset, changes: DatasetChang
   const removedRecordingIds = new Set(changes.removedRecordingIds ?? []);
   return {
     ...dataset,
+    origin: changes.origin ?? dataset.origin,
     participants: upsert(dataset.participants, changes.participants),
     sessions: upsert(dataset.sessions, changes.sessions),
     conditions: upsert(dataset.conditions, changes.conditions),

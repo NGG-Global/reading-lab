@@ -7,10 +7,11 @@ import type {
   VisibleRow,
 } from '../../services/participantTable';
 import { cn } from '../../utils/cn';
-import { formatAgeMonths, formatDate, formatNumber, MISSING_VALUE } from '../../utils/format';
-import { SESSION_STATUS_LABELS, SEX_LABELS } from '../../utils/labels';
+import { formatAgeMonths, formatDate, MISSING_VALUE } from '../../utils/format';
+import { SEX_LABELS } from '../../utils/labels';
 import { LtrText } from '../ui/LtrText';
 import { ConditionBadge } from './ConditionBadge';
+import { getSessionLabel } from './SessionPicker';
 import { QuestionnaireBadge } from './QuestionnaireBadge';
 import { ResearchStatusBadge } from './ResearchStatusBadge';
 
@@ -177,12 +178,14 @@ export function ParticipantsTable({
                       }}
                       className="min-h-10 rounded-md border border-line-strong bg-white ps-2 pe-7 text-sm text-navy-900"
                     >
-                      {row.sessions.map(({ session }) => (
-                        <option key={session.id} value={session.id}>
-                          {`מפגש ${formatNumber(session.sequence)} · ${formatDate(session.experimentDate)} · ${SESSION_STATUS_LABELS[session.status]}`}
+                      {row.sessions.map((sessionView) => (
+                        <option key={sessionView.session.id} value={sessionView.session.id}>
+                          {getSessionLabel(sessionView)}
                         </option>
                       ))}
                     </select>
+                  ) : view.session.experimentDate === null ? (
+                    <Missing label="התאריך לא תועד" />
                   ) : (
                     <LtrText>{formatDate(view.session.experimentDate)}</LtrText>
                   )}

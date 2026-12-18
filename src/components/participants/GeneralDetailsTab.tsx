@@ -30,7 +30,7 @@ interface GeneralDetailsTabProps {
 export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetailsTabProps) {
   const { child } = row;
   const { applyChanges, isBusy } = useStudyData();
-  const source = useMemo(() => createChildDraft(child, child.registeredOn), [child]);
+  const source = useMemo(() => createChildDraft(child, ''), [child]);
   const { draft, setDraft, isDirty, reset } = useDraft(source);
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [saveFailed, setSaveFailed] = useState(false);

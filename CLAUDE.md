@@ -9,8 +9,9 @@ Reading Lab (מעבדת קריאה משותפת) is a Hebrew-language research m
 application for a cognitive psychology team studying shared book reading and
 visual attention in young children, using Pupil Labs eye tracking.
 
-The project is developed incrementally and is still frontend-only: every record
-is synthetic, clearly marked as such, and held in memory. The research data
+The project is developed incrementally and is still frontend-only: only
+synthetic data may be used (the built-in demonstration data or a synthetic file
+imported in the browser), it is clearly marked, and it is held in memory. The research data
 model is documented in `docs/data-model.md` – read it before changing anything
 under `src/models/` or `src/services/`.
 
@@ -23,6 +24,7 @@ under `src/models/` or `src/services/`.
 | Routing   | React Router (`HashRouter` – required for GitHub Pages)       |
 | Icons     | Lucide React                                                  |
 | Charts    | Recharts (lazy-loaded)                                        |
+| Files     | Papa Parse (CSV), Zod (validation); import page lazy-loaded   |
 | Tests     | Vitest, Testing Library, jsdom                                |
 | Lint      | ESLint 10 with typescript-eslint (type-checked rules)         |
 | Font      | IBM Plex Sans Hebrew, bundled locally via `@fontsource`       |
@@ -58,6 +60,7 @@ src/
     ui/             Generic primitives (Button, Card, Badge, Meter, ...).
     dashboard/      Overview widgets and charts.
     participants/   Participants table, filters, forms and the detail workspace.
+    importExport/   Import wizard, CSV export and JSON backup cards.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
   tests/          All tests and test helpers (`fixtures.ts` builds test records).
@@ -133,9 +136,49 @@ The rules below are binding.
   change. `localChangeCount` drives the temporary-changes notice in the shell.
 - Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
   The selected participant is component state. Neither appears in the URL.
-- Recordings are edited as references and statuses. Do not add a file input or
-  any upload of video files.
+- Recordings are edited as references and statuses. Do not add any upload of
+  video files. The only file inputs are on the import/export page (CSV and
+  JSON backup), and they read the file in the browser.
 - No calculated questionnaire scores, percentiles or attention metrics.
+
+### Import, export and backup
+
+Rules and assumptions are in `docs/data-model.md` ("Import, export and
+backup"). The points below are binding.
+
+- **Everything is local.** Files are read with `utils/files.ts` and written
+  with `utils/download.ts` (an in-memory `Blob`). No file or parsed record is
+  sent anywhere or stored in the browser.
+- **Allowlist only.** Importable fields are listed in
+  `services/importFields.ts`. A column that is not mapped to one of them is
+  never read. Do not add free-text, name, contact or researcher-name fields.
+- **Ignored content is never shown.** The preview, findings and exports contain
+  only normalised values of allowlisted fields. Findings are codes
+  (`ImportIssueCode`) and never quote a cell. Unrecognised headers are shown as
+  column letters only.
+- **Nothing is invented.** Unreadable or missing values stay `null`/`unknown`
+  and are flagged for review. Imported sessions and registrations have no date
+  (`experimentDate` and `registeredOn` are nullable). Import creates no
+  recordings and infers neither participation nor family links.
+- **Nothing is overwritten.** Import only adds records; existing participants,
+  duplicates within the file and ambiguous codes are reported and skipped.
+  Nothing is saved before explicit confirmation, and cancelling leaves the
+  dataset untouched.
+- **Pipeline:** `parseCsv` → `suggestMapping`/`validateMapping` →
+  `buildImportPreview` (pure, changes nothing) → `buildImportChanges` →
+  `useStudyData().importChanges`. Row values are validated with Zod in
+  `services/importRows.ts`.
+- **CSV output** goes through `toCsv` (`services/csv.ts`): UTF-8 byte order
+  mark, CRLF, and formula neutralisation of every text cell. Never build CSV
+  text by hand.
+- **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
+  only after validation against a strict Zod schema; unknown keys reject the
+  file. Keep the schema in step with `src/models/` (the `satisfies` clause
+  enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes.
+- **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
+  `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
+- `dataset.origin` is `synthetic` or `imported`; pages show
+  `<DataOriginNotice>` accordingly.
 
 ### Routing
 
@@ -175,7 +218,9 @@ explicit decision by the research team, not a code change alone.
 2. **All mock participants are fictional.** They are generated algorithmically in
    `src/services/demoData.ts` and identified by codes only. The participant
    models deliberately have no name, birth date, contact, address or free-text
-   fields; researchers are referenced by identifier, never by name.
+   fields; researchers are referenced by identifier, never by name. Files used
+   to develop and test the import are synthetic as well, and are written as
+   strings in TypeScript source.
 3. **No persistence in the browser.** No `localStorage`, `sessionStorage`,
    `IndexedDB` or cookies. Data lives in memory and is gone on reload.
    Enforced by ESLint (`no-restricted-globals` / `no-restricted-properties`).
@@ -185,7 +230,8 @@ explicit decision by the research team, not a code change alone.
    When detail pages arrive, do not put anything beyond an opaque internal
    identifier in the hash, and review that decision with the team first.
 6. **No external services.** No analytics, no telemetry, no external AI services,
-   no font or script CDNs, no uploading of user files. The production build
+   no font or script CDNs, no uploading of user files (files chosen for import
+   are read in the browser's memory and never leave it). The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
    request to the site's own origin, and `scripts/validate-dist.mjs` blocks
    publication of data files, media, secrets and source maps.
@@ -194,9 +240,11 @@ explicit decision by the research team, not a code change alone.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
 
-The UI always shows a demo-mode indicator in the header and a synthetic-data
-notice on every page that displays records. Keep both until real data handling
-has been designed and approved.
+The UI always shows a demo-mode indicator in the header and a data-origin
+notice (`DataOriginNotice`) on every page that displays records: the
+synthetic-data notice for demonstration data, and a local-file notice stating
+that only synthetic data may be used once a file was imported. Keep both until
+real data handling has been designed and approved.
 
 ## Coding conventions
 
@@ -262,6 +310,12 @@ has been designed and approved.
 - Editing flows (create, edit, cancel, duplicate codes, undo, archive, session
   editing, dashboard synchronisation) are covered in
   `participantsPage.test.tsx`; assert on the repository as well as the screen.
+- Import, export and backup rules are covered in `importExport.test.ts`
+  (services) and `importExportPage.test.tsx` (wizard, downloads, restore,
+  unexported-change warnings). Test files are built as strings in the test
+  source; never add `.csv` or `.json` data files. When a rule about ignored
+  columns changes, keep the tests that search the preview, the dataset and
+  every export for the ignored content.
 - The demo generator takes a `referenceDate` and a seed; always pass a fixed
   date in tests so results are deterministic.
 - Privacy safeguards (no console output, no storage writes, no data in the URL)
@@ -279,7 +333,7 @@ branch for review. Nothing is merged automatically.
 | 2     | GitHub Pages deployment, build validation                                | Done    |
 | 3     | Research data architecture: sessions, conditions, recordings, CDI-III    | Done    |
 | 4     | Participant management: table, filters, detail workspace, editing        | Done    |
-| 5     | Local import, validation and export (processed in the browser only)      | Planned |
+| 5     | Local import, validation and export (processed in the browser only)      | Done    |
 | 6     | Tasks: create, assign, update; links to participants and recordings      | Planned |
 | 7     | Secure backend: authentication, authorisation, audit trail, real data    | Planned |
 | 8     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
@@ -301,6 +355,10 @@ These were decided provisionally in Phase 1 and should be confirmed:
   quality flags are provisional.
 - The demo age range and all demo distributions, spread counts and
   questionnaire scores are arbitrary.
+- The import assumptions: sessions imported without a date, "first/second
+  book" stored as positions 2 and 3, a row with experiment content recorded as
+  a session that took place with unknown participation, no questionnaire record
+  for "לא", and the accepted value vocabularies.
 - The rules behind the overall research status in the participants table, the
   exclusion of archived records from the metrics, and the filter each dashboard
   metric opens are a first proposal.

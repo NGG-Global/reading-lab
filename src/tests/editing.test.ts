@@ -194,9 +194,8 @@ describe('child form validation', () => {
       familyId: 'invalid_identifier',
       registeredOn: 'invalid_date',
     });
-    expect(validateChildDraft(draftOf({ registeredOn: '' }), dataset, null)).toEqual({
-      registeredOn: 'required',
-    });
+    // תאריך רישום ריק פירושו שהתאריך לא תועד, ואינו שגיאה.
+    expect(validateChildDraft(draftOf({ registeredOn: '' }), dataset, null)).toEqual({});
   });
 
   it('validates language exposure without inventing percentages', () => {
@@ -433,7 +432,7 @@ describe('session editing', () => {
   });
 
   it('validates the date, age, identifiers and spread counts', () => {
-    const draft = createNewSessionDraft('');
+    const draft = createNewSessionDraft('2026-02-30');
     expect(
       validateSessionDraft({
         ...draft,
@@ -446,7 +445,7 @@ describe('session editing', () => {
         })),
       }),
     ).toEqual({
-      experimentDate: 'required',
+      experimentDate: 'invalid_date',
       ageMonths: 'must_be_positive',
       researcherId: 'invalid_identifier',
       'conditions.fictional_script.spreadsPresented': 'must_not_be_negative',
@@ -454,6 +453,8 @@ describe('session editing', () => {
       'conditions.english.spreadsPresented': 'invalid_number',
     });
     expect(validateSessionDraft(createNewSessionDraft('2027-01-05'))).toEqual({});
+    // תאריך ריק פירושו שהתאריך לא תועד או טרם נקבע.
+    expect(validateSessionDraft(createNewSessionDraft(''))).toEqual({});
   });
 
   it('fills the planned book order on request, leaving observed participation untouched', () => {
