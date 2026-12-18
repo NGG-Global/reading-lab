@@ -1,0 +1,234 @@
+import { z } from 'zod';
+import type { BackupErrorCode, DataIssue, StudyDataset } from '../models';
+import { validateDataset } from './datasetValidation';
+import type { ExportFile } from './exportCsv';
+
+export const BACKUP_FORMAT = 'reading-lab-backup';
+/** גרסת מבנה הגיבוי. יש להעלות אותה בכל שינוי שאינו תואם לאחור במודל הנתונים. */
+export const BACKUP_SCHEMA_VERSION = 1;
+/** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
+export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
+
+const id = z.string().min(1).max(64);
+const shortText = z.string().max(64);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const participationStatus = z.enum(['unknown', 'none', 'partial', 'full']);
+const interruptionReason = z.enum([
+  'refused_glasses',
+  'removed_glasses',
+  'child_distress',
+  'child_fatigue',
+  'loss_of_interest',
+  'caregiver_request',
+  'technical_failure',
+  'time_limit',
+  'other',
+]);
+const participantStatus = z.enum(['registered', 'active', 'completed', 'withdrawn']);
+
+/**
+ * המבנה המותר של מערך הנתונים. כל אובייקט מוגדר במדויק (`strictObject`): שדה שאינו
+ * חלק מהמודל – שם, הערה, פרטי קשר – גורם לדחיית הקובץ ואינו נטען.
+ */
+const participantBase = {
+  id,
+  dyadId: id,
+  familyId: z.nullable(id),
+  status: participantStatus,
+  registeredOn: z.nullable(isoDate),
+  archivedOn: z.nullable(isoDate),
+};
+
+const datasetSchema = z.strictObject({
+  origin: z.enum(['synthetic', 'imported', 'study']),
+  asOf: isoDate,
+  stories: z.array(
+    z.strictObject({ id, titleHe: z.string().max(120), titleEn: z.string().max(120) }),
+  ),
+  participants: z.array(
+    z.discriminatedUnion('role', [
+      z.strictObject({
+        ...participantBase,
+        role: z.literal('child'),
+        code: id,
+        sex: z.enum(['male', 'female', 'unknown']),
+        languageExposure: z.array(
+          z.strictObject({ language: z.string().min(1).max(16), percent: z.nullable(z.number()) }),
+        ),
+      }),
+      z.strictObject({ ...participantBase, role: z.literal('caregiver') }),
+    ]),
+  ),
+  sessions: z.array(
+    z.strictObject({
+      id,
+      childId: id,
+      sequence: z.number().int(),
+      status: z.enum(['scheduled', 'completed', 'cancelled']),
+      experimentDate: z.nullable(isoDate),
+      ageMonths: z.nullable(z.number()),
+      researcherId: z.nullable(shortText),
+      protocolVersion: z.nullable(shortText),
+      assignedOrder: z.nullable(z.enum(['A', 'B', 'C', 'D'])),
+      participation: participationStatus,
+      completionReason: z.nullable(
+        z.enum([
+          'protocol_completed',
+          'ended_early',
+          'not_started',
+          'no_show',
+          'illness',
+          'family_cancelled',
+          'lab_cancelled',
+        ]),
+      ),
+      interruptionReasons: z.array(interruptionReason),
+    }),
+  ),
+  conditions: z.array(
+    z.strictObject({
+      id,
+      sessionId: id,
+      type: z.enum(['fictional_script', 'hebrew', 'english']),
+      storyId: z.nullable(id),
+      printedLanguage: z.nullable(z.enum(['fictional_script', 'hebrew', 'english'])),
+      presentationOrder: z.nullable(z.number()),
+      participation: participationStatus,
+      spreadsPresented: z.nullable(z.number()),
+      interruptionReason: z.nullable(interruptionReason),
+    }),
+  ),
+  recordings: z.array(
+    z.strictObject({
+      id,
+      pupilCloudId: z.nullable(shortText),
+      sessionId: id,
+      conditionId: z.nullable(id),
+      durationSeconds: z.nullable(z.number()),
+      availability: z.enum(['available', 'pending_transfer', 'missing', 'corrupted']),
+      qualityReview: z.enum(['not_reviewed', 'approved', 'requires_review', 'unusable']),
+      mapping: z.enum(['not_started', 'in_progress', 'completed', 'failed', 'not_applicable']),
+      aoiAnnotation: z.enum(['not_started', 'in_progress', 'completed', 'not_applicable']),
+      qualityFlags: z.array(
+        z.enum([
+          'poor_calibration',
+          'gaze_data_loss',
+          'glasses_displaced',
+          'scene_camera_obstructed',
+          'book_out_of_view',
+          'recording_interrupted',
+          'short_duration',
+          'other',
+        ]),
+      ),
+    }),
+  ),
+  questionnaires: z.array(
+    z.strictObject({
+      id,
+      childId: id,
+      sessionId: z.nullable(id),
+      type: z.literal('CDI-III'),
+      version: z.nullable(shortText),
+      status: z.enum(['not_sent', 'sent', 'completed']),
+      completedOn: z.nullable(isoDate),
+      vocabularyScore: z.nullable(z.number()),
+      grammaticalComplexityScore: z.nullable(z.number()),
+      languageUseScore: z.nullable(z.number()),
+    }),
+  ),
+  tasks: z.array(
+    z.strictObject({
+      id,
+      title: z.string().max(200),
+      category: z.enum(['recruitment', 'sessions', 'questionnaires', 'quality_review', 'mapping']),
+      status: z.enum(['open', 'in_progress', 'done']),
+      dueOn: z.nullable(isoDate),
+    }),
+  ),
+}) satisfies z.ZodType<StudyDataset>;
+
+const backupSchema = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchema,
+});
+
+/** קובץ גיבוי מלא של מערך הנתונים. */
+export interface BackupFile {
+  format: typeof BACKUP_FORMAT;
+  schemaVersion: typeof BACKUP_SCHEMA_VERSION;
+  /** מועד הייצוא, בתבנית ISO 8601. */
+  exportedAt: string;
+  dataset: StudyDataset;
+}
+
+export function createBackup(dataset: StudyDataset, exportedAt: Date): BackupFile {
+  return {
+    format: BACKUP_FORMAT,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt: exportedAt.toISOString(),
+    dataset,
+  };
+}
+
+/** בונה קובץ גיבוי JSON להורדה. שם הקובץ כולל את תאריך הייצוא בלבד. */
+export function buildBackupExport(dataset: StudyDataset, exportedAt: Date): ExportFile {
+  return {
+    filename: `reading-lab-backup-${exportedAt.toISOString().slice(0, 10)}.json`,
+    mimeType: 'application/json',
+    content: `${JSON.stringify(createBackup(dataset, exportedAt), null, 2)}\n`,
+  };
+}
+
+export type BackupParseResult =
+  | {
+      ok: true;
+      dataset: StudyDataset;
+      exportedAt: string;
+      /** ממצאי עקביות במערך המשוחזר. הם מדווחים בלבד ואינם מונעים שחזור. */
+      issues: DataIssue[];
+    }
+  | {
+      ok: false;
+      error: BackupErrorCode;
+      /** מיקומי השדות שנדחו, ללא ערכיהם. */
+      paths: string[];
+    };
+
+function reject(error: BackupErrorCode, paths: string[] = []): BackupParseResult {
+  return { ok: false, error, paths };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * קורא ובודק קובץ גיבוי. קובץ שאינו JSON תקין, שאינו גיבוי של המערכת, שגרסתו אינה
+ * נתמכת או שמבנהו חורג מהמודל המותר נדחה במלואו – דבר אינו נטען חלקית.
+ * הפונקציה אינה זורקת שגיאה ואינה משנה נתונים.
+ */
+export function parseBackup(text: string): BackupParseResult {
+  if (text.length > MAX_BACKUP_LENGTH) return reject('too_large');
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.startsWith('\uFEFF') ? text.slice(1) : text);
+  } catch {
+    return reject('not_json');
+  }
+  if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
+  if (parsed.schemaVersion !== BACKUP_SCHEMA_VERSION) return reject('unsupported_version');
+
+  const result = backupSchema.safeParse(parsed);
+  if (!result.success) {
+    // מדווחים מיקומים בלבד: ערכים שנדחו עלולים להכיל מידע שאינו מותר.
+    const paths = [...new Set(result.error.issues.map((issue) => issue.path.join('.')))];
+    return reject('invalid_structure', paths.slice(0, 10));
+  }
+
+  const { dataset, exportedAt } = result.data;
+  return { ok: true, dataset, exportedAt, issues: validateDataset(dataset) };
+}

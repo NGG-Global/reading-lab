@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { StageState, WorkflowStage } from '../../models';
-import { WORKFLOW_STAGES } from '../../services/dyadOverview';
-import { formatNumber, formatPercent, toPercent } from '../../utils/format';
+import { WORKFLOW_STAGES } from '../../services/childWorkflow';
+import { formatNumber, formatPercent, toPercentOrNull } from '../../utils/format';
 import { STAGE_STATE_LABELS, WORKFLOW_STAGE_LABELS } from '../../utils/labels';
 import { Card } from '../ui/Card';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -25,22 +25,26 @@ const VIEW_OPTIONS = [
 
 interface WorkflowProgressCardProps {
   counts: Record<WorkflowStage, Record<StageState, number>>;
-  dyadCount: number;
+  childCount: number;
   className?: string;
 }
 
 /**
- * התקדמות הצמדים בכל שלב בתהליך, כפסים מפולחים.
+ * התקדמות הילדים בכל שלב בתהליך, כפסים מפולחים.
  * הפסים נמשכים מימין לשמאל, בהתאם לכיוון הקריאה; לכל תרשים יש תצוגת טבלה מקבילה.
  */
-export function WorkflowProgressCard({ counts, dyadCount, className }: WorkflowProgressCardProps) {
+export function WorkflowProgressCard({
+  counts,
+  childCount,
+  className,
+}: WorkflowProgressCardProps) {
   const [view, setView] = useState<'chart' | 'table'>('chart');
 
   return (
     <Card
       headingId="workflow-progress-heading"
       title="התקדמות לפי שלב"
-      description={`מצב ${formatNumber(dyadCount)} הצמדים בכל אחד משלבי העבודה`}
+      description={`מצב ${formatNumber(childCount)} הילדים הרשומים בכל אחד משלבי העבודה`}
       actions={
         <SegmentedControl
           label="אופן הצגת ההתקדמות"
@@ -56,7 +60,7 @@ export function WorkflowProgressCard({ counts, dyadCount, className }: WorkflowP
           <ul className="space-y-4">
             {WORKFLOW_STAGES.map((stage) => {
               const row = counts[stage];
-              const done = toPercent(row.done, dyadCount);
+              const done = toPercentOrNull(row.done, childCount);
               return (
                 <li key={stage}>
                   <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[0.8125rem]">

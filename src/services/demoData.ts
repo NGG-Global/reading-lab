@@ -1,15 +1,29 @@
 import type {
+  AoiAnnotationStatus,
+  ChildParticipant,
+  ConditionType,
+  CounterbalancingOrder,
+  ExperimentalCondition,
+  InterruptionReason,
   IsoDate,
+  LanguageExposure,
   MappingStatus,
   Participant,
   ParticipantStatus,
+  ParticipationStatus,
+  PrintedLanguage,
+  QualityFlag,
   QualityReviewStatus,
   Questionnaire,
   QuestionnaireStatus,
   Recording,
+  RecordingAvailability,
   ResearchTask,
   Session,
+  SessionCompletionReason,
   SessionStatus,
+  Sex,
+  StoryId,
   StudyDataset,
   TaskCategory,
   TaskStatus,
@@ -17,101 +31,314 @@ import type {
 import type { StudyRepository } from '../repositories';
 import { addDays, diffInDays, toIsoDate } from '../utils/dates';
 import { createSeededRandom, type SeededRandom } from '../utils/random';
+import { summarizeParticipation } from './sessionConditions';
+import {
+  CONDITION_TYPES,
+  COUNTERBALANCING_ORDERS,
+  createStoryCatalogue,
+  getPlannedSequence,
+} from './studyProtocol';
 
 /**
  * נתוני הדגמה סינתטיים.
  *
  * כל הרשומות נוצרות באופן אלגוריתמי ואינן מבוססות על נבדקים, על מפגשים או על
- * תוצאות אמיתיות. ההתפלגויות (גילים, שיעורי השלמה, משכי הקלטה) שרירותיות
- * ונועדו להמחשת הממשק בלבד – אין להסיק מהן דבר על המחקר עצמו.
+ * תוצאות אמיתיות. ההתפלגויות (גילים, שיעורי השלמה, משכי הקלטה), מספרי
+ * הכפולות וציוני השאלון שרירותיים ונועדו להמחשת הממשק בלבד – אין להסיק מהם
+ * דבר על המחקר, על הספרים או על סולם הציונים של שאלון CDI-III.
  */
 
 export const DEMO_DYAD_COUNT = 40;
 export const DEMO_SEED = 20_260_101;
+
+/** מזהים בדויים של חוקרים, גרסת פרוטוקול וגרסת שאלון לצורכי הדגמה. */
+export const DEMO_RESEARCHER_IDS = ['RA-01', 'RA-02', 'RA-03'] as const;
+export const DEMO_PROTOCOL_VERSION = 'demo-1.0';
+export const DEMO_QUESTIONNAIRE_VERSION = 'demo-1.0';
+
+/** מספר כפולות שרירותי לתנאי שהוצג במלואו. אינו משקף את אורך הספרים בפועל. */
+const DEMO_FULL_SPREADS = 12;
+const DAYS_PER_MONTH = 30.4375;
+
+/**
+ * מקרי הקצה המתוסרטים, לפי המספר הסידורי של הילד/ה בנתוני ההדגמה.
+ * מקרה שמספרו גדול מ-`dyadCount` אינו נוצר.
+ */
+export const DEMO_SCENARIOS = {
+  refusedGlassesThenReturned: 3,
+  partialParticipation: 5,
+  twinA: 7,
+  twinB: 8,
+  restartedRecording: 10,
+  conditionWithoutRecording: 11,
+  recordingFileMissing: 14,
+  recordingPendingTransfer: 15,
+  orderDiffersFromAssignment: 16,
+  fictionalScriptNotFirst: 17,
+  noQuestionnaireRecord: 18,
+  unknownSexAndExposure: 19,
+  undocumentedSession: 20,
+  cancelledThenRescheduled: 21,
+  questionnaireZeroScore: 22,
+  questionnaireScoresNotEntered: 23,
+  corruptedRecordingAndFailedMapping: 24,
+  noShow: 26,
+} as const;
 
 export interface DemoDatasetOptions {
   /** התאריך שביחס אליו נוצרים הנתונים. ברירת המחדל: היום. */
   referenceDate?: IsoDate;
   seed?: number;
   dyadCount?: number;
+  /** שם התצוגה באנגלית של הספר השני. ברירת המחדל מוגדרת ב-`studyProtocol`. */
+  secondStoryTitleEn?: string;
 }
 
 function code(prefix: string, index: number, width: number): string {
   return `RL-${prefix}-${String(index).padStart(width, '0')}`;
 }
 
-interface SessionDraft {
-  status: SessionStatus;
-  scheduledOn: IsoDate;
+function roundToTenth(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
-function draftSessions(
-  status: ParticipantStatus,
-  referenceDate: IsoDate,
-  random: SeededRandom,
-): SessionDraft[] {
+/* ---------- תוכניות ביניים: מתארות ילד/ה ומפגשים לפני הקצאת מזהים ---------- */
+
+interface RecordingPlan {
+  availability: RecordingAvailability;
+  durationSeconds: number | null;
+  inCloud: boolean;
+  qualityReview?: QualityReviewStatus;
+  mapping?: MappingStatus;
+  qualityFlags?: QualityFlag[];
+}
+
+interface ConditionPlan {
+  type: ConditionType;
+  storyId: StoryId | null;
+  printedLanguage: PrintedLanguage | null;
+  presentationOrder: number | null;
+  participation: ParticipationStatus;
+  spreadsPresented: number | null;
+  interruptionReason: InterruptionReason | null;
+  recordings: RecordingPlan[];
+}
+
+interface SessionPlan {
+  status: SessionStatus;
+  experimentDate: IsoDate;
+  /** `false` – פרטי המפגש (גיל, חוקר/ת, גרסת פרוטוקול) לא תועדו. */
+  documented: boolean;
+  assignedOrder: CounterbalancingOrder | null;
+  completionReason: SessionCompletionReason | null;
+  interruptionReasons: InterruptionReason[];
+  conditions: ConditionPlan[];
+}
+
+interface QuestionnairePlan {
+  status: QuestionnaireStatus;
+  scores: 'arbitrary' | 'not_entered' | 'includes_zero';
+}
+
+interface ChildPlan {
+  status: ParticipantStatus;
+  sex: Sex;
+  familyId: string | null;
+  codeSuffix: string;
+  /** `true` – חולק/ת את מספר קוד הנבדק עם הילד/ה הקודם/ת (תאומים). */
+  sharesCodeNumber: boolean;
+  languageExposure: LanguageExposure[];
+  ageAtFirstSession: number;
+  registeredOn: IsoDate | null;
+  sessions: SessionPlan[];
+  questionnaire: QuestionnairePlan | null;
+}
+
+interface PlanContext {
+  referenceDate: IsoDate;
+  random: SeededRandom;
+  order: CounterbalancingOrder;
+}
+
+function recordingPlan(random: SeededRandom, overrides: Partial<RecordingPlan> = {}): RecordingPlan {
+  return {
+    availability: 'available',
+    durationSeconds: random.int(150, 480),
+    inCloud: true,
+    ...overrides,
+  };
+}
+
+/** שלושת התנאים כפי שתוכננו בסדר האיזון, בהשתתפות מלאה והקלטה אחת לכל תנאי. */
+function presentedConditions(order: CounterbalancingOrder, random: SeededRandom): ConditionPlan[] {
+  return getPlannedSequence(order).map((planned) => ({
+    type: planned.type,
+    storyId: planned.storyId,
+    printedLanguage: planned.printedLanguage,
+    presentationOrder: planned.presentationOrder,
+    participation: 'full',
+    spreadsPresented: DEMO_FULL_SPREADS,
+    interruptionReason: null,
+    recordings: [recordingPlan(random)],
+  }));
+}
+
+/** שלושת התנאים הצפויים ללא נתונים שנצפו: מפגש עתידי, מפגש שבוטל או מפגש שלא תועד. */
+function unobservedConditions(participation: ParticipationStatus): ConditionPlan[] {
+  return CONDITION_TYPES.map((type) => ({
+    type,
+    storyId: null,
+    printedLanguage: null,
+    presentationOrder: null,
+    participation,
+    spreadsPresented: null,
+    interruptionReason: null,
+    recordings: [],
+  }));
+}
+
+function findCondition(session: SessionPlan, order: number): ConditionPlan {
+  const condition = session.conditions.find((c) => c.presentationOrder === order);
+  if (!condition) {
+    throw new RangeError(`לא נמצא תנאי במקום ${String(order)} בתוכנית ההדגמה.`);
+  }
+  return condition;
+}
+
+/** מסמן תנאי כהשתתפות חלקית, ואת התנאים שאחריו כתנאים שלא הוצגו. */
+function interruptAt(
+  session: SessionPlan,
+  order: number,
+  reason: InterruptionReason,
+  spreads: number,
+): void {
+  for (const condition of session.conditions) {
+    if (condition.presentationOrder === null || condition.presentationOrder < order) continue;
+    if (condition.presentationOrder === order) {
+      condition.participation = 'partial';
+      condition.spreadsPresented = spreads;
+      condition.interruptionReason = reason;
+      for (const recording of condition.recordings) {
+        recording.qualityFlags = ['short_duration'];
+        recording.durationSeconds = Math.round((recording.durationSeconds ?? 0) / 3);
+      }
+    } else {
+      condition.participation = 'none';
+      condition.spreadsPresented = 0;
+      condition.presentationOrder = null;
+      condition.recordings = [];
+    }
+  }
+  session.completionReason = 'ended_early';
+}
+
+function completedSession(context: PlanContext, daysAgo: number): SessionPlan {
+  return {
+    status: 'completed',
+    experimentDate: addDays(context.referenceDate, -daysAgo),
+    documented: true,
+    assignedOrder: context.order,
+    completionReason: 'protocol_completed',
+    interruptionReasons: [],
+    conditions: presentedConditions(context.order, context.random),
+  };
+}
+
+function scheduledSession(context: PlanContext, inDays: number): SessionPlan {
+  return {
+    status: 'scheduled',
+    experimentDate: addDays(context.referenceDate, inDays),
+    documented: true,
+    assignedOrder: context.order,
+    completionReason: null,
+    interruptionReasons: [],
+    conditions: unobservedConditions('unknown'),
+  };
+}
+
+function cancelledSession(
+  context: PlanContext,
+  daysAgo: number,
+  reason: SessionCompletionReason,
+): SessionPlan {
+  return {
+    status: 'cancelled',
+    experimentDate: addDays(context.referenceDate, -daysAgo),
+    documented: true,
+    assignedOrder: context.order,
+    completionReason: reason,
+    interruptionReasons: [],
+    conditions: unobservedConditions('none'),
+  };
+}
+
+/** מפגש שהתקיים אך הילד/ה סירב/ה להרכיב את המשקפיים: אף תנאי לא הוצג ואין הקלטות. */
+function refusedGlassesSession(context: PlanContext, daysAgo: number): SessionPlan {
+  return {
+    ...completedSession(context, daysAgo),
+    completionReason: 'not_started',
+    interruptionReasons: ['refused_glasses'],
+    conditions: unobservedConditions('none'),
+  };
+}
+
+const SPONTANEOUS_INTERRUPTIONS: readonly InterruptionReason[] = [
+  'child_fatigue',
+  'loss_of_interest',
+  'removed_glasses',
+];
+
+function draftSessions(status: ParticipantStatus, context: PlanContext): SessionPlan[] {
+  const { random } = context;
   switch (status) {
     case 'registered':
-      return random.next() < 0.5
-        ? [{ status: 'scheduled', scheduledOn: addDays(referenceDate, random.int(1, 14)) }]
-        : [];
+      return random.next() < 0.5 ? [scheduledSession(context, random.int(1, 14))] : [];
     case 'active': {
-      const first: SessionDraft = {
-        status: 'completed',
-        scheduledOn: addDays(referenceDate, -random.int(0, 45)),
-      };
-      return random.next() < 0.7
-        ? [first, { status: 'scheduled', scheduledOn: addDays(referenceDate, random.int(1, 21)) }]
-        : [first];
+      const session = completedSession(context, random.int(0, 45));
+      if (random.next() < 0.12) {
+        const reason = SPONTANEOUS_INTERRUPTIONS[random.int(0, SPONTANEOUS_INTERRUPTIONS.length - 1)];
+        interruptAt(session, random.int(2, 3), reason ?? 'other', random.int(3, 9));
+      }
+      return [session];
     }
-    case 'completed': {
-      const second = addDays(referenceDate, -random.int(0, 30));
-      const first = addDays(second, -random.int(7, 14));
-      return [
-        { status: 'completed', scheduledOn: first },
-        { status: 'completed', scheduledOn: second },
-      ];
-    }
+    case 'completed':
+      return [completedSession(context, random.int(7, 45))];
     case 'withdrawn':
-      return [
-        {
-          status: random.next() < 0.5 ? 'completed' : 'cancelled',
-          scheduledOn: addDays(referenceDate, -random.int(15, 45)),
-        },
-      ];
+      if (random.next() < 0.5) {
+        const session = completedSession(context, random.int(15, 45));
+        interruptAt(session, 2, 'caregiver_request', random.int(2, 6));
+        return [session];
+      }
+      return [cancelledSession(context, random.int(15, 45), 'family_cancelled')];
   }
 }
 
-function draftQualityReview(daysSinceSession: number, random: SeededRandom): QualityReviewStatus {
-  return daysSinceSession <= 10
-    ? random.weighted<QualityReviewStatus>([
-        ['pending', 75],
-        ['approved', 25],
-      ])
-    : random.weighted<QualityReviewStatus>([
-        ['approved', 85],
-        ['rejected', 10],
-        ['pending', 5],
-      ]);
-}
-
-function draftMapping(
-  qualityReview: QualityReviewStatus,
-  daysSinceSession: number,
-  random: SeededRandom,
-): MappingStatus {
-  if (qualityReview !== 'approved') return 'not_started';
-  return daysSinceSession > 21
-    ? random.weighted<MappingStatus>([
-        ['completed', 75],
-        ['in_progress', 15],
-        ['not_started', 10],
-      ])
-    : random.weighted<MappingStatus>([
-        ['completed', 25],
-        ['in_progress', 35],
-        ['not_started', 40],
-      ]);
+function draftLanguageExposure(random: SeededRandom): LanguageExposure[] {
+  return random.weighted<LanguageExposure[]>([
+    [[{ language: 'he', percent: 100 }], 45],
+    [
+      [
+        { language: 'he', percent: 80 },
+        { language: 'en', percent: 20 },
+      ],
+      20,
+    ],
+    [
+      [
+        { language: 'he', percent: 60 },
+        { language: 'ru', percent: 40 },
+      ],
+      15,
+    ],
+    [
+      [
+        { language: 'he', percent: 70 },
+        { language: 'ar', percent: 30 },
+      ],
+      10,
+    ],
+    [[], 10],
+  ]);
 }
 
 function draftQuestionnaireStatus(
@@ -120,10 +347,7 @@ function draftQuestionnaireStatus(
 ): QuestionnaireStatus {
   switch (status) {
     case 'registered':
-      return random.weighted<QuestionnaireStatus>([
-        ['not_sent', 60],
-        ['sent', 40],
-      ]);
+      return 'not_sent';
     case 'active':
       return random.weighted<QuestionnaireStatus>([
         ['completed', 60],
@@ -144,6 +368,362 @@ function draftQuestionnaireStatus(
   }
 }
 
+function draftChild(context: PlanContext): ChildPlan {
+  const { random } = context;
+  const status = random.weighted<ParticipantStatus>([
+    ['registered', 20],
+    ['active', 35],
+    ['completed', 38],
+    ['withdrawn', 7],
+  ]);
+  return {
+    status,
+    sex: random.weighted<Sex>([
+      ['female', 50],
+      ['male', 50],
+    ]),
+    familyId: null,
+    codeSuffix: '',
+    sharesCodeNumber: false,
+    languageExposure: draftLanguageExposure(random),
+    ageAtFirstSession: roundToTenth(30 + random.next() * 7.9),
+    registeredOn: null,
+    sessions: draftSessions(status, context),
+    questionnaire: { status: draftQuestionnaireStatus(status, random), scores: 'arbitrary' },
+  };
+}
+
+/* ---------- מקרי קצה מתוסרטים ---------- */
+
+type Scenario = (plan: ChildPlan, context: PlanContext) => void;
+
+function otherOrder(order: CounterbalancingOrder): CounterbalancingOrder {
+  // סדר שבו ספר הסיפור הראשון שונה, כך שהסטייה מההקצאה ניכרת כבר בתנאי השני.
+  const swapped: Record<CounterbalancingOrder, CounterbalancingOrder> = {
+    A: 'C',
+    B: 'D',
+    C: 'A',
+    D: 'B',
+  };
+  return swapped[order];
+}
+
+const DEMO_TWIN_FAMILY_ID = code('F', 1, 3);
+
+function twinScenario(suffix: 'A' | 'B', sex: Sex): Scenario {
+  return (plan, context) => {
+    plan.status = 'completed';
+    plan.sex = sex;
+    plan.familyId = DEMO_TWIN_FAMILY_ID;
+    plan.codeSuffix = suffix;
+    plan.sharesCodeNumber = suffix === 'B';
+    plan.languageExposure = [
+      { language: 'he', percent: 70 },
+      { language: 'en', percent: 30 },
+    ];
+    plan.ageAtFirstSession = 33.5;
+    plan.registeredOn = addDays(context.referenceDate, -38);
+    // התאומים נבדקים באותו יום, כל אחד/ת במפגש משלו/ה.
+    plan.sessions = [completedSession(context, 24)];
+    plan.questionnaire = { status: 'completed', scores: 'arbitrary' };
+  };
+}
+
+const SCENARIOS: ReadonlyMap<number, Scenario> = new Map<number, Scenario>([
+  [
+    DEMO_SCENARIOS.refusedGlassesThenReturned,
+    (plan, context) => {
+      plan.status = 'completed';
+      plan.sessions = [refusedGlassesSession(context, 30), completedSession(context, 16)];
+      plan.questionnaire = { status: 'completed', scores: 'arbitrary' };
+    },
+  ],
+  [
+    DEMO_SCENARIOS.partialParticipation,
+    (plan, context) => {
+      plan.status = 'active';
+      const session = completedSession(context, 12);
+      interruptAt(session, 3, 'child_fatigue', 5);
+      plan.sessions = [session];
+    },
+  ],
+  [DEMO_SCENARIOS.twinA, twinScenario('A', 'female')],
+  [DEMO_SCENARIOS.twinB, twinScenario('B', 'male')],
+  [
+    DEMO_SCENARIOS.restartedRecording,
+    (plan, context) => {
+      plan.status = 'completed';
+      const session = completedSession(context, 35);
+      // ההקלטה נקטעה והתחילה מחדש: שני קבצים לאותו תנאי.
+      findCondition(session, 2).recordings = [
+        recordingPlan(context.random, {
+          durationSeconds: 95,
+          qualityReview: 'requires_review',
+          qualityFlags: ['recording_interrupted', 'short_duration'],
+        }),
+        recordingPlan(context.random, { qualityReview: 'approved', mapping: 'completed' }),
+      ];
+      plan.sessions = [session];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.conditionWithoutRecording,
+    (plan, context) => {
+      plan.status = 'active';
+      const session = completedSession(context, 18);
+      // התנאי הוצג במלואו, אך לא נמצאה עבורו אף רשומת הקלטה.
+      findCondition(session, 3).recordings = [];
+      plan.sessions = [session];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.recordingFileMissing,
+    (plan, context) => {
+      plan.status = 'active';
+      const session = completedSession(context, 20);
+      findCondition(session, 1).recordings = [
+        { availability: 'missing', durationSeconds: null, inCloud: false },
+      ];
+      plan.sessions = [session];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.recordingPendingTransfer,
+    (plan, context) => {
+      plan.status = 'active';
+      const session = completedSession(context, 1);
+      for (const condition of session.conditions) {
+        condition.recordings = [
+          { availability: 'pending_transfer', durationSeconds: null, inCloud: false },
+        ];
+      }
+      plan.sessions = [session];
+      plan.questionnaire = { status: 'sent', scores: 'arbitrary' };
+    },
+  ],
+  [
+    DEMO_SCENARIOS.orderDiffersFromAssignment,
+    (plan, context) => {
+      plan.status = 'completed';
+      const session = completedSession(context, 28);
+      session.conditions = presentedConditions(otherOrder(context.order), context.random);
+      plan.sessions = [session];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.fictionalScriptNotFirst,
+    (plan, context) => {
+      plan.status = 'completed';
+      const session = completedSession(context, 26);
+      // הכתב המומצא הוצג שני, אחרי ספר הסיפור הראשון.
+      const fictionalScript = findCondition(session, 1);
+      const firstStorybook = findCondition(session, 2);
+      fictionalScript.presentationOrder = 2;
+      firstStorybook.presentationOrder = 1;
+      plan.sessions = [session];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.noQuestionnaireRecord,
+    (plan, context) => {
+      plan.status = 'active';
+      plan.sessions = [completedSession(context, 22)];
+      plan.questionnaire = null;
+    },
+  ],
+  [
+    DEMO_SCENARIOS.unknownSexAndExposure,
+    (plan) => {
+      plan.sex = 'unknown';
+      // השפות דווחו, אך אחוזי החשיפה לא דווחו.
+      plan.languageExposure = [
+        { language: 'he', percent: null },
+        { language: 'ru', percent: null },
+      ];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.undocumentedSession,
+    (plan, context) => {
+      plan.status = 'active';
+      plan.sessions = [
+        {
+          ...completedSession(context, 40),
+          documented: false,
+          completionReason: null,
+          conditions: unobservedConditions('unknown'),
+        },
+      ];
+      plan.questionnaire = { status: 'sent', scores: 'arbitrary' };
+    },
+  ],
+  [
+    DEMO_SCENARIOS.cancelledThenRescheduled,
+    (plan, context) => {
+      plan.status = 'registered';
+      plan.sessions = [cancelledSession(context, 6, 'illness'), scheduledSession(context, 8)];
+      plan.questionnaire = { status: 'not_sent', scores: 'arbitrary' };
+    },
+  ],
+  [
+    DEMO_SCENARIOS.questionnaireZeroScore,
+    (plan, context) => {
+      plan.status = 'completed';
+      plan.sessions = [completedSession(context, 33)];
+      plan.questionnaire = { status: 'completed', scores: 'includes_zero' };
+    },
+  ],
+  [
+    DEMO_SCENARIOS.questionnaireScoresNotEntered,
+    (plan, context) => {
+      plan.status = 'completed';
+      plan.sessions = [completedSession(context, 31)];
+      plan.questionnaire = { status: 'completed', scores: 'not_entered' };
+    },
+  ],
+  [
+    DEMO_SCENARIOS.corruptedRecordingAndFailedMapping,
+    (plan, context) => {
+      plan.status = 'completed';
+      const session = completedSession(context, 44);
+      findCondition(session, 1).recordings = [
+        { availability: 'corrupted', durationSeconds: null, inCloud: true },
+      ];
+      // ההקלטה אושרה בבקרת האיכות, ובכל זאת המיפוי נכשל.
+      findCondition(session, 2).recordings = [
+        recordingPlan(context.random, { qualityReview: 'approved', mapping: 'failed' }),
+      ];
+      plan.sessions = [session];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.noShow,
+    (plan, context) => {
+      plan.status = 'registered';
+      plan.sessions = [cancelledSession(context, 4, 'no_show')];
+      plan.questionnaire = { status: 'not_sent', scores: 'arbitrary' };
+    },
+  ],
+]);
+
+/* ---------- מצב העיבוד של הקלטה ---------- */
+
+function draftQualityReview(daysSinceSession: number, random: SeededRandom): QualityReviewStatus {
+  return daysSinceSession <= 10
+    ? random.weighted<QualityReviewStatus>([
+        ['not_reviewed', 75],
+        ['approved', 25],
+      ])
+    : random.weighted<QualityReviewStatus>([
+        ['approved', 80],
+        ['requires_review', 8],
+        ['unusable', 7],
+        ['not_reviewed', 5],
+      ]);
+}
+
+function draftMapping(daysSinceSession: number, random: SeededRandom): MappingStatus {
+  return daysSinceSession > 21
+    ? random.weighted<MappingStatus>([
+        ['completed', 72],
+        ['in_progress', 15],
+        ['not_started', 10],
+        ['failed', 3],
+      ])
+    : random.weighted<MappingStatus>([
+        ['completed', 25],
+        ['in_progress', 35],
+        ['not_started', 40],
+      ]);
+}
+
+const REVIEW_FLAGS: readonly QualityFlag[] = [
+  'poor_calibration',
+  'gaze_data_loss',
+  'glasses_displaced',
+  'scene_camera_obstructed',
+  'book_out_of_view',
+];
+
+function draftProcessing(
+  plan: RecordingPlan,
+  daysSinceSession: number,
+  random: SeededRandom,
+): Pick<Recording, 'qualityReview' | 'mapping' | 'aoiAnnotation' | 'qualityFlags'> {
+  if (plan.availability !== 'available') {
+    // קובץ שאינו זמין לא נבדק ולא מופה.
+    return {
+      qualityReview: 'not_reviewed',
+      mapping: 'not_started',
+      aoiAnnotation: 'not_started',
+      qualityFlags: plan.qualityFlags ?? [],
+    };
+  }
+
+  const qualityReview = plan.qualityReview ?? draftQualityReview(daysSinceSession, random);
+  const flags = [...(plan.qualityFlags ?? [])];
+  if (flags.length === 0 && (qualityReview === 'requires_review' || qualityReview === 'unusable')) {
+    flags.push(REVIEW_FLAGS[random.int(0, REVIEW_FLAGS.length - 1)] ?? 'other');
+  }
+
+  if (qualityReview === 'unusable') {
+    return {
+      qualityReview,
+      mapping: 'not_applicable',
+      aoiAnnotation: 'not_applicable',
+      qualityFlags: flags,
+    };
+  }
+  if (qualityReview !== 'approved') {
+    return { qualityReview, mapping: 'not_started', aoiAnnotation: 'not_started', qualityFlags: flags };
+  }
+
+  const mapping = plan.mapping ?? draftMapping(daysSinceSession, random);
+  const aoiAnnotation: AoiAnnotationStatus =
+    mapping === 'completed'
+      ? random.weighted<AoiAnnotationStatus>([
+          ['completed', 40],
+          ['in_progress', 30],
+          ['not_started', 30],
+        ])
+      : 'not_started';
+  return { qualityReview, mapping, aoiAnnotation, qualityFlags: flags };
+}
+
+function sessionParticipation(
+  status: SessionStatus,
+  conditions: readonly ExperimentalCondition[],
+): ParticipationStatus {
+  switch (status) {
+    case 'completed':
+      return summarizeParticipation(conditions);
+    case 'cancelled':
+      return 'none';
+    case 'scheduled':
+      return 'unknown';
+  }
+}
+
+/** מזהה בדוי בתבנית שאינה דומה למזהה אמיתי של Pupil Cloud. */
+function demoCloudId(random: SeededRandom): string {
+  return `demo-${random.int(0, 0xffffff).toString(16).padStart(6, '0')}`;
+}
+
+function demoScores(
+  plan: QuestionnairePlan,
+  random: SeededRandom,
+): Pick<Questionnaire, 'vocabularyScore' | 'grammaticalComplexityScore' | 'languageUseScore'> {
+  if (plan.status !== 'completed' || plan.scores === 'not_entered') {
+    return { vocabularyScore: null, grammaticalComplexityScore: null, languageUseScore: null };
+  }
+  // ערכים שרירותיים בלבד; אינם משקפים את טווח הציונים של השאלון.
+  return {
+    vocabularyScore: random.int(5, 40),
+    grammaticalComplexityScore: plan.scores === 'includes_zero' ? 0 : random.int(1, 10),
+    languageUseScore: random.int(1, 10),
+  };
+}
+
 const TASK_TEMPLATES: readonly {
   title: string;
   category: TaskCategory;
@@ -152,10 +732,10 @@ const TASK_TEMPLATES: readonly {
 }[] = [
   { title: 'בקרת איכות להקלטות מהשבוע האחרון', category: 'quality_review', status: 'in_progress', dueInDays: 2 },
   { title: 'שליחת תזכורת להורים שטרם מילאו את שאלון CDI-III', category: 'questionnaires', status: 'open', dueInDays: 3 },
-  { title: 'תיאום מפגשים לצמדים שנרשמו וטרם זומנו', category: 'sessions', status: 'open', dueInDays: 5 },
+  { title: 'תיאום מפגשים לילדים שנרשמו וטרם זומנו', category: 'sessions', status: 'open', dueInDays: 5 },
   { title: 'מיפוי הקלטות שאושרו בבקרת האיכות', category: 'mapping', status: 'in_progress', dueInDays: 7 },
-  { title: 'פרסום קול קורא לגיוס צמדים נוספים', category: 'recruitment', status: 'open', dueInDays: 10 },
-  { title: 'בדיקה חוזרת של הקלטות שנפסלו', category: 'quality_review', status: 'open', dueInDays: null },
+  { title: 'פרסום קול קורא לגיוס משפחות נוספות', category: 'recruitment', status: 'open', dueInDays: 10 },
+  { title: 'בדיקה חוזרת של הקלטות שסומנו כדורשות בדיקה', category: 'quality_review', status: 'open', dueInDays: null },
   { title: 'כיול משקפי מעקב העיניים לפני סבב המפגשים', category: 'sessions', status: 'done', dueInDays: -6 },
   { title: 'עדכון נוהל המיפוי לספרי המחקר', category: 'mapping', status: 'done', dueInDays: -12 },
 ];
@@ -168,80 +748,130 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
 
   const participants: Participant[] = [];
   const sessions: Session[] = [];
+  const conditions: ExperimentalCondition[] = [];
   const recordings: Recording[] = [];
   const questionnaires: Questionnaire[] = [];
+  let codeNumber = 0;
 
   for (let index = 1; index <= dyadCount; index += 1) {
+    const order = COUNTERBALANCING_ORDERS[(index - 1) % COUNTERBALANCING_ORDERS.length] ?? 'A';
+    const context: PlanContext = { referenceDate, random, order };
+    const plan = draftChild(context);
+    SCENARIOS.get(index)?.(plan, context);
+
     const dyadId = code('D', index, 3);
     const childId = code('C', index, 3);
-    const status = random.weighted<ParticipantStatus>([
-      ['registered', 20],
-      ['active', 45],
-      ['completed', 28],
-      ['withdrawn', 7],
-    ]);
+    if (!plan.sharesCodeNumber) codeNumber += 1;
 
-    const drafts = draftSessions(status, referenceDate, random);
-    const firstSessionDate = drafts[0]?.scheduledOn ?? referenceDate;
+    const firstSessionDate = plan.sessions[0]?.experimentDate ?? referenceDate;
     const earliestKnownDate = firstSessionDate < referenceDate ? firstSessionDate : referenceDate;
-    const registeredOn = addDays(earliestKnownDate, -random.int(5, 20));
+    const registeredOn = plan.registeredOn ?? addDays(earliestKnownDate, -random.int(5, 20));
 
-    participants.push(
-      {
-        id: childId,
-        dyadId,
-        role: 'child',
-        status,
-        ageMonths: random.int(30, 37),
-        registeredOn,
-      },
-      {
-        id: code('P', index, 3),
-        dyadId,
-        role: 'caregiver',
-        status,
-        ageMonths: null,
-        registeredOn,
-      },
-    );
+    const child: ChildParticipant = {
+      id: childId,
+      dyadId,
+      familyId: plan.familyId,
+      role: 'child',
+      // קוד הנבדק נשמר כמחרוזת: אפסים מובילים וסיומת אות נשמרים כפי שהם.
+      code: `${String(codeNumber).padStart(3, '0')}${plan.codeSuffix}`,
+      sex: plan.sex,
+      languageExposure: plan.languageExposure,
+      status: plan.status,
+      registeredOn,
+      archivedOn: null,
+    };
+    participants.push(child, {
+      id: code('P', index, 3),
+      dyadId,
+      familyId: plan.familyId,
+      role: 'caregiver',
+      status: plan.status,
+      registeredOn,
+      archivedOn: null,
+    });
 
-    drafts.forEach((draft, draftIndex) => {
+    let firstCompletedSessionId: string | null = null;
+    let lastCompletedSessionDate: IsoDate | null = null;
+
+    plan.sessions.forEach((sessionPlan, sessionIndex) => {
       const sessionId = code('S', sessions.length + 1, 4);
-      sessions.push({
-        id: sessionId,
-        dyadId,
-        sequence: draftIndex + 1,
-        status: draft.status,
-        scheduledOn: draft.scheduledOn,
+      const daysSinceSession = diffInDays(sessionPlan.experimentDate, referenceDate);
+      const monthsSinceFirst =
+        diffInDays(firstSessionDate, sessionPlan.experimentDate) / DAYS_PER_MONTH;
+
+      const sessionConditions = sessionPlan.conditions.map((conditionPlan): ExperimentalCondition => {
+        const condition: ExperimentalCondition = {
+          id: code('X', conditions.length + 1, 4),
+          sessionId,
+          type: conditionPlan.type,
+          storyId: conditionPlan.storyId,
+          printedLanguage: conditionPlan.printedLanguage,
+          presentationOrder: conditionPlan.presentationOrder,
+          participation: conditionPlan.participation,
+          spreadsPresented: conditionPlan.spreadsPresented,
+          interruptionReason: conditionPlan.interruptionReason,
+        };
+        conditions.push(condition);
+
+        for (const recording of conditionPlan.recordings) {
+          recordings.push({
+            id: code('R', recordings.length + 1, 4),
+            pupilCloudId: recording.inCloud ? demoCloudId(random) : null,
+            sessionId,
+            conditionId: condition.id,
+            durationSeconds: recording.durationSeconds,
+            availability: recording.availability,
+            ...draftProcessing(recording, daysSinceSession, random),
+          });
+        }
+        return condition;
       });
 
-      if (draft.status === 'completed') {
-        const daysSinceSession = diffInDays(draft.scheduledOn, referenceDate);
-        const qualityReview = draftQualityReview(daysSinceSession, random);
-        recordings.push({
-          id: code('R', recordings.length + 1, 4),
-          sessionId,
-          durationSeconds: random.int(480, 1200),
-          qualityReview,
-          mapping: draftMapping(qualityReview, daysSinceSession, random),
-        });
+      const conditionReasons = sessionConditions
+        .map((condition) => condition.interruptionReason)
+        .filter((reason): reason is InterruptionReason => reason !== null);
+
+      sessions.push({
+        id: sessionId,
+        childId,
+        sequence: sessionIndex + 1,
+        status: sessionPlan.status,
+        experimentDate: sessionPlan.experimentDate,
+        ageMonths: sessionPlan.documented
+          ? roundToTenth(plan.ageAtFirstSession + monthsSinceFirst)
+          : null,
+        researcherId: sessionPlan.documented
+          ? (DEMO_RESEARCHER_IDS[random.int(0, DEMO_RESEARCHER_IDS.length - 1)] ?? null)
+          : null,
+        protocolVersion: sessionPlan.documented ? DEMO_PROTOCOL_VERSION : null,
+        assignedOrder: sessionPlan.assignedOrder,
+        participation: sessionParticipation(sessionPlan.status, sessionConditions),
+        completionReason: sessionPlan.completionReason,
+        interruptionReasons: [...new Set([...sessionPlan.interruptionReasons, ...conditionReasons])],
+      });
+
+      if (sessionPlan.status === 'completed') {
+        firstCompletedSessionId ??= sessionId;
+        lastCompletedSessionDate = sessionPlan.experimentDate;
       }
     });
 
-    const questionnaireStatus = draftQuestionnaireStatus(status, random);
-    const completedOn = addDays(registeredOn, random.int(1, 10));
-    questionnaires.push({
-      id: code('Q', index, 3),
-      childId,
-      type: 'CDI-III',
-      status: questionnaireStatus,
-      completedOn:
-        questionnaireStatus === 'completed'
-          ? completedOn > referenceDate
-            ? referenceDate
-            : completedOn
-          : null,
-    });
+    if (plan.questionnaire) {
+      const completedOn =
+        plan.questionnaire.status === 'completed'
+          ? addDays(lastCompletedSessionDate ?? registeredOn, random.int(0, 6))
+          : null;
+      questionnaires.push({
+        id: code('Q', questionnaires.length + 1, 3),
+        childId,
+        sessionId: firstCompletedSessionId,
+        type: 'CDI-III',
+        version: DEMO_QUESTIONNAIRE_VERSION,
+        status: plan.questionnaire.status,
+        completedOn: completedOn !== null && completedOn > referenceDate ? referenceDate : completedOn,
+        ...demoScores(plan.questionnaire, random),
+      });
+    }
   }
 
   const tasks: ResearchTask[] = TASK_TEMPLATES.map((template, index) => ({
@@ -255,8 +885,14 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
   return {
     origin: 'synthetic',
     asOf: referenceDate,
+    stories: createStoryCatalogue(
+      options.secondStoryTitleEn === undefined
+        ? {}
+        : { secondStoryTitleEn: options.secondStoryTitleEn },
+    ),
     participants,
     sessions,
+    conditions,
     recordings,
     questionnaires,
     tasks,

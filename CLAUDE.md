@@ -9,9 +9,11 @@ Daniel Test (repository name: `reading-lab`) is a Hebrew-language research
 management web application for a cognitive psychology team studying shared book reading and
 visual attention in young children, using Pupil Labs eye tracking.
 
-The project is developed incrementally. **Phase 1 (current)** is a frontend-only
-shell: layout, navigation, an overview dashboard and read-only lists, all running
-on clearly marked synthetic data held in memory.
+The project is developed incrementally and is still frontend-only: only
+synthetic data may be used (the built-in demonstration data or a synthetic file
+imported in the browser), it is clearly marked, and it is held in memory. The research data
+model is documented in `docs/data-model.md` – read it before changing anything
+under `src/models/` or `src/services/`.
 
 ## Tech stack
 
@@ -22,6 +24,7 @@ on clearly marked synthetic data held in memory.
 | Routing   | React Router (`HashRouter` – required for GitHub Pages)       |
 | Icons     | Lucide React                                                  |
 | Charts    | Recharts (lazy-loaded)                                        |
+| Files     | Papa Parse (CSV), Zod (validation); import page lazy-loaded   |
 | Tests     | Vitest, Testing Library, jsdom                                |
 | Lint      | ESLint 10 with typescript-eslint (type-checked rules)         |
 | Fonts     | Heebo (variable) for the UI, IBM Plex Mono for identifiers – both bundled locally via `@fontsource` |
@@ -55,18 +58,53 @@ src/
   components/     Reusable UI.
     brand/          Logo (vector paths traced from the original), loader, empty-state motif.
     layout/         App shell: sidebar, header, mobile drawer, navigation config.
-    ui/             Generic primitives (Button, Card, Badge, Drawer, Popover, ...).
-    workflow/       Stage markers, labels and legend shared by every screen.
-    dashboard/      Overview widgets, coverage map and charts.
-    participants/   Participants table, dyad details drawer, status badges.
+    ui/             Generic primitives (Button, Card, Badge, Modal, Tabs, Field, ...).
+    workflow/       Stage markers and legend shared by every screen.
+    dashboard/      Overview widgets, attention list, coverage map and charts.
+    participants/   Participants table, filters, forms and the detail workspace.
+    importExport/   Import wizard, CSV export and JSON backup cards.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
-  tests/          All tests and test helpers.
+  tests/          All tests and test helpers (`fixtures.ts` builds test records).
 scripts/          Node scripts run in CI (build validation) and their tests.
+docs/             Project documentation (`data-model.md`).
 ```
 
 Dependency direction: `pages → components → hooks → services → repositories → models`.
 Lower layers never import from higher ones. `utils` may be used anywhere.
+
+### Research data model
+
+Full description, ER diagram and Hebrew data dictionary: `docs/data-model.md`.
+The rules below are binding.
+
+- **The child is the research participant.** `Participant` is a discriminated
+  union (`ChildParticipant | CaregiverParticipant`). A caregiver is a companion
+  record of a dyad and is never counted as a child. Use `listChildren()` /
+  `isChild()` from `services/participants.ts`; do not count `participants`.
+- **Identifiers.** `id` is the internal identifier; a child's `code` is the
+  research participant code, always a string. Never parse, pad or trim it:
+  leading zeros and letter suffixes (`007`, `012A`) are significant.
+- **An appointment is not participation.** `Session.status` (scheduled /
+  completed / cancelled) and `Session.participation` (unknown / none / partial /
+  full) are separate. A completed session may have no participation.
+- **Three conditions per session.** Every session has one
+  `ExperimentalCondition` per type (`fictional_script`, `hebrew`, `english`),
+  including conditions that were not presented. A condition may have several
+  recordings, or none.
+- **Story identity and printed language are separate variables.** Story display
+  names live only in the story catalogue (`services/studyProtocol.ts`).
+- **Recordings carry four independent statuses:** `availability`,
+  `qualityReview`, `mapping`, `aoiAnnotation`. Do not derive one from another.
+- **Null is not zero.** Unavailable values are `null` in models, `null` in
+  calculations and "–" (`MISSING_VALUE`) on screen. Never default a missing
+  number to `0`.
+- **CDI-III scores are raw values as entered.** No scoring rules, norms,
+  percentiles or maximum scores exist in the code. Do not add any without a
+  written specification from the research team.
+- **Observed data is never corrected silently.** `detectProtocolDeviations`
+  and `validateDataset` report findings; they do not modify, reject or drop
+  records, and neither does the repository.
 
 ### Data access
 
@@ -81,13 +119,85 @@ Lower layers never import from higher ones. `utils` may be used anywhere.
   `InMemoryStudyRepository` directly.
 - Derived figures (dashboard metrics, table rows) are computed by pure functions
   in `services/` and unit-tested there, not inside components.
+- The dashboard's workflow stages, coverage map and "דורש טיפול" list are derived
+  in `services/childWorkflow.ts` from the participant table rows. The unit is the
+  child, and the recording, quality and mapping stages follow the same session
+  as the research status (`findLatestAttendedSession`). Each attention item
+  counts children with the very filter preset its link applies, so the list and
+  the table always agree.
+
+### Editing
+
+- A user action is saved as one batch of `DatasetChanges` (`models/changes.ts`)
+  through `useStudyData().applyChanges(changes, description)`, which calls
+  `StudyRepository.applyChanges`. Components never mutate records.
+- Each form has a string-based draft and three pure functions in
+  `services/*Editing.ts`: create the draft, validate it, build the changes.
+  Validation returns error codes (`models/validation.ts`); the Hebrew messages
+  are in `utils/labels.ts`. Parse numeric fields with `parseOptionalNumber`
+  (`utils/numbers.ts`) so an empty field stays `null`.
+- Saving is always explicit. Forms use `useDraft` for dirty tracking and
+  `useUnsavedGuard` to confirm before unsaved changes are discarded.
+- Records are archived (`archivedOn`), not deleted. Summaries are computed on
+  `excludeArchived(dataset)`. Destructive actions ask for confirmation.
+- `undoLastChange()` restores the dataset as it was before the most recent
+  change. `localChangeCount` drives the temporary-changes notice in the shell.
+- Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
+  The selected participant is component state. Neither appears in the URL.
+- Recordings are edited as references and statuses. Do not add any upload of
+  video files. The only file inputs are on the import/export page (CSV and
+  JSON backup), and they read the file in the browser.
+- No calculated questionnaire scores, percentiles or attention metrics.
+
+### Import, export and backup
+
+Rules and assumptions are in `docs/data-model.md` ("Import, export and
+backup"). The points below are binding.
+
+- **Everything is local.** Files are read with `utils/files.ts` and written
+  with `utils/download.ts` (an in-memory `Blob`). No file or parsed record is
+  sent anywhere or stored in the browser.
+- **Allowlist only.** Importable fields are listed in
+  `services/importFields.ts`. A column that is not mapped to one of them is
+  never read. Do not add free-text, name, contact or researcher-name fields.
+- **Ignored content is never shown.** The preview, findings and exports contain
+  only normalised values of allowlisted fields. Findings are codes
+  (`ImportIssueCode`) and never quote a cell. Unrecognised headers are shown as
+  column letters only.
+- **Nothing is invented.** Unreadable or missing values stay `null`/`unknown`
+  and are flagged for review. Imported sessions and registrations have no date
+  (`experimentDate` and `registeredOn` are nullable). Import creates no
+  recordings and infers neither participation nor family links.
+- **Nothing is overwritten.** Import only adds records; existing participants,
+  duplicates within the file and ambiguous codes are reported and skipped.
+  Nothing is saved before explicit confirmation, and cancelling leaves the
+  dataset untouched.
+- **Pipeline:** `parseCsv` → `suggestMapping`/`validateMapping` →
+  `buildImportPreview` (pure, changes nothing) → `buildImportChanges` →
+  `useStudyData().importChanges`. Row values are validated with Zod in
+  `services/importRows.ts`.
+- **CSV output** goes through `toCsv` (`services/csv.ts`): UTF-8 byte order
+  mark, CRLF, and formula neutralisation of every text cell. Never build CSV
+  text by hand.
+- **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
+  only after validation against a strict Zod schema; unknown keys reject the
+  file. Keep the schema in step with `src/models/` (the `satisfies` clause
+  enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes.
+- **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
+  `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
+- `dataset.origin` is `synthetic` or `imported`; pages show
+  `<DataOriginNotice>` accordingly.
 
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/tasks`, `#/import-export`,
-`#/settings`. Links from the dashboard's "דורש טיפול" list pass a filter key
-(never a participant code) in router state, not in the URL. Dyad details open in
-a drawer on the current page; no route identifies a participant. Navigation entries live in `src/components/layout/navigation.ts`;
+`#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
+`ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
+navigating; nothing is passed in the URL or in router state. Participant details
+open in a panel (`ParticipantDetailPanel`) on the current page, from the table
+or from the dashboard's coverage map; no route identifies a participant.
+Navigation entries live in `src/components/layout/navigation.ts`;
 add a page by adding an entry there and a `<Route>` in `src/App.tsx`.
 The production build uses the base path `/reading-lab/`, taken from the
 `homepage` field in `package.json` (the deployment workflow overrides it with the
@@ -120,8 +230,11 @@ explicit decision by the research team, not a code change alone.
 1. **No real participant information and no real research data** anywhere:
    source, tests, fixtures, screenshots, commit messages, issues.
 2. **All mock participants are fictional.** They are generated algorithmically in
-   `src/services/demoData.ts` and identified by study codes only (`RL-C-014`).
-   The `Participant` model deliberately has no name, contact or address fields.
+   `src/services/demoData.ts` and identified by codes only. The participant
+   models deliberately have no name, birth date, contact, address or free-text
+   fields; researchers are referenced by identifier, never by name. Files used
+   to develop and test the import are synthetic as well, and are written as
+   strings in TypeScript source.
 3. **No persistence in the browser.** No `localStorage`, `sessionStorage`,
    `IndexedDB` or cookies. Data lives in memory and is gone on reload.
    Enforced by ESLint (`no-restricted-globals` / `no-restricted-properties`).
@@ -131,7 +244,8 @@ explicit decision by the research team, not a code change alone.
    When detail pages arrive, do not put anything beyond an opaque internal
    identifier in the hash, and review that decision with the team first.
 6. **No external services.** No analytics, no telemetry, no external AI services,
-   no font or script CDNs, no uploading of user files. The production build
+   no font or script CDNs, no uploading of user files (files chosen for import
+   are read in the browser's memory and never leave it). The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
    request to the site's own origin, and `scripts/validate-dist.mjs` blocks
    publication of data files, media, secrets and source maps.
@@ -140,9 +254,11 @@ explicit decision by the research team, not a code change alone.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
 
-The UI always shows a demo-mode indicator in the header and a synthetic-data
-notice on every page that displays records. Keep both until real data handling
-has been designed and approved.
+The UI always shows a demo-mode indicator in the header and a data-origin
+notice (`DataOriginNotice`) on every page that displays records: the
+synthetic-data notice for demonstration data, and a local-file notice stating
+that only synthetic data may be used once a file was imported. Keep both until
+real data handling has been designed and approved.
 
 ## Coding conventions
 
@@ -152,8 +268,10 @@ has been designed and approved.
   one default export, as `React.lazy` requires).
 - One component per file; file name matches the component name.
 - Use `import type` for type-only imports.
-- Styling with Tailwind utilities. Design tokens (navy scale, canvas, line
-  colours, font) are defined in `src/index.css` under `@theme`.
+- Styling with Tailwind utilities. Design tokens are defined in `src/index.css`
+  (see "Design" below). Use the semantic colour names (`surface`, `ink`,
+  `line`, `accent`, `danger-ink`, ...); do not use Tailwind's default `slate`,
+  `red`, `amber` or `white` colours in components.
 - Dates are ISO strings (`YYYY-MM-DD`) in models; all date arithmetic goes
   through `src/utils/dates.ts` (UTC-based, week starts on Sunday).
 - Code comments are written in Hebrew or English; keep them short and explain
@@ -192,14 +310,14 @@ The visual system is defined as tokens in `src/index.css`:
 - Light canvas, white surfaces, 1px borders, `shadow-xs` at most on resting
   surfaces. No gradients on data, no glassmorphism.
 - **Brand motifs** (fixation points, thin scanpaths, focal rings, dotted grid)
-  appear only in the logo, the active-navigation dot, the caregiver connector,
-  the loader and empty states. They are muted and carry no values, so they can
+  appear only in the logo, the active-navigation dot, the loader and empty
+  states. They are muted and carry no values, so they can
   never be mistaken for gaze data. Never draw synthetic gaze visualisations.
 - **Workflow states** use one vocabulary everywhere (`StageState`): done,
   active, todo, issue, none – each with a distinct *shape* (`StageMarker`), not
   only a colour.
-- Motion: 150–250ms, `ease-out-soft`; used for entering content, drawers,
-  popovers and bar growth. Everything is disabled under
+- Motion: 150–250ms, `ease-out-soft`; used for entering content, dialogs,
+  panels and bar growth. Everything is disabled under
   `prefers-reduced-motion`. No continuous animation except the loader.
 - Target devices: desktop and tablets (notably a Samsung Galaxy Tab S9 Ultra in
   both orientations), with mobile supported. Touch targets are at least 40px
@@ -222,10 +340,21 @@ The visual system is defined as tokens in `src/index.css`:
 
 - Tests live in `src/tests/` and run with `npm run test`.
 - Services and utilities get unit tests with hand-written fixtures whose expected
-  values are obvious.
+  values are obvious. Build records with the helpers in `src/tests/fixtures.ts`.
+- The demo generator must always produce a dataset with no validation issues;
+  scripted edge cases are listed in `DEMO_SCENARIOS` and each has a test.
 - UI behaviour is tested through `renderApp()` (`src/tests/renderApp.tsx`), which
   renders the full app over an in-memory repository. Use
   `setViewportWidth()` to exercise responsive behaviour.
+- Editing flows (create, edit, cancel, duplicate codes, undo, archive, session
+  editing, dashboard synchronisation) are covered in
+  `participantsPage.test.tsx`; assert on the repository as well as the screen.
+- Import, export and backup rules are covered in `importExport.test.ts`
+  (services) and `importExportPage.test.tsx` (wizard, downloads, restore,
+  unexported-change warnings). Test files are built as strings in the test
+  source; never add `.csv` or `.json` data files. When a rule about ignored
+  columns changes, keep the tests that search the preview, the dataset and
+  every export for the ignored content.
 - The demo generator takes a `referenceDate` and a seed; always pass a fixed
   date in tests so results are deterministic.
 - Privacy safeguards (no console output, no storage writes, no data in the URL)
@@ -240,22 +369,37 @@ branch for review. Nothing is merged automatically.
 | Phase | Scope                                                                    | Status  |
 | ----- | ------------------------------------------------------------------------ | ------- |
 | 1     | App shell, navigation, dashboard, read-only lists, synthetic data        | Done    |
-| 2     | Participant management: detail view, add/edit forms, validation, search  | Planned |
-| 3     | Sessions and recordings: scheduling, quality-review workflow, mapping    | Planned |
-| 4     | Tasks: create, assign, update; links to participants and recordings      | Planned |
-| 5     | Import and export (processed in the browser only)                        | Planned |
-| 6     | Secure backend: authentication, authorisation, audit trail, real data    | Planned |
-| 7     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
+| 2     | GitHub Pages deployment, build validation                                | Done    |
+| 3     | Research data architecture: sessions, conditions, recordings, CDI-III    | Done    |
+| 4     | Participant management: table, filters, detail workspace, editing        | Done    |
+| 5     | Local import, validation and export (processed in the browser only)      | Done    |
+| 6     | Tasks: create, assign, update; links to participants and recordings      | Planned |
+| 7     | Secure backend: authentication, authorisation, audit trail, real data    | Planned |
+| 8     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
 
-Phases 6 and 7 require a security and ethics review before any implementation.
+Phases 7 and 8 require a security and ethics review before any implementation.
 
 ### Open questions for the research team
 
 These were decided provisionally in Phase 1 and should be confirmed:
 
-- **"Registered participants"** counts individuals (children and accompanying
-  caregivers). **"Participating children"** counts children who completed at
-  least one session and have not withdrawn.
-- **Mapping progress** is measured against recordings approved in quality review.
-- One recording per completed session, one CDI-III questionnaire per child.
-- The demo age range (30–37 months) and all demo distributions are arbitrary.
+- **"Registered participants"** counts children only. **"Participating
+  children"** counts children who have not withdrawn and took part, fully or
+  partially, in at least one session.
+- **Mapping progress** is measured against available recordings approved in
+  quality review, excluding recordings marked `not_applicable`.
+- One CDI-III questionnaire is expected per child.
+- The English display name of the second storybook, the story identity of the
+  fictional-script book, and the vocabularies of interruption reasons and
+  quality flags are provisional.
+- The demo age range and all demo distributions, spread counts and
+  questionnaire scores are arbitrary.
+- The import assumptions: sessions imported without a date, "first/second
+  book" stored as positions 2 and 3, a row with experiment content recorded as
+  a session that took place with unknown participation, no questionnaire record
+  for "לא", and the accepted value vocabularies.
+- The rules behind the overall research status in the participants table, the
+  exclusion of archived records from the metrics, and the filter each dashboard
+  metric opens are a first proposal.
+
+The complete list is in `docs/data-model.md`.

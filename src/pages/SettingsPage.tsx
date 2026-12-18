@@ -1,9 +1,10 @@
-import { Database, FlaskConical, Info, ShieldCheck, Trash2 } from 'lucide-react';
+import { BookOpen, Database, FlaskConical, Info, ShieldCheck, Trash2 } from 'lucide-react';
 import { PageIntro } from '../components/PageIntro';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { LtrText } from '../components/ui/LtrText';
 import { useStudyData } from '../hooks/useStudyData';
+import { listChildren } from '../services/participants';
 import { formatNumber } from '../utils/format';
 
 const PRIVACY_PRINCIPLES = [
@@ -31,7 +32,7 @@ export function SettingsPage() {
           {status === 'loading'
             ? 'בודק את מצב הנתונים…'
             : dataset
-              ? `נטענו ${formatNumber(dataset.participants.length)} נבדקים, ${formatNumber(dataset.sessions.length)} מפגשים ו־${formatNumber(dataset.recordings.length)} הקלטות.`
+              ? `נטענו ${formatNumber(listChildren(dataset.participants).length)} ילדים, ${formatNumber(dataset.sessions.length)} מפגשים ו־${formatNumber(dataset.recordings.length)} קובצי הקלטה.`
               : 'לא נטענו נתונים.'}
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
@@ -61,6 +62,27 @@ export function SettingsPage() {
           </p>
         ) : null}
       </Card>
+
+      {dataset ? (
+        <Card
+          headingId="stories-heading"
+          title="ספרי המחקר"
+          icon={<BookOpen size={17} aria-hidden="true" />}
+          description="זהות הסיפור ושפת ההדפסה נשמרות כמשתנים נפרדים. שם התצוגה באנגלית ניתן לשינוי."
+        >
+          <ul className="divide-y divide-line text-sm">
+            {dataset.stories.map((story) => (
+              <li
+                key={story.id}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0"
+              >
+                <span className="font-medium text-ink">{story.titleHe}</span>
+                <LtrText className="text-ink-2">{story.titleEn}</LtrText>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       <Card
         headingId="privacy-heading"
@@ -96,7 +118,7 @@ export function SettingsPage() {
           </dd>
           <dt className="text-ink-3">שלב פיתוח</dt>
           <dd className="font-medium text-ink">
-            שלב 1 – מבנה המערכת, ניווט וסקירה כללית עם נתוני הדגמה
+            שלב 5 – ייבוא, בדיקת תקינות וייצוא מקומיים, בזיכרון הדפדפן בלבד
           </dd>
         </dl>
       </Card>

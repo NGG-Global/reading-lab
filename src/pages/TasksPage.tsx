@@ -6,9 +6,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useMemo } from 'react';
+import { DataOriginNotice } from '../components/DataOriginNotice';
 import { DataStatusGate } from '../components/DataStatusGate';
 import { PageIntro } from '../components/PageIntro';
-import { SyntheticDataNotice } from '../components/SyntheticDataNotice';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
 import { LtrText } from '../components/ui/LtrText';
 import type { IsoDate, ResearchTask, StudyDataset, TaskStatus } from '../models';
@@ -103,7 +103,7 @@ function TasksContent({ dataset }: { dataset: StudyDataset }) {
 
   return (
     <>
-      {dataset.origin === 'synthetic' ? <SyntheticDataNotice /> : null}
+      <DataOriginNotice origin={dataset.origin} />
 
       <div className="space-y-5">
         {GROUP_ORDER.map((status) => {

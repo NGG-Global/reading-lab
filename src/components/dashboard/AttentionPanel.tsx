@@ -1,17 +1,18 @@
 import { ChevronLeft, CircleCheck, ListChecks, Users } from 'lucide-react';
 import { Link } from 'react-router';
 import type { AttentionKey } from '../../models';
-import type { AttentionItem } from '../../services/dyadOverview';
+import type { AttentionItem } from '../../services/childWorkflow';
 import { cn } from '../../utils/cn';
-import { formatNumber } from '../../utils/format';
+import { formatCount, formatNumber } from '../../utils/format';
 import { ATTENTION_LABELS } from '../../utils/labels';
 import { Card } from '../ui/Card';
 
 /** בעיות הדורשות החלטה מסומנות באדום; עבודה ממתינה – בכתום; משימות – בכחול. */
 const SEVERITY: Record<AttentionItem['key'], 'issue' | 'todo' | 'task'> = {
-  quality_pending: 'todo',
+  review_pending: 'todo',
   missing_recording: 'issue',
-  quality_rejected: 'issue',
+  quality_unusable: 'issue',
+  mapping_failed: 'issue',
   mapping_waiting: 'todo',
   cdi_incomplete: 'todo',
   unscheduled: 'todo',
@@ -24,18 +25,18 @@ const SEVERITY_BAR: Record<'issue' | 'todo' | 'task', string> = {
   task: 'bg-info',
 };
 
-/** מצב הניווט המועבר לעמוד הנבדקים – מסנן לפי נושא פתוח. אינו כולל פרטי נבדקים. */
-export interface ParticipantsNavigationState {
-  attention?: AttentionKey;
-}
-
 interface AttentionPanelProps {
   items: readonly AttentionItem[];
+  /**
+   * נקרא בבחירת נושא, לפני המעבר לטבלת הנבדקים. הסינון נשמר בזיכרון בלבד;
+   * כתובת העמוד מזהה את העמוד ולא את הסינון.
+   */
+  onSelect: (key: AttentionKey) => void;
   className?: string;
 }
 
 /** רשימת "דורש טיפול": מה פתוח עכשיו, וקישור ישיר לרשומות המסוננות. */
-export function AttentionPanel({ items, className }: AttentionPanelProps) {
+export function AttentionPanel({ items, onSelect, className }: AttentionPanelProps) {
   const total = items.reduce((sum, item) => sum + item.count, 0);
 
   return (
@@ -58,17 +59,21 @@ export function AttentionPanel({ items, className }: AttentionPanelProps) {
       ) : (
         <ul className="space-y-0.5">
           {items.map((item) => {
-            const severity = SEVERITY[item.key];
-            const label = ATTENTION_LABELS[item.key];
-            const isTask = item.key === 'tasks_due';
-            const state: ParticipantsNavigationState | undefined = isTask
-              ? undefined
-              : { attention: item.key as AttentionKey };
+            const { key } = item;
+            const severity = SEVERITY[key];
+            const label = ATTENTION_LABELS[key];
+            const isTask = key === 'tasks_due';
             return (
-              <li key={item.key}>
+              <li key={key}>
                 <Link
                   to={isTask ? '/tasks' : '/participants'}
-                  state={state}
+                  {...(isTask
+                    ? {}
+                    : {
+                        onClick: () => {
+                          onSelect(key);
+                        },
+                      })}
                   className="group flex min-h-14 items-center gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150 hover:bg-surface-hover"
                 >
                   <span
@@ -86,7 +91,7 @@ export function AttentionPanel({ items, className }: AttentionPanelProps) {
                       ) : (
                         <>
                           <Users size={13} aria-hidden="true" />
-                          {formatNumber(item.dyads)} צמדים · הצגת הרשומות
+                          {formatCount(item.children, 'ילד/ה אחד/ת', 'ילדים')} · הצגה בטבלת הנבדקים
                         </>
                       )}
                     </span>

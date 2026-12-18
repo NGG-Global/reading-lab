@@ -1,0 +1,327 @@
+import { describe, expect, it } from 'vitest';
+import type { StudyDataset } from '../models';
+import { validateDataset } from '../services/datasetValidation';
+import {
+  AS_OF,
+  at,
+  caregiver,
+  child,
+  conditionsFor,
+  datasetOf,
+  questionnaire,
+  recording,
+  session,
+  unobservedConditionsFor,
+} from './fixtures';
+
+/** מערך נתונים תקין: ילד/ה, הורה מלווה, מפגש אחד, שלושה תנאים, הקלטה ושאלון. */
+function validDataset(): StudyDataset {
+  return datasetOf({
+    participants: [child('RL-C-001'), caregiver('RL-P-001')],
+    sessions: [session('S1', 'RL-C-001')],
+    conditions: conditionsFor('S1', 'A'),
+    recordings: [recording('R1', 'S1', 'S1:hebrew')],
+    questionnaires: [
+      questionnaire('Q1', 'RL-C-001', {
+        sessionId: 'S1',
+        status: 'completed',
+        completedOn: '2026-12-02',
+        vocabularyScore: 21,
+      }),
+    ],
+  });
+}
+
+function codes(dataset: StudyDataset): string[] {
+  return validateDataset(dataset).map((issue) => issue.code);
+}
+
+describe('validateDataset', () => {
+  it('reports nothing for a consistent dataset', () => {
+    expect(validateDataset(validDataset())).toEqual([]);
+  });
+
+  it('never modifies or removes the records it checks', () => {
+    const dataset = validDataset();
+    dataset.participants.push(child('RL-C-001'));
+    dataset.recordings.push(recording('R1', 'S9', 'missing', { durationSeconds: -5 }));
+    const before = structuredClone(dataset);
+
+    expect(validateDataset(dataset).length).toBeGreaterThan(0);
+    expect(dataset).toEqual(before);
+  });
+});
+
+describe('duplicate identifiers', () => {
+  it('reports a duplicate identifier in every kind of record', () => {
+    const dataset = validDataset();
+    dataset.participants.push(child('RL-C-001', { code: '777' }));
+    dataset.sessions.push(session('S1', 'RL-C-001', { sequence: 2 }));
+    dataset.conditions.push({ ...at(conditionsFor('S9', 'A'), 1), id: 'S1:hebrew' });
+    dataset.recordings.push(recording('R1', 'S1', 'S1:english'));
+    dataset.questionnaires.push(questionnaire('Q1', 'RL-C-001'));
+    dataset.stories.push({ id: 'no_matter_what', titleHe: 'עותק', titleEn: 'Copy' });
+    dataset.tasks.push(
+      { id: 'T1', title: 'א', category: 'sessions', status: 'open', dueOn: null },
+      { id: 'T1', title: 'ב', category: 'sessions', status: 'open', dueOn: null },
+    );
+
+    const duplicates = validateDataset(dataset).filter((issue) => issue.code === 'duplicate_id');
+    expect(duplicates.map((issue) => `${issue.entity}:${issue.id}`).sort()).toEqual([
+      'condition:S1:hebrew',
+      'participant:RL-C-001',
+      'questionnaire:Q1',
+      'recording:R1',
+      'session:S1',
+      'story:no_matter_what',
+      'task:T1',
+    ]);
+  });
+
+  it('reports an identifier once, however many times it is repeated', () => {
+    const dataset = datasetOf({
+      participants: [
+        child('RL-C-001', { code: '001' }),
+        child('RL-C-001', { code: '002' }),
+        child('RL-C-001', { code: '003' }),
+      ],
+    });
+    expect(validateDataset(dataset)).toEqual([
+      { code: 'duplicate_id', entity: 'participant', id: 'RL-C-001', detail: null },
+    ]);
+  });
+
+  it('allows the same identifier in different kinds of record', () => {
+    const dataset = validDataset();
+    dataset.tasks.push({ id: 'S1', title: 'א', category: 'sessions', status: 'open', dueOn: null });
+    expect(validateDataset(dataset)).toEqual([]);
+  });
+});
+
+describe('references between records', () => {
+  it('reports a session, recording or questionnaire that points to a missing record', () => {
+    const dataset = validDataset();
+    dataset.sessions.push(session('S2', 'RL-C-404'));
+    dataset.conditions.push(...unobservedConditionsFor('S2', 'unknown'));
+    dataset.sessions[1] = session('S2', 'RL-C-404', { participation: 'unknown' });
+    dataset.recordings.push(recording('R2', 'S404', null), recording('R3', 'S1', 'X404'));
+    dataset.questionnaires.push(
+      questionnaire('Q2', 'RL-C-404'),
+      questionnaire('Q3', 'RL-C-001', { sessionId: 'S404' }),
+    );
+
+    expect(
+      validateDataset(dataset)
+        .filter((issue) => issue.code === 'missing_reference')
+        .map((issue) => `${issue.id}.${String(issue.detail)}`),
+    ).toEqual(['S2.childId', 'R2.sessionId', 'R3.conditionId', 'Q2.childId', 'Q3.sessionId']);
+  });
+
+  it('reports a caregiver recorded where a child is expected', () => {
+    const dataset = validDataset();
+    dataset.sessions.push(session('S2', 'RL-P-001', { participation: 'unknown' }));
+    dataset.conditions.push(...unobservedConditionsFor('S2', 'unknown'));
+    dataset.questionnaires.push(questionnaire('Q2', 'RL-P-001'));
+
+    expect(
+      validateDataset(dataset)
+        .filter((issue) => issue.code === 'caregiver_referenced_as_child')
+        .map((issue) => issue.id),
+    ).toEqual(['S2', 'Q2']);
+  });
+
+  it('reports a recording attached to a condition of another session', () => {
+    const dataset = validDataset();
+    dataset.sessions.push(session('S2', 'RL-C-001', { sequence: 2 }));
+    dataset.conditions.push(...conditionsFor('S2', 'A'));
+    dataset.recordings.push(recording('R2', 'S2', 'S1:hebrew'));
+    expect(codes(dataset)).toEqual(['recording_condition_mismatch']);
+  });
+
+  it('reports a questionnaire attached to a session of another child', () => {
+    const dataset = validDataset();
+    dataset.participants.push(child('RL-C-002'));
+    dataset.questionnaires.push(questionnaire('Q2', 'RL-C-002', { sessionId: 'S1' }));
+    expect(codes(dataset)).toEqual(['questionnaire_session_mismatch']);
+  });
+
+  it('accepts a recording that is not yet assigned to a condition', () => {
+    const dataset = validDataset();
+    dataset.recordings.push(recording('R2', 'S1', null));
+    expect(validateDataset(dataset)).toEqual([]);
+  });
+});
+
+describe('expected conditions', () => {
+  it('reports a session that lacks a record for an expected condition', () => {
+    const dataset = validDataset();
+    dataset.conditions = dataset.conditions.filter((condition) => condition.type !== 'english');
+    expect(validateDataset(dataset)).toEqual([
+      { code: 'missing_condition_record', entity: 'session', id: 'S1', detail: 'english' },
+    ]);
+  });
+
+  it('reports two records for the same condition', () => {
+    const dataset = validDataset();
+    dataset.conditions.push({ ...at(conditionsFor('S1', 'A'), 1), id: 'S1:hebrew:2' });
+    expect(codes(dataset)).toContain('duplicate_condition_record');
+  });
+
+  it('expects the three condition records for scheduled and cancelled sessions as well', () => {
+    const dataset = validDataset();
+    dataset.sessions.push(
+      session('S2', 'RL-C-001', { sequence: 2, status: 'scheduled', participation: 'unknown' }),
+    );
+    expect(codes(dataset)).toEqual([
+      'missing_condition_record',
+      'missing_condition_record',
+      'missing_condition_record',
+    ]);
+    dataset.conditions.push(...unobservedConditionsFor('S2', 'unknown'));
+    expect(validateDataset(dataset)).toEqual([]);
+  });
+});
+
+describe('null versus zero', () => {
+  it('accepts null for every value that may be unavailable', () => {
+    const dataset = datasetOf({
+      participants: [
+        child('RL-C-001', {
+          sex: 'unknown',
+          familyId: null,
+          languageExposure: [{ language: 'he', percent: null }],
+        }),
+      ],
+      sessions: [
+        session('S1', 'RL-C-001', {
+          ageMonths: null,
+          researcherId: null,
+          protocolVersion: null,
+          assignedOrder: null,
+          participation: 'unknown',
+          completionReason: null,
+        }),
+      ],
+      conditions: unobservedConditionsFor('S1', 'unknown'),
+      recordings: [recording('R1', 'S1', null, { durationSeconds: null, pupilCloudId: null })],
+      questionnaires: [
+        questionnaire('Q1', 'RL-C-001', { version: null, status: 'completed', completedOn: AS_OF }),
+      ],
+    });
+    expect(validateDataset(dataset)).toEqual([]);
+  });
+
+  it('accepts zero as a real observed value', () => {
+    const dataset = validDataset();
+    dataset.conditions = dataset.conditions.map((condition) =>
+      condition.type === 'english'
+        ? { ...condition, participation: 'none', presentationOrder: null, spreadsPresented: 0 }
+        : condition,
+    );
+    dataset.sessions = [session('S1', 'RL-C-001', { participation: 'partial' })];
+    dataset.recordings = [recording('R1', 'S1', 'S1:hebrew', { durationSeconds: 0 })];
+    dataset.questionnaires = [
+      questionnaire('Q1', 'RL-C-001', {
+        status: 'completed',
+        completedOn: AS_OF,
+        vocabularyScore: 0,
+        grammaticalComplexityScore: 0,
+        languageUseScore: 0,
+      }),
+    ];
+    expect(validateDataset(dataset)).toEqual([]);
+  });
+
+  it('keeps null and zero distinct after a round trip through the repository copy', () => {
+    const scored = questionnaire('Q1', 'RL-C-001', { vocabularyScore: 0 });
+    const copy = structuredClone(scored);
+    expect(copy.vocabularyScore).toBe(0);
+    expect(copy.grammaticalComplexityScore).toBeNull();
+    expect(copy.vocabularyScore).not.toBeNull();
+  });
+
+  it('applies no upper limit to questionnaire scores', () => {
+    const dataset = validDataset();
+    dataset.questionnaires = [
+      questionnaire('Q1', 'RL-C-001', {
+        status: 'completed',
+        completedOn: AS_OF,
+        vocabularyScore: 9999,
+        grammaticalComplexityScore: 12.5,
+      }),
+    ];
+    expect(validateDataset(dataset)).toEqual([]);
+  });
+
+  it('reports values that cannot be real: negative, non-finite or malformed', () => {
+    const dataset = validDataset();
+    dataset.sessions = [session('S1', 'RL-C-001', { ageMonths: 0, experimentDate: '01/12/2026' })];
+    dataset.conditions = dataset.conditions.map((condition) =>
+      condition.type === 'hebrew'
+        ? { ...condition, spreadsPresented: -1, presentationOrder: 4 }
+        : condition,
+    );
+    dataset.recordings = [recording('R1', 'S1', 'S1:hebrew', { durationSeconds: -30 })];
+    dataset.questionnaires = [
+      questionnaire('Q1', 'RL-C-001', {
+        status: 'completed',
+        completedOn: AS_OF,
+        vocabularyScore: -1,
+        languageUseScore: Number.NaN,
+      }),
+    ];
+
+    expect(
+      validateDataset(dataset)
+        .filter((issue) => issue.code === 'invalid_value')
+        .map((issue) => `${issue.id}.${String(issue.detail)}`),
+    ).toEqual([
+      'S1.experimentDate',
+      'S1.ageMonths',
+      'S1:hebrew.presentationOrder',
+      'S1:hebrew.spreadsPresented',
+      'R1.durationSeconds',
+      'Q1.vocabularyScore',
+      'Q1.languageUseScore',
+    ]);
+  });
+});
+
+describe('status consistency', () => {
+  it('reports participation recorded for a session that did not take place', () => {
+    const dataset = validDataset();
+    dataset.sessions = [session('S1', 'RL-C-001', { status: 'cancelled', participation: 'full' })];
+    expect(codes(dataset)).toEqual(['inconsistent_status']);
+  });
+
+  it('reports a session whose participation contradicts its conditions', () => {
+    const dataset = validDataset();
+    dataset.sessions = [session('S1', 'RL-C-001', { participation: 'none' })];
+    expect(validateDataset(dataset)).toEqual([
+      { code: 'inconsistent_status', entity: 'session', id: 'S1', detail: 'participation' },
+    ]);
+  });
+
+  it('reports a completion date on a questionnaire that was not completed', () => {
+    const dataset = validDataset();
+    dataset.questionnaires = [
+      // שאלון שהושלם ללא תאריך: התאריך אינו ידוע, ואין בכך סתירה.
+      questionnaire('Q1', 'RL-C-001', { status: 'completed', completedOn: null }),
+      questionnaire('Q2', 'RL-C-001', { status: 'sent', completedOn: AS_OF }),
+    ];
+    expect(
+      validateDataset(dataset)
+        .filter((issue) => issue.code === 'inconsistent_status')
+        .map((issue) => issue.id),
+    ).toEqual(['Q2']);
+  });
+
+  it('reports an archive date that is not a valid date', () => {
+    const dataset = validDataset();
+    dataset.participants = [child('RL-C-001', { archivedOn: '2026-13-40' })];
+    expect(validateDataset(dataset).map((issue) => [issue.code, issue.id])).toContainEqual([
+      'invalid_value',
+      'RL-C-001',
+    ]);
+  });
+});

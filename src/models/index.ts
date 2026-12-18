@@ -1,8 +1,13 @@
+export type * from './changes';
 export type * from './common';
+export type * from './condition';
+export type * from './importing';
 export type * from './participant';
+export type * from './protocol';
 export type * from './questionnaire';
 export type * from './recording';
 export type * from './session';
 export type * from './study';
 export type * from './task';
+export type * from './validation';
 export type * from './workflow';

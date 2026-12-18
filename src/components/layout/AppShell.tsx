@@ -6,6 +6,7 @@ import { Header } from './Header';
 import { MobileDrawer } from './MobileDrawer';
 import { getNavigationItem, getPageTitle, NAVIGATION_GROUP_LABELS } from './navigation';
 import { Sidebar } from './Sidebar';
+import { TemporaryChangesNotice } from './TemporaryChangesNotice';
 
 /** מרוחב זה ומעלה סרגל הניווט מוצג באופן קבוע (טאבלט ומעלה). */
 const PERSISTENT_SIDEBAR_QUERY = '(min-width: 768px)';
@@ -84,6 +85,7 @@ export function AppShell() {
           menuButtonRef={menuButtonRef}
           inert={isDrawerOpen}
         />
+        <TemporaryChangesNotice />
         <main
           ref={mainRef}
           tabIndex={-1}

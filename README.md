@@ -6,21 +6,94 @@ A Hebrew-language (RTL) research management web application for a cognitive
 psychology team studying shared book reading and visual attention in young
 children with Pupil Labs eye tracking.
 
-> **Demo mode.** This is Phase 1 of an incremental project. The application is
-> frontend-only and runs entirely on synthetic, clearly marked demonstration
-> data. It contains no real participant information and connects to no external
-> service.
+> **Demo mode.** The project is developed in phases. The application is
+> frontend-only and is intended for synthetic data only: the built-in, clearly
+> marked demonstration data, or a synthetic file imported in the browser. It
+> contains no real participant information and connects to no external service.
 
 ## What is included
 
 - Hebrew RTL application shell: header, collapsible right-side navigation, and a
   drawer on small screens.
 - Five sections: סקירה כללית, נבדקים, משימות, ייבוא וייצוא, הגדרות.
-- Overview dashboard with six study metrics, a weekly sessions chart (with a
-  table view) and a breakdown of recordings by processing stage.
-- Read-only participant and task lists.
+- Overview dashboard with six study metrics, a "דורש טיפול" list of open
+  issues, progress by workflow stage, a child-by-stage coverage map that opens
+  the participant's details, a weekly sessions chart (each chart has a table
+  view), a breakdown of recordings by processing stage and a data-quality
+  summary (protocol deviations, missing recordings, record consistency).
+- Participant management: a table with one row per child (search by code,
+  sorting, multi-select filters, session selector), an accessible form for
+  adding a participant, and a detail workspace with five tabs – general
+  details, experiment session, recordings, CDI-III questionnaire and data
+  processing.
+- Editing with explicit save and cancel, a warning before unsaved changes are
+  discarded, undo of the most recent change, archiving instead of deletion,
+  and a persistent notice that changes are temporary.
+- Dashboard metrics and attention items that open the participants table with
+  the matching filter.
+- Local import and export, processed in the browser only: a four-step CSV
+  import wizard (file, column mapping, validation, confirmation), four CSV
+  exports, a full JSON backup with validated restore, and a downloadable
+  synthetic CSV template.
+- A read-only task list.
+- A research data model for the study: children and caregivers, sessions,
+  the three experimental conditions, recordings, CDI-III questionnaires and
+  counterbalancing orders.
 - A `StudyRepository` interface with an in-memory implementation, ready to be
   replaced by a secure backend.
+
+## Research data model
+
+The model is documented in [`docs/data-model.md`](docs/data-model.md), which
+includes an entity relationship diagram and a Hebrew data dictionary. In short:
+
+- The **child** is the research participant. Caregivers are companion records
+  and are never counted as children. Twins and siblings share a family
+  identifier.
+- A **session** records the appointment status separately from the child's
+  actual participation, with structured completion and interruption reasons.
+- Every session has **three experimental conditions** (fictional script,
+  Hebrew, English), recorded even when a condition was not presented. Story
+  identity and printed language are separate variables.
+- A condition can have **several recordings**. Each recording tracks file
+  availability, quality review, mapping and AOI annotation independently.
+- **CDI-III** scores are stored as raw values. The application defines no
+  scoring rules, norms or maximum scores.
+- Unavailable values are stored as `null`, never as zero.
+- Protocol deviations and data inconsistencies are **reported, not corrected**:
+  observed data is stored exactly as recorded.
+
+### Editing in the current phase
+
+All edits are held in memory and are lost when the page is reloaded; nothing is
+written to browser storage or sent anywhere. Recordings are managed as
+references and statuses only – there is no video upload. Questionnaire scores
+are stored as entered, with no calculated scores or percentiles, and the
+processing tab shows mapping and annotation statuses without attention metrics.
+
+### Import, export and backup
+
+Files chosen on the ייבוא וייצוא page are read in the browser's memory. They are
+not uploaded, and nothing is written to browser storage.
+
+- **Import** reads a UTF-8 CSV file (with or without a byte order mark) and
+  only the columns on an explicit allowlist: מספר סידורי, מספר נבדק,
+  גיל (בחודשים) ביום הניסוי, מין, ספר ראשון, ספר שני, מילאו שאלון?. Notes, names,
+  contact details and unknown columns are never read, shown or stored.
+  Participant codes stay strings (`007`, `003a`), empty cells stay missing, and
+  existing participants are never changed. Nothing is saved before the explicit
+  confirmation in the last step, and the import can be undone.
+- **Export** produces participant, session, recording and questionnaire CSV
+  files with a UTF-8 byte order mark for Excel and protection against
+  spreadsheet formula injection.
+- **Backup** downloads the whole dataset as JSON with a `schemaVersion`.
+  Restoring validates the file against the permitted model and rejects invalid
+  files in full.
+- While the data in memory has changes that are not in a downloaded backup, the
+  application shows a notice and the browser warns before the page is closed.
+
+Use synthetic files only. The rules and their assumptions are described in
+[`docs/data-model.md`](docs/data-model.md#import-export-and-backup).
 
 ## Requirements
 
@@ -175,11 +248,12 @@ src/
   repositories/   StudyRepository interface and in-memory implementation
   services/       pure business logic and the synthetic data generator
   hooks/          React hooks and context
-  components/     reusable UI (layout, ui, dashboard)
+  components/     reusable UI (layout, ui, dashboard, participants)
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers
 scripts/          build validation run before every deployment
+docs/             project documentation (data model, data dictionary)
 .github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 
@@ -190,7 +264,8 @@ privacy restrictions and the phased development plan.
 
 - No real participant information or research data.
 - No browser storage (`localStorage`, `IndexedDB`, cookies).
-- No analytics, external AI services, or third-party requests.
+- No analytics, external AI services, or third-party requests. Files selected
+  for import are processed in the browser and are never uploaded.
 - No Pupil Labs API integration and no API tokens in this phase.
 - No participant information in URLs or console output.
 

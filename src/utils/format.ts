@@ -6,8 +6,29 @@ export function formatNumber(value: number): string {
   return numberFormatter.format(value);
 }
 
-export function formatPercent(value: number): string {
-  return `${formatNumber(Math.round(value))}%`;
+/** ערך חסר מוצג כקו מפריד ולא כאפס. */
+export const MISSING_VALUE = '–';
+
+/**
+ * ניסוח של כמות בעברית: ליחיד ניסוח מלא ("נבדק אחד"), ולכל כמות אחרת מספר ושם ברבים.
+ */
+export function formatCount(count: number, one: string, many: string): string {
+  return count === 1 ? one : `${formatNumber(count)} ${many}`;
+}
+
+/** אחוז שלם. `null` – אין בסיס לחישוב; מוצג כערך חסר ולא כ-0%. */
+export function formatPercent(value: number | null): string {
+  return value === null ? MISSING_VALUE : `${formatNumber(Math.round(value))}%`;
+}
+
+const decimalFormatter = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+/** גיל בחודשים בדיוק של ספרה עשרונית אחת, למשל 33.4. */
+export function formatAgeMonths(value: number | null): string {
+  return value === null ? MISSING_VALUE : decimalFormatter.format(value);
 }
 
 /** תאריך מלא בתבנית המקובלת בישראל: DD.MM.YYYY. */
@@ -29,8 +50,8 @@ export function formatDuration(totalSeconds: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-/** אחוז שלם בין 0 ל-100. מחזיר 0 כאשר אין בסיס לחישוב. */
-export function toPercent(part: number, total: number): number {
-  if (total <= 0) return 0;
+/** אחוז שלם בין 0 ל-100, או `null` כאשר אין בסיס לחישוב (להבדיל מאפס אחוזים). */
+export function toPercentOrNull(part: number, total: number): number | null {
+  if (total <= 0) return null;
   return Math.min(100, Math.max(0, Math.round((part / total) * 100)));
 }

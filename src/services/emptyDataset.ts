@@ -1,0 +1,17 @@
+import type { DataOrigin, IsoDate, StudyDataset } from '../models';
+import { createStoryCatalogue } from './studyProtocol';
+
+/** מערך נתונים ריק, עם קטלוג ספרי המחקר. משמש כבסיס לייבוא כאשר לא נטענו נתונים. */
+export function createEmptyDataset(asOf: IsoDate, origin: DataOrigin): StudyDataset {
+  return {
+    origin,
+    asOf,
+    stories: createStoryCatalogue(),
+    participants: [],
+    sessions: [],
+    conditions: [],
+    recordings: [],
+    questionnaires: [],
+    tasks: [],
+  };
+}

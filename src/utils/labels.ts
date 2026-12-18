@@ -1,15 +1,36 @@
 import type {
+  AoiAnnotationStatus,
   AttentionKey,
+  BackupErrorCode,
+  ConditionType,
+  CounterbalancingOrder,
+  DataIssueCode,
+  ImportField,
+  ImportFileErrorCode,
+  ImportIssueCode,
+  ImportRowStatus,
+  InterruptionReason,
+  MappingErrorCode,
   MappingStatus,
   ParticipantRole,
   ParticipantStatus,
+  ParticipationStatus,
+  PrintedLanguage,
+  ProtocolDeviationCode,
+  QualityFlag,
   QualityReviewStatus,
   QuestionnaireStatus,
+  RecordingAvailability,
   RecordingStage,
+  ResearchStatus,
+  ResearchStatusReason,
+  SessionCompletionReason,
   SessionStatus,
+  Sex,
   StageState,
   TaskCategory,
   TaskStatus,
+  ValidationErrorCode,
   WorkflowStage,
 } from '../models';
 
@@ -23,6 +44,127 @@ export const PARTICIPANT_STATUS_LABELS: Record<ParticipantStatus, string> = {
   active: 'בתהליך',
   completed: 'סיים/ה',
   withdrawn: 'פרש/ה',
+};
+
+export const SEX_LABELS: Record<Sex, string> = {
+  female: 'בת',
+  male: 'בן',
+  unknown: 'לא ידוע',
+};
+
+/** שמות שפות לפי קוד ISO 639-1. קוד שאינו ברשימה מוצג כפי שהוא. */
+export const LANGUAGE_LABELS: Readonly<Record<string, string>> = {
+  he: 'עברית',
+  en: 'אנגלית',
+  ar: 'ערבית',
+  ru: 'רוסית',
+  am: 'אמהרית',
+  fr: 'צרפתית',
+  es: 'ספרדית',
+};
+
+export function getLanguageLabel(code: string): string {
+  return LANGUAGE_LABELS[code.toLowerCase()] ?? code;
+}
+
+export const SESSION_STATUS_LABELS: Record<SessionStatus, string> = {
+  scheduled: 'מתוכנן',
+  completed: 'הושלם',
+  cancelled: 'בוטל',
+};
+
+export const PARTICIPATION_STATUS_LABELS: Record<ParticipationStatus, string> = {
+  unknown: 'לא ידוע',
+  none: 'ללא השתתפות',
+  partial: 'השתתפות חלקית',
+  full: 'השתתפות מלאה',
+};
+
+export const SESSION_COMPLETION_REASON_LABELS: Record<SessionCompletionReason, string> = {
+  protocol_completed: 'הפרוטוקול הושלם',
+  ended_early: 'המפגש הופסק לפני סיומו',
+  not_started: 'הניסוי לא התחיל',
+  no_show: 'המשפחה לא הגיעה',
+  illness: 'מחלה',
+  family_cancelled: 'בוטל על ידי המשפחה',
+  lab_cancelled: 'בוטל על ידי המעבדה',
+};
+
+export const INTERRUPTION_REASON_LABELS: Record<InterruptionReason, string> = {
+  refused_glasses: 'סירוב להרכיב את המשקפיים',
+  removed_glasses: 'הסרת המשקפיים במהלך הניסוי',
+  child_distress: 'אי־נוחות או בכי',
+  child_fatigue: 'עייפות',
+  loss_of_interest: 'אובדן עניין',
+  caregiver_request: 'בקשת ההורה',
+  technical_failure: 'תקלה טכנית',
+  time_limit: 'מגבלת זמן',
+  other: 'סיבה אחרת',
+};
+
+export const CONDITION_TYPE_LABELS: Record<ConditionType, string> = {
+  fictional_script: 'ספר בכתב מומצא',
+  hebrew: 'ספר בעברית',
+  english: 'ספר באנגלית',
+};
+
+export const PRINTED_LANGUAGE_LABELS: Record<PrintedLanguage, string> = {
+  fictional_script: 'כתב מומצא',
+  hebrew: 'עברית',
+  english: 'אנגלית',
+};
+
+export const COUNTERBALANCING_ORDER_LABELS: Record<CounterbalancingOrder, string> = {
+  A: 'סדר A',
+  B: 'סדר B',
+  C: 'סדר C',
+  D: 'סדר D',
+};
+
+export const RECORDING_AVAILABILITY_LABELS: Record<RecordingAvailability, string> = {
+  available: 'זמינה',
+  pending_transfer: 'ממתינה להעברה',
+  missing: 'הקובץ חסר',
+  corrupted: 'הקובץ פגום',
+};
+
+export const QUALITY_REVIEW_LABELS: Record<QualityReviewStatus, string> = {
+  not_reviewed: 'טרם נבדקה',
+  approved: 'אושרה',
+  requires_review: 'דורשת בדיקה',
+  unusable: 'אינה שמישה',
+};
+
+export const MAPPING_STATUS_LABELS: Record<MappingStatus, string> = {
+  not_started: 'טרם התחיל',
+  in_progress: 'בתהליך',
+  completed: 'הושלם',
+  failed: 'נכשל',
+  not_applicable: 'לא רלוונטי',
+};
+
+export const AOI_ANNOTATION_LABELS: Record<AoiAnnotationStatus, string> = {
+  not_started: 'טרם התחיל',
+  in_progress: 'בתהליך',
+  completed: 'הושלם',
+  not_applicable: 'לא רלוונטי',
+};
+
+export const QUALITY_FLAG_LABELS: Record<QualityFlag, string> = {
+  poor_calibration: 'כיול לקוי',
+  gaze_data_loss: 'אובדן נתוני מבט',
+  glasses_displaced: 'המשקפיים זזו ממקומם',
+  scene_camera_obstructed: 'מצלמת הסצנה הוסתרה',
+  book_out_of_view: 'הספר מחוץ לשדה הצילום',
+  recording_interrupted: 'ההקלטה נקטעה',
+  short_duration: 'הקלטה קצרה',
+  other: 'אחר',
+};
+
+export const QUESTIONNAIRE_STATUS_LABELS: Record<QuestionnaireStatus, string> = {
+  not_sent: 'טרם נשלח',
+  sent: 'נשלח',
+  completed: 'הושלם',
 };
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
@@ -40,14 +182,63 @@ export const TASK_CATEGORY_LABELS: Record<TaskCategory, string> = {
 };
 
 export const RECORDING_STAGE_LABELS: Record<RecordingStage, string> = {
+  unavailable: 'הקובץ אינו זמין',
   pending_review: 'ממתינות לבקרת איכות',
+  requires_review: 'דורשות בדיקה נוספת',
+  unusable: 'אינן שמישות',
   awaiting_mapping: 'אושרו וממתינות למיפוי',
   mapping_in_progress: 'מיפוי בתהליך',
   mapped: 'מיפוי הושלם',
-  rejected: 'נפסלו בבקרת האיכות',
+  mapping_failed: 'המיפוי נכשל',
+  mapping_not_applicable: 'אושרו, מיפוי לא רלוונטי',
 };
 
-/** שם קבוצת צמדים לפי מצב ההשתתפות – לכותרות הקבוצות במטריצה. */
+export const PROTOCOL_DEVIATION_LABELS: Record<ProtocolDeviationCode, string> = {
+  fictional_script_not_first: 'הספר בכתב המומצא לא הוצג ראשון',
+  fictional_script_skipped: 'הספר בכתב המומצא לא הוצג',
+  printed_language_mismatch: 'שפת ההדפסה אינה תואמת את התנאי',
+  unknown_story: 'ספר שאינו בקטלוג המחקר',
+  story_repeated: 'אותו סיפור הוצג בשני התנאים',
+  duplicate_presentation_order: 'שני תנאים באותו מקום בסדר ההצגה',
+  order_differs_from_assignment: 'סדר ההצגה שונה מהסדר שהוקצה',
+};
+
+export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
+  duplicate_id: 'מזהה כפול',
+  duplicate_participant_code: 'קוד נבדק כפול',
+  ambiguous_participant_code: 'קודי נבדק הנבדלים רק באפסים מובילים או בגודל האות',
+  missing_reference: 'הפניה לרשומה שאינה קיימת',
+  caregiver_referenced_as_child: 'הורה מלווה רשום/ה במקום ילד/ה',
+  missing_condition_record: 'חסרה רשומה לתנאי צפוי',
+  duplicate_condition_record: 'רשומה כפולה לאותו תנאי',
+  recording_condition_mismatch: 'הקלטה משויכת לתנאי של מפגש אחר',
+  questionnaire_session_mismatch: 'שאלון משויך למפגש של ילד/ה אחר/ת',
+  invalid_value: 'ערך שאינו תקין',
+  inconsistent_status: 'סטטוסים שאינם מתיישבים זה עם זה',
+};
+
+export const RESEARCH_STATUS_LABELS: Record<ResearchStatus, string> = {
+  archived: 'בארכיון',
+  withdrawn: 'פרש/ה',
+  awaiting_session: 'ממתין/ה לתיאום מפגש',
+  session_scheduled: 'מפגש מתוכנן',
+  needs_attention: 'דורש בדיקה',
+  in_processing: 'בעיבוד',
+  data_complete: 'הנתונים מלאים',
+};
+
+export const RESEARCH_STATUS_REASON_LABELS: Record<ResearchStatusReason, string> = {
+  no_participation: 'המפגש התקיים ללא השתתפות',
+  participation_unknown: 'מידת ההשתתפות לא תועדה',
+  session_cancelled: 'המפגש בוטל ולא תואם מחדש',
+  missing_recording: 'חסרה הקלטה לתנאי שהוצג',
+  mapping_failed: 'מיפוי של הקלטה נכשל',
+  questionnaire_pending: 'שאלון CDI-III טרם הושלם',
+  review_pending: 'הקלטות ממתינות לבקרת איכות',
+  mapping_pending: 'המיפוי טרם הושלם',
+};
+
+/** שם קבוצת ילדים לפי סטטוס הרישום – לכותרות הקבוצות במפת ההתקדמות. */
 export const PARTICIPANT_STATUS_GROUP_LABELS: Record<ParticipantStatus, string> = {
   registered: 'רשומים',
   active: 'בתהליך',
@@ -56,8 +247,8 @@ export const PARTICIPANT_STATUS_GROUP_LABELS: Record<ParticipantStatus, string> 
 };
 
 export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
-  session1: 'מפגש ראשון',
-  session2: 'מפגש שני',
+  session: 'מפגש הניסוי',
+  recordings: 'קובצי הקלטה',
   quality: 'בקרת איכות',
   mapping: 'מיפוי',
   cdi: 'שאלון CDI-III',
@@ -65,8 +256,8 @@ export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
 
 /** שמות קצרים לעמודות צרות. */
 export const WORKFLOW_STAGE_SHORT_LABELS: Record<WorkflowStage, string> = {
-  session1: 'מפגש 1',
-  session2: 'מפגש 2',
+  session: 'מפגש',
+  recordings: 'הקלטות',
   quality: 'בקרה',
   mapping: 'מיפוי',
   cdi: 'CDI-III',
@@ -81,76 +272,133 @@ export const STAGE_STATE_LABELS: Record<StageState, string> = {
   none: 'טרם רלוונטי',
 };
 
-/** תיאור המצב בהקשר של כל שלב – לתוויות, לתיאורי הנגישות ולחלונית הפרטים. */
+/** תיאור המצב בהקשר של כל שלב – לתיאורי הנגישות ולשורת הסיכום במפת ההתקדמות. */
 export const STAGE_STATE_DETAIL_LABELS: Record<WorkflowStage, Record<StageState, string>> = {
-  session1: {
-    done: 'התקיים',
-    active: 'מתוזמן',
+  session: {
+    done: 'התקיים בהשתתפות הילד/ה',
+    active: 'מתוכנן',
     todo: 'ממתין לתיאום',
-    issue: 'בוטל',
-    none: 'לא נקבע',
+    issue: 'בוטל או התקיים ללא השתתפות מתועדת',
+    none: 'לא רלוונטי',
   },
-  session2: {
-    done: 'התקיים',
-    active: 'מתוזמן',
-    todo: 'ממתין לתיאום',
-    issue: 'בוטל',
-    none: 'לא נקבע',
+  recordings: {
+    done: 'זמינים לכל תנאי שהוצג',
+    active: 'בהעברה',
+    todo: 'ממתינים להעברה',
+    issue: 'חסרה הקלטה לתנאי שהוצג',
+    none: 'אין הקלטות',
   },
   quality: {
-    done: 'אושרה',
+    done: 'הושלמה',
     active: 'בבדיקה',
     todo: 'ממתינה לבדיקה',
-    issue: 'נפסלה',
-    none: 'אין הקלטה',
+    issue: 'תנאי ללא הקלטה שמישה',
+    none: 'אין הקלטה זמינה',
   },
   mapping: {
     done: 'הושלם',
     active: 'בתהליך',
     todo: 'טרם התחיל',
-    issue: 'דורש בדיקה',
-    none: 'לא זמין',
+    issue: 'נכשל',
+    none: 'אין הקלטה מאושרת',
   },
   cdi: {
     done: 'הושלם',
     active: 'נשלח להורה',
     todo: 'טרם נשלח',
     issue: 'דורש בדיקה',
-    none: 'אין שאלון',
+    none: 'אין רשומת שאלון',
   },
 };
 
 export const ATTENTION_LABELS: Record<AttentionKey | 'tasks_due', { title: string; unit: string }> =
   {
-    quality_pending: { title: 'הקלטות הממתינות לבקרת איכות', unit: 'הקלטות' },
-    missing_recording: { title: 'מפגשים שהתקיימו ללא הקלטה', unit: 'מפגשים' },
-    quality_rejected: { title: 'הקלטות שנפסלו בבקרת האיכות', unit: 'הקלטות' },
+    review_pending: { title: 'הקלטות הממתינות לבקרת איכות', unit: 'הקלטות' },
+    missing_recording: { title: 'תנאים שהוצגו ואין להם קובץ הקלטה זמין', unit: 'תנאים' },
+    quality_unusable: { title: 'הקלטות שנמצאו לא שמישות', unit: 'הקלטות' },
+    mapping_failed: { title: 'הקלטות שהמיפוי שלהן נכשל', unit: 'הקלטות' },
     mapping_waiting: { title: 'הקלטות מאושרות הממתינות למיפוי', unit: 'הקלטות' },
-    cdi_incomplete: { title: 'שאלוני CDI-III שטרם הושלמו', unit: 'שאלונים' },
-    unscheduled: { title: 'צמדים רשומים ללא מפגש מתוזמן', unit: 'צמדים' },
+    cdi_incomplete: { title: 'שאלוני CDI-III שטרם הושלמו לאחר המפגש', unit: 'ילדים' },
+    unscheduled: { title: 'ילדים רשומים שטרם תואם להם מפגש', unit: 'ילדים' },
     tasks_due: { title: 'משימות שמועד היעד שלהן קרוב או חלף', unit: 'משימות' },
   };
 
-export const QUALITY_REVIEW_LABELS: Record<QualityReviewStatus, string> = {
-  pending: 'ממתינה לבדיקה',
-  approved: 'אושרה',
-  rejected: 'נפסלה',
+export const VALIDATION_ERROR_LABELS: Record<ValidationErrorCode, string> = {
+  required: 'שדה חובה.',
+  invalid_identifier: 'יש להזין מזהה בלבד: אותיות לטיניות, ספרות, מקף או קו תחתון.',
+  too_long: 'הערך ארוך מדי.',
+  duplicate_code: 'קוד הנבדק כבר קיים במערכת.',
+  ambiguous_code: 'קיים קוד נבדק הנבדל מקוד זה רק באפסים מובילים או בגודל האות.',
+  invalid_date: 'התאריך אינו תקין.',
+  invalid_number: 'יש להזין מספר, או להשאיר את השדה ריק אם הערך אינו ידוע.',
+  must_be_positive: 'הערך חייב להיות גדול מאפס.',
+  must_not_be_negative: 'הערך אינו יכול להיות שלילי.',
+  must_be_whole: 'יש להזין מספר שלם.',
+  percent_out_of_range: 'האחוז חייב להיות בין 0 ל־100.',
+  percent_total: 'סכום אחוזי החשיפה חייב להיות 100, או פחות כאשר חלק מהאחוזים לא דווחו.',
+  duplicate_language: 'השפה כבר מופיעה ברשימה.',
 };
 
-export const MAPPING_STATUS_LABELS: Record<MappingStatus, string> = {
-  not_started: 'טרם התחיל',
-  in_progress: 'בתהליך',
-  completed: 'הושלם',
+/** שמות השדות המותרים לייבוא, כפי שהם מופיעים בגיליון של המעבדה. */
+export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
+  serialNumber: 'מספר סידורי',
+  participantCode: 'מספר נבדק',
+  ageMonths: 'גיל (בחודשים) ביום הניסוי',
+  sex: 'מין',
+  firstBook: 'ספר ראשון (שם הספר + שפה)',
+  secondBook: 'ספר שני (שם הספר + שפה)',
+  questionnaireCompleted: 'מילאו שאלון?',
 };
 
-export const SESSION_STATUS_LABELS: Record<SessionStatus, string> = {
-  scheduled: 'מתוזמן',
-  completed: 'התקיים',
-  cancelled: 'בוטל',
+export const MAPPING_ERROR_LABELS: Record<MappingErrorCode, string> = {
+  required_not_mapped: 'שדה חובה. יש לבחור את העמודה שמכילה אותו.',
+  column_mapped_twice: 'העמודה נבחרה ליותר משדה אחד.',
 };
 
-export const QUESTIONNAIRE_STATUS_LABELS: Record<QuestionnaireStatus, string> = {
-  not_sent: 'טרם נשלח',
-  sent: 'נשלח להורה',
-  completed: 'הושלם',
+export const IMPORT_FILE_ERROR_LABELS: Record<ImportFileErrorCode, string> = {
+  not_csv: 'הקובץ אינו קובץ CSV. יש לשמור את הגיליון בתבנית CSV (UTF-8) ולבחור אותו מחדש.',
+  too_large: 'הקובץ גדול מדי. הגודל המרבי לייבוא הוא 2MB.',
+  not_utf8: 'הקובץ אינו מקודד ב-UTF-8. יש לשמור אותו בתבנית CSV UTF-8 ולנסות שוב.',
+  empty: 'הקובץ ריק.',
+  no_data_rows: 'בקובץ יש שורת כותרות בלבד, ללא שורות נתונים.',
+  too_many_rows: 'בקובץ יש יותר מדי שורות. אפשר לייבא עד 5,000 שורות בקובץ אחד.',
+  read_failed: 'לא ניתן היה לקרוא את הקובץ. אפשר לנסות שוב.',
+};
+
+/** ההודעות מתארות את סוג הממצא בלבד, ואינן כוללות את תוכן התא. */
+export const IMPORT_ISSUE_LABELS: Record<ImportIssueCode, string> = {
+  malformed_row: 'מבנה השורה פגום (מירכאות שאינן סגורות)',
+  missing_code: 'חסר מספר נבדק',
+  invalid_code: 'מספר הנבדק אינו בתבנית מותרת (אותיות לטיניות, ספרות, מקף וקו תחתון)',
+  duplicate_in_file: 'מספר הנבדק מופיע בשורה קודמת בקובץ',
+  ambiguous_code_in_file: 'מספר הנבדק נבדל ממספר אחר בקובץ רק באפסים מובילים או בגודל האות',
+  ambiguous_code_existing: 'מספר הנבדק נבדל מקוד של נבדק קיים רק באפסים מובילים או בגודל האות',
+  age_not_a_number: 'הגיל אינו מספר – נשמר כחסר',
+  age_not_positive: 'הגיל אינו מספר חיובי – נשמר כחסר',
+  sex_unrecognized: 'ערך המין לא זוהה – נשמר כ"לא ידוע"',
+  first_book_unrecognized: 'הספר הראשון לא זוהה – נשמר כחסר',
+  second_book_unrecognized: 'הספר השני לא זוהה – נשמר כחסר',
+  first_book_dash: 'בספר הראשון מופיע מקף – ההשתתפות וההקלטה אינן ידועות',
+  second_book_dash: 'בספר השני מופיע מקף – ההשתתפות וההקלטה אינן ידועות',
+  books_same_language: 'שני הספרים באותה שפה',
+  books_same_story: 'אותו ספר מופיע פעמיים',
+  questionnaire_unrecognized: 'ערך השאלון לא זוהה – מצב השאלון נשמר כלא ידוע',
+};
+
+export const IMPORT_ROW_STATUS_LABELS: Record<ImportRowStatus, string> = {
+  ready: 'תקין – ייובא',
+  review: 'דורש בדיקה',
+  existing: 'נבדק קיים – לא ישתנה',
+  duplicate: 'כפול בקובץ – לא ייובא',
+  conflict: 'קוד לא חד-משמעי – לא ייובא',
+  invalid: 'לא תקין – לא ייובא',
+};
+
+export const BACKUP_ERROR_LABELS: Record<BackupErrorCode, string> = {
+  too_large: 'קובץ הגיבוי גדול מדי.',
+  not_json: 'הקובץ אינו קובץ JSON תקין.',
+  not_a_backup: 'הקובץ אינו קובץ גיבוי של מעבדת הקריאה.',
+  unsupported_version: 'גרסת קובץ הגיבוי אינה נתמכת בגרסה זו של המערכת.',
+  invalid_structure:
+    'מבנה קובץ הגיבוי אינו תואם את מבנה הנתונים המותר. הקובץ נדחה במלואו ודבר לא נטען.',
 };
