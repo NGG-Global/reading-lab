@@ -48,8 +48,9 @@ export default defineConfig([
     },
   },
   {
-    files: ['eslint.config.js'],
+    // סקריפטים של Node (בדיקת ה-build לפני פרסום) – כאן פלט ל-console הוא הממשק עצמו.
+    files: ['eslint.config.js', 'scripts/**/*.mjs'],
     extends: [js.configs.recommended],
-    languageOptions: { globals: globals.node },
+    languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: globals.node },
   },
 ]);

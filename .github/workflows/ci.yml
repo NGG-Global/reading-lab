@@ -1,10 +1,10 @@
 name: CI
 
+# Checks pushes to development branches. Pull requests and main are covered by pages.yml.
 on:
   push:
     branches-ignore:
       - main
-  pull_request:
 
 permissions:
   contents: read
@@ -17,13 +17,17 @@ jobs:
   verify:
     name: Lint, test and build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npm run lint
       - run: npm run test
       - run: npm run build
+      - run: npm run validate:dist

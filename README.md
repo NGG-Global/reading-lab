@@ -22,7 +22,7 @@ children with Pupil Labs eye tracking.
 
 ## Requirements
 
-- Node.js 22 or later
+- Node.js 24 LTS (the version in `.nvmrc`, used by CI). Node.js 22 also works.
 - npm 10 or later
 
 ## Setup
@@ -46,51 +46,124 @@ dataset. Data is held in memory only and disappears when the page is reloaded.
 ## Testing and quality checks
 
 ```bash
-npm run lint    # ESLint, including the project's privacy rules
-npm run test    # unit and component tests (Vitest)
-npm run build   # TypeScript type-check followed by a production build
+npm run lint            # ESLint, including the project's privacy rules
+npm run test            # unit and component tests (Vitest)
+npm run build           # TypeScript type-check followed by a production build
+npm run validate:dist   # checks that dist/ is safe to publish (run after build)
 ```
 
 `npm run test:watch` runs the tests in watch mode during development.
-
-The same three checks run in GitHub Actions on every push and pull request
-(`.github/workflows/ci.yml`).
 
 ## Production build
 
 ```bash
 npm run build     # output in dist/
-npm run preview   # serve dist/ locally to check the production build
+npm run preview   # serves dist/ at http://localhost:4173/reading-lab/
 ```
 
-The production build includes a Content-Security-Policy that limits every
-request to the site's own origin.
+The preview uses the same `/reading-lab/` sub-path as GitHub Pages, so it is the
+closest local equivalent of the published site.
 
 ## Deployment to GitHub Pages
 
-The app is a static site and is prepared for GitHub Pages:
+The site is published at **https://ngg-global.github.io/reading-lab/** by the
+workflow in `.github/workflows/pages.yml`.
 
-- Routing is hash-based (`#/participants`), so no server rewrite rules are needed.
-- Assets use relative paths (`base: './'`), so the build works under
-  `https://<owner>.github.io/<repository>/` without further configuration.
+### How it works
 
-### Automatic deployment
+| Event                         | What runs                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| Pull request                  | `npm ci`, lint, test, build, build validation. Nothing is published.      |
+| Push to `main`                | The same checks, then `dist/` is uploaded and deployed to GitHub Pages.   |
+| Manual run (Actions tab)      | Same as a push to `main`, when started from `main`.                       |
+| Push to a development branch  | `.github/workflows/ci.yml` runs the same checks. Nothing is published.    |
 
-`.github/workflows/deploy.yml` builds and publishes the site whenever `main` is
-updated, or on manual dispatch. One-time setup:
+A deployment happens only if every check passes. The steps are:
 
-1. In the repository, open **Settings → Pages**.
-2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
-3. Merge to `main` (or run the workflow manually from the **Actions** tab).
+1. **Validate** – lint and tests.
+2. **Build** – `npm run build`, using the base path GitHub Pages reports for the
+   site.
+3. **Validate the build** – `npm run validate:dist` (see below).
+4. **Upload** – only the `dist/` directory is uploaded as the Pages artifact.
+5. **Deploy** – the official `actions/deploy-pages` action publishes it.
 
-### Before publishing
+The workflow uses only official GitHub actions. Its default permission is
+read-only access to the repository; the deploy job alone receives `pages: write`
+and `id-token: write`. No secrets are passed to any step.
 
-To the best of our knowledge, a GitHub Pages site is publicly reachable even
-when its repository is private, unless the organisation's plan provides access
-control for Pages – please confirm this against your organisation's GitHub plan
-before enabling Pages. The current build contains synthetic data only, so publishing it
-discloses nothing sensitive. Review access settings again before any phase that
-introduces real study data – such data must not be served from GitHub Pages.
+### One-time setup
+
+In the repository, open **Settings → Pages** and set **Build and deployment →
+Source** to **GitHub Actions**. (Already done for this repository.)
+
+### Base path and routing
+
+- The site lives under the repository name, so assets are built with the base
+  path `/reading-lab/`. The value comes from the `homepage` field in
+  `package.json`; during deployment the workflow overrides it with the path
+  GitHub Pages itself reports, so a repository rename or a custom domain does
+  not break asset URLs. If the repository is renamed, update `homepage` as well.
+- Routing is hash-based (`/reading-lab/#/participants`). The server only ever
+  serves `index.html`, so refreshing or bookmarking any page works without
+  server configuration.
+- A static `404.html` covers mistyped addresses and links back to the app.
+- Study data is held in memory only. After a refresh the page stays the same but
+  the demo data must be loaded again – this is intentional (see Privacy).
+
+### Build validation
+
+`scripts/validate-dist.mjs` runs after every build in CI and fails the workflow
+before anything is uploaded if `dist/`:
+
+- contains any file type outside a short allow-list (`.html`, `.js`, `.css`,
+  `.svg`, `.woff`, `.woff2`) – this blocks data files (`.csv`, `.xlsx`, `.json`,
+  …), audio, video and images, archives, documents, source maps and credential
+  files;
+- contains hidden files (such as `.env`) or symbolic links;
+- contains a file over 2 MB, or more than 10 MB in total;
+- contains, in any text file, a source-map reference, a recognisable credential
+  (private key, GitHub / AWS / Google / Slack token, JWT, bearer token), an
+  e-mail address, or a reference to the Pupil Labs cloud service;
+- has an `index.html` without a Content-Security-Policy, with an external
+  reference, or with an asset reference that is missing or outside the base path.
+
+The check reduces the risk of accidental publication; it does not replace
+review. Pattern-based scanning cannot recognise every secret or every piece of
+personal data.
+
+In addition, the build itself never loads `.env` files, exposes only variables
+prefixed `READING_LAB_PUBLIC_`, and does not generate source maps.
+
+### Verifying a deployment
+
+1. Open the repository's **Actions** tab and select the **Pages** workflow.
+2. Open the latest run for `main`. Both jobs – *Validate and build* and
+   *Deploy to GitHub Pages* – should be green.
+3. The *Deploy to GitHub Pages* job shows the site address. Open it.
+4. Load the demo data, visit each section, and refresh on a section such as
+   `#/settings` to confirm the page reloads in place.
+
+### Troubleshooting
+
+| Symptom | Likely cause and fix |
+| ------- | -------------------- |
+| *Read the GitHub Pages configuration* fails with "Get Pages site failed" | Pages is not enabled, or its source is not **GitHub Actions**. Fix it under Settings → Pages, then re-run the workflow. If the repository is private and the error mentions "Resource not accessible by integration", add `pages: read` to the build job's permissions. |
+| *Deploy* fails with a message about environment protection rules or a branch not being allowed | By default the `github-pages` environment accepts deployments from the default branch only. Check Settings → Environments → github-pages → Deployment branches. |
+| *Validate the build* fails | Read the listed problems – each names the file and the reason. Remove the file or the offending content. Add a file type to the allow-list in `scripts/validate-dist.mjs` only after confirming it cannot carry research data. |
+| *Validate the build* reports an asset "not under the expected base path" | The build and the validation used different base paths. Check the `homepage` field in `package.json` against the real site address. |
+| The site opens as a blank page; the browser console shows 404 errors for `/assets/...` | The base path does not match the address the site is served from. Compare the site URL with `homepage` in `package.json` and redeploy. |
+| The workflow succeeded but the tablet still shows the old version | Browser cache. Reload the page, or open the site in a private/incognito tab. A new deployment can take a minute or two to become visible. |
+| A page shows "עדיין אין נתונים להצגה" after a refresh | Expected. Data is kept in memory only; load the demo data again. |
+| Opening `/reading-lab/participants` shows the 404 page | Addresses need the hash: `/reading-lab/#/participants`. |
+| A pull request from a fork shows no deployment | Expected. Pull requests are validated only; deployment happens from `main`. |
+| `npm ci` fails in CI | `package-lock.json` is out of step with `package.json`. Run `npm install` locally and commit the updated lock file. |
+
+### Before publishing real data
+
+The repository is currently public, and a GitHub Pages site is publicly
+reachable. The current build contains synthetic data only. Real study data must
+never be served from GitHub Pages; review hosting and access control before any
+phase that introduces it.
 
 ## Project structure
 
@@ -104,6 +177,8 @@ src/
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers
+scripts/          build validation run before every deployment
+.github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 
 See [CLAUDE.md](./CLAUDE.md) for architecture details, coding conventions,
@@ -117,5 +192,6 @@ privacy restrictions and the phased development plan.
 - No Pupil Labs API integration and no API tokens in this phase.
 - No participant information in URLs or console output.
 
-These rules are enforced by lint rules, tests and the build's
-Content-Security-Policy, and are described in full in `CLAUDE.md`.
+These rules are enforced by lint rules, tests, the build's
+Content-Security-Policy and the pre-deployment build validation, and are
+described in full in `CLAUDE.md`.

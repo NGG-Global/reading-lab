@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Reading Lab – מערכת לניהול מחקר על קריאה משותפת וקשב חזותי בקרב ילדים צעירים",
+  "homepage": "https://ngg-global.github.io/reading-lab/",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -14,7 +15,8 @@
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "validate:dist": "node scripts/validate-dist.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-hebrew": "^5.3.1",

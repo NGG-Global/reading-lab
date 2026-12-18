@@ -37,10 +37,12 @@ npm run dev        # development server
 npm run lint       # ESLint (includes privacy rules, see below)
 npm run test       # Vitest, single run
 npm run build      # type-check, then production build into dist/
-npm run preview    # serve the production build locally
+npm run validate:dist  # check that dist/ is safe to publish (run after build)
+npm run preview    # serve the production build at /reading-lab/, as on GitHub Pages
 ```
 
-All four of lint, test and build must pass before every commit.
+Lint, test, build and `validate:dist` must all pass before every commit.
+CI uses the Node.js version in `.nvmrc` (24 LTS).
 
 ## Architecture
 
@@ -57,6 +59,7 @@ src/
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
   tests/          All tests and test helpers.
+scripts/          Node scripts run in CI (build validation) and their tests.
 ```
 
 Dependency direction: `pages → components → hooks → services → repositories → models`.
@@ -81,8 +84,28 @@ Lower layers never import from higher ones. `utils` may be used anywhere.
 Hash-based routes: `#/`, `#/participants`, `#/tasks`, `#/import-export`,
 `#/settings`. Navigation entries live in `src/components/layout/navigation.ts`;
 add a page by adding an entry there and a `<Route>` in `src/App.tsx`.
-`vite.config.ts` uses `base: './'`, so the build works under any GitHub Pages
-sub-path.
+The production build uses the base path `/reading-lab/`, taken from the
+`homepage` field in `package.json` (the deployment workflow overrides it with the
+path GitHub Pages reports). Reference public assets with a leading slash in
+`index.html` (`/favicon.svg`) so Vite applies the base path; never hard-code
+`/reading-lab/` in source.
+
+## Deployment
+
+- `.github/workflows/pages.yml` validates pull requests and, on pushes to `main`,
+  builds, validates and deploys `dist/` to GitHub Pages
+  (https://ngg-global.github.io/reading-lab/). `.github/workflows/ci.yml` runs the
+  same checks on development branches.
+- Workflows use official `actions/*` actions only, read-only permissions by
+  default, and no secrets. Keep it that way.
+- `scripts/validate-dist.mjs` is the last gate before publication. It allow-lists
+  file types and scans for secrets, source maps and personal data. Do not weaken
+  it to make a build pass: extend the allow-list only after confirming the new
+  file type cannot carry research data, and add a test in
+  `scripts/validate-dist.test.mjs` for every rule change.
+- The build never loads `.env` files (`envDir: false`), exposes only
+  `READING_LAB_PUBLIC_*` variables, and produces no source maps.
+- The published site is public. Real study data must never be deployed to it.
 
 ## Privacy and research-data restrictions
 
@@ -105,7 +128,8 @@ explicit decision by the research team, not a code change alone.
 6. **No external services.** No analytics, no telemetry, no external AI services,
    no font or script CDNs, no uploading of user files. The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
-   request to the site's own origin.
+   request to the site's own origin, and `scripts/validate-dist.mjs` blocks
+   publication of data files, media, secrets and source maps.
 7. **No Pupil Labs API integration and no API tokens** in this phase. Never
    commit secrets; `.env*` files are git-ignored.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
