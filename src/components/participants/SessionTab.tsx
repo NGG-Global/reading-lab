@@ -1,5 +1,6 @@
 import { CalendarPlus } from 'lucide-react';
 import { useMemo } from 'react';
+import { useCanEdit } from '../../hooks/useWorkspace';
 import type { StudyDataset } from '../../models';
 import type { ParticipantTableRow } from '../../services/participantTable';
 import { createNewSessionDraft, createSessionDraft } from '../../services/sessionEditing';
@@ -33,6 +34,7 @@ export function SessionTab({
   onSaved,
   onDirtyChange,
 }: SessionTabProps) {
+  const canEdit = useCanEdit();
   const view = row.sessions.find((candidate) => candidate.session.id === sessionId) ?? null;
   const newDraft = useMemo(() => createNewSessionDraft(''), []);
   const existingDraft = useMemo(
@@ -40,7 +42,7 @@ export function SessionTab({
     [view, dataset.conditions],
   );
 
-  if (isCreating) {
+  if (isCreating && canEdit) {
     return (
       <div className="space-y-5">
         <p className="text-sm font-semibold text-ink">מפגש חדש</p>
@@ -59,20 +61,24 @@ export function SessionTab({
     );
   }
 
-  const createButton = (
+  const createButton = canEdit ? (
     <Button icon={<CalendarPlus size={16} aria-hidden="true" />} onClick={onStartCreating}>
       יצירת מפגש
     </Button>
-  );
+  ) : null;
 
   if (!view || !existingDraft) {
     return (
       <div className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center">
         <p className="text-sm font-semibold text-ink">לא נרשמו מפגשים</p>
-        <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-ink-2">
-          אפשר ליצור מפגש מתוכנן, ולעדכן אותו לאחר שהתקיים.
-        </p>
-        <div className="mt-4">{createButton}</div>
+        {createButton ? (
+          <>
+            <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-ink-2">
+              אפשר ליצור מפגש מתוכנן, ולעדכן אותו לאחר שהתקיים.
+            </p>
+            <div className="mt-4">{createButton}</div>
+          </>
+        ) : null}
       </div>
     );
   }

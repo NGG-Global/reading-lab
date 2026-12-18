@@ -1,3 +1,4 @@
+import { useCanEdit } from '../../hooks/useWorkspace';
 import { Button } from '../ui/Button';
 
 interface FormActionsProps {
@@ -18,6 +19,9 @@ export function FormActions({
   saveLabel = 'שמירה',
   onCancel,
 }: FormActionsProps) {
+  const canEdit = useCanEdit();
+  // לקריאה בלבד: אין שמירה ואין ביטול. ההסבר מוצג פעם אחת בחלונית הנבדק.
+  if (!canEdit) return null;
   return (
     <div className="space-y-3 border-t border-line pt-4">
       {hasErrors ? (

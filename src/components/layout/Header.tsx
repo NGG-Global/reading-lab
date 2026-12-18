@@ -1,7 +1,7 @@
-import { HardDrive, Menu } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import type { Ref } from 'react';
-import { DemoModeBadge } from '../DemoModeBadge';
 import { Brand } from './Brand';
+import { WorkspaceHeaderStatus } from './WorkspaceHeaderStatus';
 
 interface HeaderProps {
   pageTitle: string;
@@ -59,16 +59,7 @@ export function Header({
           </h1>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <p
-            className="hidden h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 lg:inline-flex"
-            title="הנתונים נשמרים בזיכרון הדפדפן בלבד; אין חיבור לשרת או ל-Pupil Cloud"
-          >
-            <HardDrive size={14} className="text-ink-3" aria-hidden="true" />
-            ללא חיבור לשרת
-          </p>
-          <DemoModeBadge />
-        </div>
+        <WorkspaceHeaderStatus />
       </div>
     </header>
   );

@@ -2,6 +2,7 @@ import { FilterX, Search, SlidersHorizontal, Undo2, UserPlus } from 'lucide-reac
 import { useId, useMemo, useState } from 'react';
 import { useParticipantFilters } from '../../hooks/useParticipantFilters';
 import { useStudyData } from '../../hooks/useStudyData';
+import { useCanEdit } from '../../hooks/useWorkspace';
 import type { StudyDataset } from '../../models';
 import {
   buildParticipantTableRows,
@@ -28,6 +29,7 @@ interface ParticipantsWorkspaceProps {
 export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
   const { filters, setFilters, sort, setSort } = useParticipantFilters();
   const { lastChange, undoLastChange, isBusy, actionError } = useStudyData();
+  const canEdit = useCanEdit();
   const searchId = useId();
   const filtersPanelId = useId();
 
@@ -101,15 +103,17 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
         >
           ניקוי כל הסינונים
         </Button>
-        <Button
-          variant="primary"
-          icon={<UserPlus size={18} aria-hidden="true" />}
-          onClick={() => {
-            setIsAdding(true);
-          }}
-        >
-          הוספת נבדק
-        </Button>
+        {canEdit ? (
+          <Button
+            variant="primary"
+            icon={<UserPlus size={18} aria-hidden="true" />}
+            onClick={() => {
+              setIsAdding(true);
+            }}
+          >
+            הוספת נבדק
+          </Button>
+        ) : null}
       </div>
 
       {isFiltersOpen ? (
@@ -155,7 +159,9 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
           <p className="mt-1 text-sm text-ink-2">
             {hasCriteria
               ? 'אפשר לשנות את החיפוש או לנקות את הסינונים.'
-              : 'אפשר להוסיף נבדק באמצעות הכפתור "הוספת נבדק".'}
+              : canEdit
+                ? 'אפשר להוסיף נבדק באמצעות הכפתור "הוספת נבדק".'
+                : 'במחקר זה עדיין אין נבדקים רשומים.'}
           </p>
         </div>
       ) : (
@@ -171,7 +177,7 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
         />
       )}
 
-      {isAdding ? (
+      {isAdding && canEdit ? (
         <AddParticipantDialog
           dataset={dataset}
           researcherIds={researcherIds}

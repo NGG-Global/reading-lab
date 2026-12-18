@@ -9,15 +9,19 @@ Daniel Test (repository name: `reading-lab`) is a Hebrew-language research
 management web application for a cognitive psychology team studying shared book reading and
 visual attention in young children, using Pupil Labs eye tracking.
 
-The project is developed incrementally. The application itself is still
-frontend-only: only synthetic data may be used (the built-in demonstration data
-or a synthetic file imported in the browser), it is clearly marked, and it is
+The project is developed incrementally. Without build configuration the
+application is the frontend-only demonstration: clearly marked synthetic data,
 held in memory. The research data model is documented in `docs/data-model.md` –
 read it before changing anything under `src/models/` or `src/services/`.
 
 Supabase was selected as the backend. Its database is designed in `supabase/`
 and documented in `docs/database-schema.md` – read that before changing any SQL.
-The application is **not connected** to it yet.
+Phase 7 connects the application to it when the build is configured: email and
+password sign-in, access through an active study membership, and **read-only**
+access to the authorized study. Read `docs/authentication.md` before changing
+anything under `src/components/auth/`, the Supabase repositories or the build
+configuration. The database may hold synthetic data only until the security and
+ethics review has approved real data.
 
 ## Tech stack
 
@@ -29,6 +33,7 @@ The application is **not connected** to it yet.
 | Icons     | Lucide React                                                  |
 | Charts    | Recharts (lazy-loaded)                                        |
 | Files     | Papa Parse (CSV), Zod (validation); import page lazy-loaded   |
+| Backend   | `@supabase/supabase-js` (Auth + Data API), loaded lazily and only in configured builds |
 | Tests     | Vitest, Testing Library, jsdom                                |
 | Lint      | ESLint 10 with typescript-eslint (type-checked rules)         |
 | Fonts     | Heebo (variable) for the UI, IBM Plex Mono for identifiers – both bundled locally via `@fontsource` |
@@ -44,7 +49,10 @@ npm run dev        # development server
 npm run lint       # ESLint (includes privacy rules, see below)
 npm run test       # Vitest, single run
 npm run build      # type-check, then production build into dist/
-npm run validate:dist  # check that dist/ is safe to publish (run after build)
+                   # (demo-only, unless VITE_SUPABASE_URL and
+                   #  VITE_SUPABASE_PUBLISHABLE_KEY are both set)
+npm run validate:dist  # check that dist/ is safe to publish (run after build;
+                       # set VITE_SUPABASE_URL as for the build)
 npm run preview    # serve the production build at /reading-lab/, as on GitHub Pages
 npm run build:supabase-setup  # regenerate supabase/setup.sql from the migrations
 npm run test:db    # database tests on a disposable local PostgreSQL (not in CI)
@@ -57,11 +65,18 @@ CI uses the Node.js version in `.nvmrc` (24 LTS).
 
 ```
 src/
+  main.tsx        Chooses the application mode (the only place that does).
+  App.tsx         Renders the mode: demo-only, configuration error, or database
+                  (AuthProvider + AuthGate).
+  ResearchApp.tsx The research interface (providers + routes), mounted per session.
   models/         Domain types only. No logic, no React.
-  repositories/   StudyRepository interface + InMemoryStudyRepository.
+  repositories/   StudyRepository and AuthRepository interfaces; InMemoryStudyRepository;
+                  Supabase implementations (read-only), imported only by
+                  createSupabaseServices.ts, which main.tsx loads lazily.
   services/       Pure functions over models (summaries, sorting, demo data).
   hooks/          React hooks and the study-data context.
   components/     Reusable UI.
+    auth/           AuthProvider, AuthGate, sign-in and access screens.
     brand/          Logo (vector paths traced from the original), loader, empty-state motif.
     layout/         App shell: sidebar, header, mobile drawer, navigation config.
     ui/             Generic primitives (Button, Card, Badge, Modal, Tabs, Field, ...).
@@ -76,11 +91,13 @@ scripts/          Node scripts run in CI (build validation, setup.sql generator)
                   and their tests; `test-database.sh` for local database tests.
 supabase/         Database: migrations, generated setup.sql, bootstrap example, tests.
 docs/             Project documentation (`data-model.md`, `database-schema.md`,
-                  `supabase-setup.md`).
+                  `supabase-setup.md`, `authentication.md`).
 ```
 
-Dependency direction: `pages → components → hooks → services → repositories → models`.
-Lower layers never import from higher ones. `utils` may be used anywhere.
+Dependency direction: `App/ResearchApp → pages → components → hooks → services →
+repositories → models`. Lower layers never import from higher ones (`AuthGate`
+receives the research interface as a render function for that reason). `utils`
+may be used anywhere.
 
 ### Research data model
 
@@ -121,11 +138,15 @@ The rules below are binding.
   (`src/repositories/StudyRepository.ts`). Every method is asynchronous so a
   network-backed implementation can replace the in-memory one without changing
   any signature.
-- The implementation is chosen in exactly one place: `src/main.tsx`.
-  `App` receives it as a prop; `StudyDataProvider` exposes it to the tree through
-  `useStudyData()`.
+- The implementation is chosen in exactly one place: `src/main.tsx`, which
+  passes an `AppMode` to `App`. In database mode `AuthProvider` creates one
+  repository per authorized session through `DatabaseServices`; the demo
+  repository is created only when the user opens demo mode explicitly.
+  `StudyDataProvider` exposes the active repository through `useStudyData()`.
 - Components never construct a repository and never import
-  `InMemoryStudyRepository` directly.
+  `InMemoryStudyRepository` or a Supabase implementation directly.
+- Session-scoped repositories implement `dispose()`. It is called whenever the
+  session ends, so a late response can never reach the interface.
 - Derived figures (dashboard metrics, table rows) are computed by pure functions
   in `services/` and unit-tested there, not inside components.
 - The dashboard's workflow stages, coverage map and "דורש טיפול" list are derived
@@ -197,6 +218,42 @@ backup"). The points below are binding.
 - `dataset.origin` is `synthetic` or `imported`; pages show
   `<DataOriginNotice>` accordingly.
 
+### Authentication and access (Phase 7)
+
+Full description: `docs/authentication.md`. The points below are binding.
+
+- **Configuration.** Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`,
+  GitHub Actions repository variables passed to the build step in `pages.yml`.
+  They are validated by `utils/supabaseConfig.ts` and embedded as the `define`
+  constants `__SUPABASE_URL__` / `__SUPABASE_PUBLISHABLE_KEY__`; do not read them
+  through `import.meta.env`. Both unset → demo-only build without Supabase code;
+  one missing or any invalid value (secret key, legacy JWT key, URL with a path)
+  → the build fails. Never put a service-role key, secret key, database password
+  or Pupil Labs token in the frontend, a variable, or the repository.
+- **Content-Security-Policy.** Built by `utils/contentSecurityPolicy.ts`; the
+  configured project origin is added to `connect-src` only. Do not relax any
+  other directive. `validate-dist.mjs` enforces this.
+- **Authentication alone grants nothing.** Access requires an active
+  `study_members` row in a study the database returns (`resolveStudyAccess`).
+  Anonymous users are never authorized. No public registration, magic link,
+  OAuth or password reset in the application.
+- **Sessions in memory only:** `persistSession: false`, `detectSessionInUrl:
+  false`. Never add a storage adapter. Research data lives only in React state
+  under `ResearchApp`, which is remounted for every session.
+- **Sign-out, expired session, revoked access** all dispose the repository and
+  unmount the research interface before anything else. Sign-out uses
+  `scope: 'local'`.
+- **No automatic fallback.** A failed database request shows an error with a
+  retry; it never loads demo data. Demo mode opens only from the sign-in screen,
+  on request, with its own in-memory repository and the demo-mode indicator.
+- **Read-only database mode.** `SupabaseStudyRepository` rejects writes; the
+  interface hides editing, archiving, import, export and restore when
+  `useCanEdit()` is false. Do not enable writing without the decisions listed in
+  `docs/authentication.md`.
+- **Display name** is the researcher code; names and email addresses are never
+  shown or kept in state.
+- Error messages are generic and never quote values, tokens or addresses.
+
 ### Database (Supabase)
 
 Design, role model and open decisions: `docs/database-schema.md`. Manual setup
@@ -227,9 +284,10 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   deviating from the protocol.
 - **Every rule change needs a test** in `supabase/tests/rls-tests.sql`, run with
   `npm run test:db`. Tests use synthetic fixtures and roll back.
-- The frontend must not be connected to Supabase, and the
-  Content-Security-Policy must not be relaxed, without the review noted under
-  Phase 7.
+- The frontend reaches Supabase only through `createSupabaseServices` with the
+  publishable key, read-only, under Row Level Security. Writing from the
+  frontend, storing real data, or relaxing the Content-Security-Policy further
+  requires the security and ethics review noted under Phase 7.
 
 ### Routing
 
@@ -255,14 +313,17 @@ path GitHub Pages reports). Reference public assets with a leading slash in
   (https://ngg-global.github.io/reading-lab/). `.github/workflows/ci.yml` runs the
   same checks on development branches.
 - Workflows use official `actions/*` actions only, read-only permissions by
-  default, and no secrets. Keep it that way.
+  default, and no secrets. The build step reads the two Supabase repository
+  variables through the `vars` context; variable values appear in logs, so they
+  may hold the publishable key and project URL only. Keep it that way.
 - `scripts/validate-dist.mjs` is the last gate before publication. It allow-lists
   file types and scans for secrets, source maps and personal data. Do not weaken
   it to make a build pass: extend the allow-list only after confirming the new
   file type cannot carry research data, and add a test in
   `scripts/validate-dist.test.mjs` for every rule change.
 - The build never loads `.env` files (`envDir: false`), exposes only
-  `READING_LAB_PUBLIC_*` variables, and produces no source maps.
+  `READING_LAB_PUBLIC_*` variables plus the two validated Supabase constants, and
+  produces no source maps.
 - The published site is public. Real study data must never be deployed to it.
 
 ## Privacy and research-data restrictions
@@ -281,8 +342,12 @@ explicit decision by the research team, not a code change alone.
    The Supabase database design follows the same rule: its tables have no such
    columns, and team members are referenced by a researcher code.
 3. **No persistence in the browser.** No `localStorage`, `sessionStorage`,
-   `IndexedDB` or cookies. Data lives in memory and is gone on reload.
-   Enforced by ESLint (`no-restricted-globals` / `no-restricted-properties`).
+   `IndexedDB` or cookies. Data and the sign-in session live in memory and are
+   gone on reload. Enforced by ESLint (`no-restricted-globals` /
+   `no-restricted-properties`). Known library behaviour: when the Supabase
+   client module loads (configured builds only), auth-js writes and immediately
+   removes a random `lswt-…` key to test whether `localStorage` is writable; it
+   stores no data. Documented in `docs/authentication.md`.
 4. **No console output.** `no-console` is an error, so participant data cannot
    leak into logs.
 5. **No participant information in URLs.** Routes identify pages, never people.
@@ -292,24 +357,27 @@ explicit decision by the research team, not a code change alone.
    no font or script CDNs, no uploading of user files (files chosen for import
    are read in the browser's memory and never leave it). The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
-   request to the site's own origin, and `scripts/validate-dist.mjs` blocks
-   publication of data files, media, secrets and source maps.
+   request to the site's own origin and, in a configured build, the configured
+   Supabase project origin. `scripts/validate-dist.mjs` blocks publication of
+   data files, media, secrets, privileged keys and source maps.
 7. **No Pupil Labs API integration and no API tokens** in this phase. Never
    commit secrets; `.env*` files are git-ignored.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
 9. **Database: synthetic data only.** The frontend-only restriction was revised
-   by the project owner for the planned Supabase integration; all other rules
-   stand. A Supabase project may hold synthetic data only (`studies.data_origin
+   by the project owner for the Supabase integration; all other rules stand. A Supabase project may hold synthetic data only (`studies.data_origin
    = 'synthetic'`) until the security and ethics review has approved real data.
    No database password, service-role key or other secret is ever committed,
    pasted into a chat, or placed in frontend code.
 
-The UI always shows a demo-mode indicator in the header and a data-origin
-notice (`DataOriginNotice`) on every page that displays records: the
-synthetic-data notice for demonstration data, and a local-file notice stating
-that only synthetic data may be used once a file was imported. Keep both until
-real data handling has been designed and approved.
+In the demo workspace the UI always shows a demo-mode indicator in the header and
+a data-origin notice (`DataOriginNotice`) on every page that displays records:
+the synthetic-data notice for demonstration data, and a local-file notice stating
+that only synthetic data may be used once a file was imported. In the database
+workspace the header shows the researcher code, study, role, the study's data
+classification and "read-only", and `DataOriginNotice` renders
+`DatabaseDataNotice`. Never present demo data as database data or the reverse.
+Keep these notices until real data handling has been designed and approved.
 
 ## Coding conventions
 
@@ -410,6 +478,14 @@ The visual system is defined as tokens in `src/index.css`:
   date in tests so results are deterministic.
 - Privacy safeguards (no console output, no storage writes, no data in the URL)
   are covered by tests – keep them passing.
+- Database mode is tested with `renderDatabaseApp()` (`src/tests/renderDatabaseApp.tsx`):
+  a fake `AuthRepository` and in-memory study repositories that can simulate
+  expired sessions, revoked access and network failures. The Supabase
+  repositories are tested against `src/tests/fakeSupabase.ts`, which records
+  queries and never touches the network. Sign-in, failed sign-in, no membership,
+  expired session, sign-out, missing configuration, unauthorized access and
+  clearing data on sign-out are in `auth.test.tsx`. Never contact a real
+  Supabase project from a test or a browser check; intercept requests instead.
 
 ## Incremental development strategy
 
@@ -425,14 +501,18 @@ branch for review. Nothing is merged automatically.
 | 4     | Participant management: table, filters, detail workspace, editing        | Done    |
 | 5     | Local import, validation and export (processed in the browser only)      | Done    |
 | 6     | Database architecture on Supabase: schema, RLS, audit log, tests (SQL only) | Done |
-| 7     | Connecting the application: authentication, Supabase repository, real data | Planned |
+| 7     | Connecting the application: authentication, Supabase repository (read-only) | In review |
 | 8     | Tasks: create, assign, update; links to participants and recordings      | Planned |
 | 9     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
-Phase 7 (before any real data is stored or the application is connected) and
-Phase 9 require a security and ethics review before implementation.
+Phase 7 was implemented on a development branch:
+sign-in, membership-based access and read-only data, tested against mocks only.
+It must pass the security and ethics review before the repository variables are
+set for the published site, and before any real data is stored. Writing to the
+database and real data remain open. Phase 9 requires the same review before
+implementation.
 
 ### Open questions for the research team
 
@@ -459,5 +539,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
 - The database decisions listed at the end of `docs/database-schema.md`
   (administrator-only archiving, the permitted characters of a participant
   code, researchers as study members, and others).
+- Phase 7: the researcher code as the displayed name, read-only database mode,
+  no password reset in the application, sign-in again after every reload, and
+  no export or backup of database data (see `docs/authentication.md`).
 
 The complete list is in `docs/data-model.md`.

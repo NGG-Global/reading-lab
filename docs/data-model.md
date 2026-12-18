@@ -307,10 +307,17 @@ browser's memory; nothing is uploaded and nothing is stored in the browser.
 
 `StudyDataset.origin` is `synthetic` (the built-in demonstration data),
 `imported` (records were added from a file, or the dataset was restored from a
-backup that contained imported records) or `study` (reserved; not used in this
-phase). Importing into the demonstration data changes the origin to `imported`,
-and the pages replace the "synthetic demonstration data" notice with a
-"data from a local file" notice. The demo-mode indicator in the header stays.
+backup that contained imported records) or `study` (real study data; not used
+in the demonstration). Importing into the demonstration data changes the origin
+to `imported`, and the pages replace the "synthetic demonstration data" notice
+with a "data from a local file" notice. The demo-mode indicator in the header
+stays.
+
+In database mode (Phase 7) the origin is the study's classification,
+`studies.data_origin`, and the pages show a database notice with that
+classification instead (`DatabaseDataNotice`). Import, export and backup are not
+available in database mode in this version; see
+[`authentication.md`](authentication.md).
 
 ### Importable fields
 

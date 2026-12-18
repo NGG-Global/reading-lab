@@ -9,9 +9,16 @@
  * references to the eye-tracking cloud service, and confirms that every asset
  * referenced by index.html exists under the expected base path.
  *
+ * Supabase: the publishable key (sb_publishable_…) is meant for browsers and may
+ * be published. Privileged credentials – secret keys (sb_secret_…), legacy
+ * service_role keys, personal access tokens and database connection strings –
+ * fail the build. The Content-Security-Policy may allow network requests to the
+ * site itself and to the configured Supabase project origin only.
+ *
  * Usage: node scripts/validate-dist.mjs [dist-directory]
  * The expected base path comes from PAGES_BASE_PATH, or else from the
- * `homepage` field in package.json.
+ * `homepage` field in package.json. The permitted Supabase origin comes from
+ * VITE_SUPABASE_URL (unset or empty: no external origin is permitted).
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve, sep } from 'node:path';
@@ -61,10 +68,111 @@ const CONTENT_RULES = [
   { name: 'Google API key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/ },
   { name: 'Slack token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/ },
   { name: 'JSON Web Token', pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/ },
+  // Supabase: privileged credentials. The literal prefix alone (as in a format check
+  // inside the client library) is not a key; at least eight key characters must follow.
+  { name: 'Supabase secret key', pattern: /\bsb_secret_[A-Za-z0-9_-]{8,}/ },
+  { name: 'Supabase personal access token', pattern: /\bsbp_[A-Za-z0-9]{20,}/ },
+  {
+    name: 'database connection string with a password',
+    pattern: /\bpostgres(?:ql)?:\/\/[^\s:@/"'`]+:[^\s@/"'`]+@/i,
+  },
   { name: 'bearer credential', pattern: /Bearer\s+[A-Za-z0-9._~+/-]{20,}/ },
   { name: 'reference to the Pupil Labs cloud service', pattern: /pupil-labs\.com/i },
   { name: 'e-mail address', pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/ },
 ];
+
+const JWT_TOKEN = /\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}/g;
+
+/**
+ * Finds legacy Supabase keys whose payload claims the `service_role` role. Such a key
+ * bypasses Row Level Security. (Every JWT is rejected anyway; this names the worst case.)
+ * @param {string} content
+ */
+function containsServiceRoleJwt(content) {
+  for (const match of content.matchAll(JWT_TOKEN)) {
+    try {
+      const payload = JSON.parse(Buffer.from(match[1] ?? '', 'base64url').toString('utf-8'));
+      if (payload && typeof payload === 'object' && payload.role === 'service_role') return true;
+    } catch {
+      // Not a decodable token payload: covered by the generic JWT rule.
+    }
+  }
+  return false;
+}
+
+/**
+ * Decodes the character references an HTML attribute may contain. Vite writes the
+ * policy's quotes as `&#39;`; the browser reads them as `'`, and so must the check.
+ * @param {string} value
+ * @returns {string}
+ */
+function decodeHtmlEntities(value) {
+  const named = { amp: '&', apos: "'", quot: '"', lt: '<', gt: '>' };
+  return value.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (match, decimal, hex, name) => {
+    if (decimal) return String.fromCodePoint(Number(decimal));
+    if (hex) return String.fromCodePoint(Number.parseInt(hex, 16));
+    const key = String(name).toLowerCase();
+    return Object.hasOwn(named, key) ? named[/** @type {keyof typeof named} */ (key)] : match;
+  });
+}
+
+/**
+ * @param {string} html
+ * @returns {Map<string, string[]> | null} directives of the Content-Security-Policy meta tag
+ */
+export function readContentSecurityPolicy(html) {
+  const tag = /<meta\b[^>]*http-equiv\s*=\s*["']Content-Security-Policy["'][^>]*>/i.exec(html)?.[0];
+  if (!tag) return null;
+  const content = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+  const policy = decodeHtmlEntities(content?.[1] ?? content?.[2] ?? '');
+  /** @type {Map<string, string[]>} */
+  const directives = new Map();
+  for (const part of policy.split(';')) {
+    const [name, ...sources] = part.trim().split(/\s+/);
+    if (name) directives.set(name.toLowerCase(), sources);
+  }
+  return directives;
+}
+
+/**
+ * Checks the restrictions of the policy that protect research data: scripts from the
+ * site only, no wildcard, no eval, and network requests to the site and the configured
+ * Supabase origin only.
+ * @param {Map<string, string[]>} directives
+ * @param {string | null} supabaseOrigin
+ * @returns {string[]}
+ */
+export function checkContentSecurityPolicy(directives, supabaseOrigin) {
+  /** @type {string[]} */
+  const problems = [];
+  const fallback = directives.get('default-src') ?? [];
+  const scriptSources = directives.get('script-src') ?? fallback;
+  const connectSources = directives.get('connect-src') ?? fallback;
+
+  for (const [name, sources] of directives) {
+    if (sources.some((source) => source.includes('*'))) {
+      problems.push(`index.html: Content-Security-Policy ${name} contains a wildcard`);
+    }
+    if (sources.includes("'unsafe-eval'")) {
+      problems.push(`index.html: Content-Security-Policy ${name} allows 'unsafe-eval'`);
+    }
+  }
+  if (scriptSources.length !== 1 || scriptSources[0] !== "'self'") {
+    problems.push("index.html: Content-Security-Policy must allow scripts from 'self' only");
+  }
+  const permitted = new Set(["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])]);
+  for (const source of connectSources) {
+    if (!permitted.has(source)) {
+      problems.push(`index.html: Content-Security-Policy allows connections to an unexpected source: ${source}`);
+    }
+  }
+  if (supabaseOrigin && !connectSources.includes(supabaseOrigin)) {
+    problems.push(
+      `index.html: Content-Security-Policy does not allow the configured Supabase origin ${supabaseOrigin}`,
+    );
+  }
+  return problems;
+}
 
 /** @param {string} directory @returns {string[]} absolute paths of every file below `directory` */
 function listFiles(directory) {
@@ -91,12 +199,13 @@ function extractReferences(html) {
 
 /**
  * @param {string} distDirectory
- * @param {{ base?: string }} [options]
+ * @param {{ base?: string, supabaseOrigin?: string | null }} [options]
  * @returns {{ files: { path: string, bytes: number }[], totalBytes: number, problems: string[] }}
  */
 export function validateDist(distDirectory, options = {}) {
   const root = resolve(distDirectory);
   const base = normalizeBase(options.base ?? '/');
+  const supabaseOrigin = options.supabaseOrigin ?? null;
   /** @type {string[]} */
   const problems = [];
 
@@ -143,6 +252,9 @@ export function validateDist(distDirectory, options = {}) {
           problems.push(`${file.path}: contains a ${rule.name}`);
         }
       }
+      if (containsServiceRoleJwt(content)) {
+        problems.push(`${file.path}: contains a Supabase service_role key`);
+      }
     }
   }
 
@@ -155,8 +267,11 @@ export function validateDist(distDirectory, options = {}) {
     problems.push('index.html is missing');
   } else {
     const html = readFileSync(join(root, 'index.html'), 'utf-8');
-    if (!/http-equiv=["']Content-Security-Policy["']/i.test(html)) {
+    const policy = readContentSecurityPolicy(html);
+    if (!policy) {
       problems.push('index.html: Content-Security-Policy is missing');
+    } else {
+      problems.push(...checkContentSecurityPolicy(policy, supabaseOrigin));
     }
     const references = extractReferences(html);
     if (references.length === 0) {
@@ -190,13 +305,39 @@ export function resolveExpectedBase(env, projectRoot) {
   return normalizeBase(new URL(packageJson.homepage).pathname);
 }
 
+/**
+ * The Supabase origin the build is expected to permit, from VITE_SUPABASE_URL.
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {{ origin: string | null } | { error: string }}
+ */
+export function resolveExpectedSupabaseOrigin(env) {
+  const value = (env.VITE_SUPABASE_URL ?? '').trim();
+  if (value === '') return { origin: null };
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      return { error: 'VITE_SUPABASE_URL is not an http(s) URL' };
+    }
+    return { origin: url.origin };
+  } catch {
+    return { error: 'VITE_SUPABASE_URL is not a valid URL' };
+  }
+}
+
 function main() {
   const projectRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
   const distDirectory = process.argv[2] ?? join(projectRoot, 'dist');
   const base = resolveExpectedBase(process.env, projectRoot);
-  const { files, totalBytes, problems } = validateDist(distDirectory, { base });
+  const expectedOrigin = resolveExpectedSupabaseOrigin(process.env);
+  const supabaseOrigin = 'origin' in expectedOrigin ? expectedOrigin.origin : null;
+  const result = validateDist(distDirectory, { base, supabaseOrigin });
+  const { files, totalBytes } = result;
+  const problems = 'error' in expectedOrigin ? [expectedOrigin.error, ...result.problems] : result.problems;
 
-  console.log(`Validating ${files.length} files for publication (base path: ${base})`);
+  console.log(
+    `Validating ${files.length} files for publication (base path: ${base}; ` +
+      `Supabase origin: ${supabaseOrigin ?? 'none, demo-only build'})`,
+  );
   for (const file of files) {
     console.log(`  ${String(file.bytes).padStart(9)}  ${file.path}`);
   }
@@ -211,7 +352,10 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  console.log('\nBuild validation passed: only allow-listed files, no secrets, no source maps.');
+  console.log(
+    '\nBuild validation passed: only allow-listed files, no secrets or privileged keys, ' +
+      'no source maps, restricted Content-Security-Policy.',
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

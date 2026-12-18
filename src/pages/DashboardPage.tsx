@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { LtrText } from '../components/ui/LtrText';
 import { useParticipantFilters } from '../hooks/useParticipantFilters';
 import { useStudyData } from '../hooks/useStudyData';
+import { useCanEdit } from '../hooks/useWorkspace';
 import type { StudyDataset } from '../models';
 import { excludeArchived } from '../services/archive';
 import {
@@ -40,6 +41,8 @@ import { formatDate, formatNumber } from '../utils/format';
 
 function DashboardContent({ dataset }: { dataset: StudyDataset }) {
   const { clearData, isBusy, actionError, hasUnexportedChanges } = useStudyData();
+  // במסד הנתונים אין ניקוי: הנתונים לקריאה בלבד ונמחקים מהזיכרון ביציאה.
+  const canEdit = useCanEdit();
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
   // הנבדק/ת שנבחר/ה במפת ההתקדמות נשמר/ת במצב הרכיב בלבד – לא בכתובת העמוד.
   const [openChildId, setOpenChildId] = useState<string | null>(null);
@@ -72,22 +75,24 @@ function DashboardContent({ dataset }: { dataset: StudyDataset }) {
       <DataOriginNotice
         origin={dataset.origin}
         actions={
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Trash2 size={15} aria-hidden="true" />}
-            disabled={isBusy}
-            onClick={() => {
-              // נתונים שיש בהם שינויים שלא יוצאו נמחקים רק לאחר אישור.
-              if (hasUnexportedChanges) {
-                setIsConfirmingClear(true);
-              } else {
-                void clearData();
-              }
-            }}
-          >
-            {dataset.origin === 'synthetic' ? 'ניקוי נתוני ההדגמה' : 'ניקוי הנתונים'}
-          </Button>
+          canEdit ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Trash2 size={15} aria-hidden="true" />}
+              disabled={isBusy}
+              onClick={() => {
+                // נתונים שיש בהם שינויים שלא יוצאו נמחקים רק לאחר אישור.
+                if (hasUnexportedChanges) {
+                  setIsConfirmingClear(true);
+                } else {
+                  void clearData();
+                }
+              }}
+            >
+              {dataset.origin === 'synthetic' ? 'ניקוי נתוני ההדגמה' : 'ניקוי הנתונים'}
+            </Button>
+          ) : null
         }
       />
 

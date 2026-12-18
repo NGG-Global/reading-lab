@@ -1,5 +1,7 @@
+import { Lock } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
+import { useCanEdit } from '../../hooks/useWorkspace';
 import type { StudyDataset } from '../../models';
 import type { ParticipantTableRow } from '../../services/participantTable';
 import { RESEARCH_STATUS_LABELS } from '../../utils/labels';
@@ -68,6 +70,7 @@ export function ParticipantDetailPanel({
   };
 
   const { child } = row;
+  const canEdit = useCanEdit();
 
   return (
     <Modal
@@ -83,6 +86,12 @@ export function ParticipantDetailPanel({
         guard(onClose);
       }}
     >
+      {canEdit ? null : (
+        <p className="mb-4 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm text-ink-2">
+          <Lock size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
+          לקריאה בלבד: בגרסה זו לא ניתן לערוך נתונים ממסד הנתונים.
+        </p>
+      )}
       <Tabs
         label="פרטי הנבדק"
         idPrefix={TAB_ID_PREFIX}

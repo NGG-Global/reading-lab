@@ -69,6 +69,8 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
   // מצב הביטול נשמר בזיכרון בלבד: תמונת המצב שלפני השינוי האחרון.
   const [undoState, setUndoState] = useState<UndoState | null>(null);
   const [revisions, setRevisions] = useState<RevisionState>(INITIAL_REVISIONS);
+  // מונה ניסיונות הטעינה: הגדלתו טוענת את הנתונים מחדש לאחר תקלה.
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let isActive = true;
@@ -97,7 +99,12 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
       isActive = false;
       unsubscribe();
     };
-  }, [repository]);
+  }, [repository, loadAttempt]);
+
+  const retryLoad = useCallback(() => {
+    setState({ status: 'loading', dataset: null });
+    setLoadAttempt((attempt) => attempt + 1);
+  }, []);
 
   const runAction = useCallback(async (action: () => Promise<void>, failureMessage: string) => {
     setIsBusy(true);
@@ -219,6 +226,7 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
   const value = useMemo<StudyDataContextValue>(
     () => ({
       ...state,
+      retryLoad,
       isBusy,
       actionError,
       loadDemoData,
@@ -234,6 +242,7 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
     }),
     [
       state,
+      retryLoad,
       isBusy,
       actionError,
       loadDemoData,

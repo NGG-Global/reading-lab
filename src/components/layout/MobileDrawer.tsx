@@ -1,7 +1,8 @@
-import { ShieldCheck, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { BrandLogo } from '../brand/BrandLogo';
 import { SidebarNav } from './SidebarNav';
+import { WorkspaceFootnote } from './WorkspaceFootnote';
 
 interface MobileDrawerProps {
   onClose: () => void;
@@ -61,10 +62,7 @@ export function MobileDrawer({ onClose }: MobileDrawerProps) {
           </button>
         </div>
         <SidebarNav onNavigate={onClose} />
-        <p className="flex items-start gap-2 border-t border-line px-6 py-4 text-xs leading-relaxed text-ink-3">
-          <ShieldCheck size={15} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
-          המערכת אינה מכילה נתוני נבדקים אמיתיים
-        </p>
+        <WorkspaceFootnote className="border-t border-line px-6 py-4" />
       </div>
     </div>
   );

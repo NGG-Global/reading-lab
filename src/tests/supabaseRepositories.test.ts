@@ -1,0 +1,490 @@
+import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessError, ReadOnlyRepositoryError } from '../repositories';
+import { SupabaseAuthRepository } from '../repositories/SupabaseAuthRepository';
+import { SupabaseStudyRepository, type StudyAccessScope } from '../repositories/SupabaseStudyRepository';
+import { COLUMNS } from '../repositories/supabaseRows';
+import { createEmptyDataset } from '../services/emptyDataset';
+import {
+  createFakeSupabase,
+  failure,
+  ok,
+  tableResponder,
+  type QueryCall,
+  type Responder,
+} from './fakeSupabase';
+
+// כל השורות בדויות ומזוהות בקודים בלבד, כמו בנתוני ההדגמה.
+const STUDY_ID = 'study-1';
+const OTHER_STUDY_ID = 'study-2';
+const MEMBERSHIP_ID = 'member-01';
+const TODAY = '2026-12-18';
+
+const SCOPE: StudyAccessScope = { studyId: STUDY_ID, membershipId: MEMBERSHIP_ID, role: 'researcher' };
+
+function databaseTables() {
+  const inStudy = { study_id: STUDY_ID };
+  return {
+    studies: [
+      { id: STUDY_ID, name: 'מחקר סינתטי', data_origin: 'synthetic', archived_at: null },
+      { id: OTHER_STUDY_ID, name: 'מחקר אחר', data_origin: 'synthetic', archived_at: null },
+    ],
+    study_members: [
+      { id: MEMBERSHIP_ID, ...inStudy, user_id: 'user-1', role: 'researcher', status: 'active', researcher_code: 'RA-01' },
+      { id: 'member-02', ...inStudy, user_id: 'user-2', role: 'viewer', status: 'active', researcher_code: null },
+    ],
+    stories: [
+      { id: 'story-2', ...inStudy, code: 'story_b', title_he: 'ספר ב', title_en: 'Book B' },
+      { id: 'story-1', ...inStudy, code: 'story_a', title_he: 'ספר א', title_en: 'Book A' },
+    ],
+    participants: [
+      {
+        id: 'part-01',
+        ...inStudy,
+        role: 'child',
+        participant_code: '007',
+        dyad_code: 'D-007',
+        family_code: null,
+        sex: 'female',
+        language_exposure: [{ language: 'he', percent: 80 }, { language: 'en', percent: null }],
+        status: 'active',
+        registered_on: '2026-10-01',
+        archived_at: null,
+      },
+      {
+        id: 'part-02',
+        ...inStudy,
+        role: 'caregiver',
+        participant_code: null,
+        dyad_code: 'D-007',
+        family_code: null,
+        sex: null,
+        language_exposure: null,
+        status: 'active',
+        registered_on: '2026-10-01',
+        archived_at: null,
+      },
+      {
+        id: 'part-03',
+        ...inStudy,
+        role: 'child',
+        participant_code: '012A',
+        dyad_code: 'D-012A',
+        family_code: 'F-1',
+        sex: 'male',
+        language_exposure: [],
+        status: 'withdrawn',
+        registered_on: null,
+        archived_at: '2026-11-20T10:00:00Z',
+      },
+      // שורה של מחקר אחר: אסור שתיקרא.
+      {
+        id: 'part-99',
+        study_id: OTHER_STUDY_ID,
+        role: 'child',
+        participant_code: '999',
+        dyad_code: 'D-999',
+        family_code: null,
+        sex: 'female',
+        language_exposure: [],
+        status: 'active',
+        registered_on: null,
+        archived_at: null,
+      },
+    ],
+    sessions: [
+      {
+        id: 'sess-01',
+        ...inStudy,
+        participant_id: 'part-01',
+        sequence_number: 1,
+        status: 'completed',
+        experiment_date: '2026-11-02',
+        age_months: '38.5',
+        researcher_member_id: MEMBERSHIP_ID,
+        protocol_version: 'v1',
+        assigned_order: 'A',
+        participation: 'partial',
+        completion_reason: 'ended_early',
+        interruption_reasons: ['child_fatigue'],
+        archived_at: null,
+      },
+      {
+        id: 'sess-02',
+        ...inStudy,
+        participant_id: 'part-01',
+        sequence_number: 2,
+        status: 'scheduled',
+        experiment_date: null,
+        age_months: null,
+        researcher_member_id: 'member-02',
+        protocol_version: null,
+        assigned_order: null,
+        participation: 'unknown',
+        completion_reason: null,
+        interruption_reasons: [],
+        archived_at: '2026-11-30T08:00:00Z',
+      },
+    ],
+    experimental_conditions: [
+      {
+        id: 'cond-01',
+        ...inStudy,
+        session_id: 'sess-01',
+        condition_type: 'hebrew',
+        story_id: 'story-1',
+        printed_language: 'hebrew',
+        presentation_order: 1,
+        participation: 'full',
+        spreads_presented: 6,
+        interruption_reason: null,
+      },
+      {
+        id: 'cond-02',
+        ...inStudy,
+        session_id: 'sess-02',
+        condition_type: 'english',
+        story_id: null,
+        printed_language: null,
+        presentation_order: null,
+        participation: 'unknown',
+        spreads_presented: null,
+        interruption_reason: null,
+      },
+    ],
+    recordings: [
+      {
+        id: 'rec-01',
+        ...inStudy,
+        session_id: 'sess-01',
+        condition_id: 'cond-01',
+        pupil_cloud_recording_id: null,
+        duration_seconds: 312,
+        availability: 'available',
+        quality_review: 'approved',
+        mapping_status: 'in_progress',
+        aoi_status: 'not_started',
+        quality_flags: [],
+        archived_at: null,
+      },
+      {
+        id: 'rec-02',
+        ...inStudy,
+        session_id: 'sess-01',
+        condition_id: 'cond-01',
+        pupil_cloud_recording_id: null,
+        duration_seconds: null,
+        availability: 'missing',
+        quality_review: 'not_reviewed',
+        mapping_status: 'not_started',
+        aoi_status: 'not_started',
+        quality_flags: [],
+        archived_at: '2026-12-01T00:00:00Z',
+      },
+    ],
+    questionnaires: [
+      {
+        id: 'quest-01',
+        ...inStudy,
+        participant_id: 'part-01',
+        session_id: null,
+        questionnaire_type: 'CDI-III',
+        questionnaire_version: null,
+        status: 'completed',
+        completed_on: '2026-11-10',
+        vocabulary_score: 0,
+        grammatical_complexity_score: null,
+        language_use_score: '7',
+        archived_at: null,
+      },
+    ],
+    tasks: [
+      { id: 'task-01', ...inStudy, title: 'בדיקת איכות', category: 'quality_review', status: 'open', due_on: null, archived_at: null },
+      { id: 'task-02', ...inStudy, title: 'משימה בארכיון', category: 'mapping', status: 'done', due_on: null, archived_at: '2026-12-01T00:00:00Z' },
+    ],
+  };
+}
+
+type Tables = ReturnType<typeof databaseTables>;
+
+function setup(options: { tables?: Tables; serverMaxRows?: number; respond?: Responder } = {}) {
+  const tables = options.tables ?? databaseTables();
+  const fake = createFakeSupabase(options.respond ?? tableResponder(tables, options.serverMaxRows));
+  const onAccessLost = vi.fn();
+  const repository = new SupabaseStudyRepository(fake.client, SCOPE, onAccessLost, () => TODAY);
+  return { fake, onAccessLost, repository, tables };
+}
+
+/** עונה לבדיקת החברות לפי הטבלאות, ולשאילתות שאחריה – לפי `then`. */
+function afterMembership(tables: Tables, then: Responder): Responder {
+  const base = tableResponder(tables);
+  return (call) => (call.table === 'study_members' && call.single ? base(call) : then(call));
+}
+
+describe('SupabaseStudyRepository', () => {
+  it('loads one study and maps it to the application model', async () => {
+    const { repository, onAccessLost } = setup();
+    const dataset = await repository.getDataset();
+
+    expect(dataset.origin).toBe('synthetic');
+    expect(dataset.asOf).toBe(TODAY);
+    // הקודים נשמרים כמחרוזות, כולל אפסים מובילים וסיומות.
+    expect(dataset.participants.map((participant) => participant.role === 'child' && participant.code)).toEqual([
+      '007',
+      false,
+      '012A',
+    ]);
+    expect(dataset.participants.find((participant) => participant.id === 'part-03')?.archivedOn).toMatch(
+      /^2026-11-2\d$/,
+    );
+    // סיפור מזוהה בקוד הקטלוג, לא במזהה השורה.
+    expect(dataset.stories.map((story) => story.id)).toEqual(['story_a', 'story_b']);
+    expect(dataset.conditions).toEqual([
+      expect.objectContaining({ id: 'cond-01', storyId: 'story_a', spreadsPresented: 6 }),
+    ]);
+    // מפגש בארכיון אינו נטען, וגם לא התנאים וההקלטות שלו.
+    expect(dataset.sessions).toEqual([
+      expect.objectContaining({ id: 'sess-01', ageMonths: 38.5, researcherId: 'RA-01' }),
+    ]);
+    expect(dataset.recordings.map((recording) => recording.id)).toEqual(['rec-01']);
+    // null נשאר null, ואפס נשאר אפס.
+    expect(dataset.questionnaires).toEqual([
+      expect.objectContaining({ vocabularyScore: 0, grammaticalComplexityScore: null, languageUseScore: 7 }),
+    ]);
+    expect(dataset.tasks.map((task) => task.id)).toEqual(['task-01']);
+    expect(onAccessLost).not.toHaveBeenCalled();
+  });
+
+  it('reads only explicit columns, and only rows of the authorized study', async () => {
+    const { repository, fake } = setup();
+    await repository.getDataset();
+
+    expect(fake.calls.every((call) => call.columns !== '' && !call.columns.includes('*'))).toBe(true);
+    const tableReads = fake.calls.filter((call) => !call.single);
+    expect(tableReads.map((call) => call.table).sort()).toEqual(
+      [
+        'experimental_conditions',
+        'participants',
+        'questionnaires',
+        'recordings',
+        'sessions',
+        'stories',
+        'study_members',
+        'tasks',
+      ].flatMap((table) => [table, table]),
+    );
+    for (const call of tableReads) {
+      expect(call.filters).toContainEqual(['eq', 'study_id', STUDY_ID]);
+    }
+    expect(fake.calls.find((call) => call.table === 'participants')?.columns).toBe(COLUMNS.participants);
+  });
+
+  it('reads past the server row limit instead of truncating silently', async () => {
+    const tables = databaseTables();
+    const { repository, fake } = setup({ tables, serverMaxRows: 1 });
+    const dataset = await repository.getDataset();
+
+    expect(dataset.participants).toHaveLength(3);
+    const participantReads = fake.calls.filter((call: QueryCall) => call.table === 'participants');
+    // שלושה עמודים עם שורה אחת, ועמוד ריק שמסיים את הקריאה.
+    expect(participantReads).toHaveLength(4);
+    expect(participantReads[1]?.filters).toContainEqual(['gt', 'id', 'part-01']);
+  });
+
+  it('ends access when the membership was suspended, before reading any research table', async () => {
+    const tables = databaseTables();
+    const member = tables.study_members[0];
+    if (member) member.status = 'suspended';
+    const { repository, fake, onAccessLost } = setup({ tables });
+
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'access_revoked' });
+    expect(onAccessLost).toHaveBeenCalledWith('access_revoked');
+    expect(fake.calls.map((call) => call.table)).toEqual(['study_members']);
+  });
+
+  it('ends access when the role changed', async () => {
+    const tables = databaseTables();
+    const member = tables.study_members[0];
+    if (member) member.role = 'viewer';
+    const { repository, onAccessLost } = setup({ tables });
+
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'access_revoked' });
+    expect(onAccessLost).toHaveBeenCalledWith('access_revoked');
+  });
+
+  it('ends the session when the database rejects the access token (401)', async () => {
+    const tables = databaseTables();
+    const { repository, onAccessLost } = setup({
+      tables,
+      respond: afterMembership(tables, (call) =>
+        call.table === 'participants' ? failure(401, 'PGRST301') : tableResponder(tables)(call),
+      ),
+    });
+
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'session_expired' });
+    expect(onAccessLost).toHaveBeenCalledWith('session_expired');
+  });
+
+  it('reports a network failure without ending access and without substitute data', async () => {
+    const tables = databaseTables();
+    const { repository, onAccessLost } = setup({
+      tables,
+      respond: afterMembership(tables, () => failure(0)),
+    });
+
+    const error: unknown = await repository.getDataset().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AccessError);
+    expect(error).toMatchObject({ code: 'network' });
+    expect(onAccessLost).not.toHaveBeenCalled();
+  });
+
+  it('fails on an unknown value rather than correcting it, without quoting the value', async () => {
+    const tables = databaseTables();
+    const session = tables.sessions[0];
+    if (session) session.participation = 'SYNTHETIC-UNKNOWN-VALUE';
+    const { repository } = setup({ tables });
+
+    const error: unknown = await repository.getDataset().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'unexpected' });
+    expect(String((error as Error).message)).not.toContain('SYNTHETIC-UNKNOWN-VALUE');
+  });
+
+  it('treats a study the user can no longer read as revoked access', async () => {
+    const tables = databaseTables();
+    const { repository, onAccessLost } = setup({
+      tables,
+      respond: afterMembership(tables, (call) =>
+        call.table === 'studies' ? ok(null) : tableResponder(tables)(call),
+      ),
+    });
+
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'access_revoked' });
+    expect(onAccessLost).toHaveBeenCalledWith('access_revoked');
+  });
+
+  it('is read-only: writes and clearing are rejected without any request', async () => {
+    const { repository, fake } = setup();
+    const empty = createEmptyDataset(TODAY, 'synthetic');
+
+    await expect(repository.applyChanges({})).rejects.toBeInstanceOf(ReadOnlyRepositoryError);
+    await expect(repository.replaceDataset(empty)).rejects.toBeInstanceOf(ReadOnlyRepositoryError);
+    await expect(repository.clear()).rejects.toBeInstanceOf(ReadOnlyRepositoryError);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it('returns nothing once disposed, even for a load that was already running', async () => {
+    const { repository, onAccessLost } = setup();
+    const pending = repository.getDataset();
+    repository.dispose();
+
+    await expect(pending).rejects.toMatchObject({ code: 'session_expired' });
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'session_expired' });
+    expect(onAccessLost).not.toHaveBeenCalled();
+  });
+});
+
+describe('SupabaseAuthRepository', () => {
+  let fake: ReturnType<typeof createFakeSupabase>;
+  let repository: SupabaseAuthRepository;
+
+  beforeEach(() => {
+    fake = createFakeSupabase(tableResponder(databaseTables()));
+    repository = new SupabaseAuthRepository(fake.client);
+  });
+
+  it('signs in with email and password', async () => {
+    fake.auth.signInWithPassword.mockResolvedValue({
+      data: { user: { id: 'user-1', is_anonymous: false }, session: {} },
+      error: null,
+    });
+
+    await expect(repository.signIn('researcher@example.test', 'synthetic-password')).resolves.toEqual({
+      ok: true,
+      user: { id: 'user-1', isAnonymous: false },
+    });
+    expect(fake.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'researcher@example.test',
+      password: 'synthetic-password',
+    });
+  });
+
+  it.each([
+    ['wrong credentials', new AuthApiError('Invalid login credentials', 400, 'invalid_credentials'), 'invalid_credentials'],
+    ['an unconfirmed or banned account', new AuthApiError('Email not confirmed', 400, 'email_not_confirmed'), 'invalid_credentials'],
+    ['rate limiting', new AuthApiError('Too many requests', 429, 'over_request_rate_limit'), 'rate_limited'],
+    ['a server error', new AuthApiError('Internal error', 500, undefined), 'unavailable'],
+    ['a network failure', new AuthRetryableFetchError('Failed to fetch', 0), 'network'],
+  ])('maps %s to a generic failure code', async (_name, error, expected) => {
+    fake.auth.signInWithPassword.mockResolvedValue({ data: { user: null, session: null }, error });
+    await expect(repository.signIn('a@example.test', 'x')).resolves.toEqual({ ok: false, failure: expected });
+  });
+
+  it('maps an exception thrown by the library to a network failure', async () => {
+    fake.auth.signInWithPassword.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(repository.signIn('a@example.test', 'x')).resolves.toEqual({ ok: false, failure: 'network' });
+  });
+
+  it('reads the user’s own memberships, active and suspended', async () => {
+    const memberships = await repository.listOwnMemberships('user-1');
+    expect(memberships).toEqual([
+      { id: MEMBERSHIP_ID, studyId: STUDY_ID, role: 'researcher', status: 'active', researcherCode: 'RA-01' },
+    ]);
+    expect(fake.calls[0]).toMatchObject({
+      table: 'study_members',
+      columns: COLUMNS.ownMemberships,
+      filters: [['eq', 'user_id', 'user-1']],
+    });
+  });
+
+  it('classifies an expired token while reading memberships', async () => {
+    const expired = new SupabaseAuthRepository(createFakeSupabase(() => failure(401)).client);
+    await expect(expired.listOwnMemberships('user-1')).rejects.toMatchObject({ code: 'session_expired' });
+  });
+
+  it('reads studies only for the given identifiers, and none for an empty list', async () => {
+    await expect(repository.listStudies([])).resolves.toEqual([]);
+    expect(fake.calls).toEqual([]);
+
+    await expect(repository.listStudies([STUDY_ID])).resolves.toEqual([
+      { id: STUDY_ID, name: 'מחקר סינתטי', dataOrigin: 'synthetic', isArchived: false },
+    ]);
+  });
+
+  it('verifies the user with the authentication server', async () => {
+    fake.auth.getUser.mockResolvedValueOnce({ data: { user: { id: 'user-1' } }, error: null });
+    await expect(repository.verifyUser()).resolves.toEqual({ id: 'user-1', isAnonymous: false });
+
+    fake.auth.getUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: new AuthApiError('JWT expired', 401, 'bad_jwt'),
+    });
+    await expect(repository.verifyUser()).rejects.toMatchObject({ code: 'session_expired' });
+
+    fake.auth.getUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: new AuthRetryableFetchError('Failed to fetch', 0),
+    });
+    await expect(repository.verifyUser()).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it('signs out of this device only, and never throws', async () => {
+    await repository.signOut();
+    expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+
+    fake.auth.signOut.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(repository.signOut()).resolves.toBeUndefined();
+  });
+
+  it('reports only the end of a session, and stops after unsubscribing', () => {
+    const listener = vi.fn();
+    const unsubscribe = repository.onSessionEnded(listener);
+
+    fake.emitAuthEvent('TOKEN_REFRESHED');
+    fake.emitAuthEvent('SIGNED_OUT');
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    fake.emitAuthEvent('SIGNED_OUT');
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});

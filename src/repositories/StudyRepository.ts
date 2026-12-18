@@ -55,3 +55,12 @@ export interface StudyRepository {
   /** רושם מאזין שיופעל לאחר כל שינוי בנתונים. מחזיר פונקציה לביטול הרישום. */
   subscribe(listener: () => void): Unsubscribe;
 }
+
+/**
+ * מאגר שנוצר לפרק זמן מוגבל – התחברות של משתמש, או כניסה למצב הדגמה.
+ * בסיום (יציאה, פקיעת ההתחברות או ביטול ההרשאה) נקרא `dispose`: המאגר משחרר את
+ * הנתונים שהוא מחזיק ואת המאזינים, ואינו מוסר עוד נתונים. אין בכך מחיקה של רשומות במקור.
+ */
+export interface SessionScopedStudyRepository extends StudyRepository {
+  dispose(): void;
+}

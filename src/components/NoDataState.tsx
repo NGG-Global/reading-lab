@@ -1,5 +1,6 @@
 import { FlaskConical } from 'lucide-react';
 import { useStudyData } from '../hooks/useStudyData';
+import { useWorkspace } from '../hooks/useWorkspace';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 
@@ -8,9 +9,22 @@ interface NoDataStateProps {
   lead: string;
 }
 
-/** מצב ריק אחיד לעמודים המציגים נתונים, עם כפתור לטעינת נתוני ההדגמה. */
+/**
+ * מצב ריק אחיד לעמודים המציגים נתונים. במצב הדגמה – עם כפתור לטעינת נתוני ההדגמה;
+ * במסד הנתונים לא מוצעים לעולם נתוני הדגמה.
+ */
 export function NoDataState({ lead }: NoDataStateProps) {
   const { loadDemoData, isBusy, actionError } = useStudyData();
+  const workspace = useWorkspace();
+
+  if (workspace.kind === 'database') {
+    return (
+      <EmptyState
+        title="אין נתונים להצגה"
+        description={<>{lead} במחקר זה עדיין אין רשומות שההרשאה מאפשרת להציג.</>}
+      />
+    );
+  }
 
   return (
     <EmptyState

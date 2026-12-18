@@ -62,10 +62,23 @@ jobs:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
         run: echo "PAGES_BASE_PATH=${BASE_PATH}/" >> "$GITHUB_ENV"
 
+      # Supabase connection (Settings > Secrets and variables > Actions > Variables).
+      # Repository VARIABLES, not secrets: the project URL and the publishable key are
+      # public by design and end up in the published JavaScript. Never store a secret
+      # key (sb_secret_...), a service_role key or a database password in a variable –
+      # variable values are printed in the logs. The build refuses such a key. With
+      # neither variable set, the site is built in demo-only mode.
       - name: Build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
 
-      - name: Validate the build (no research files, secrets or source maps)
+      # The URL tells the validation which single external origin the
+      # Content-Security-Policy may allow.
+      - name: Validate the build (no research files, secrets, privileged keys or source maps)
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
         run: npm run validate:dist
 
       - name: Upload dist as the Pages artifact

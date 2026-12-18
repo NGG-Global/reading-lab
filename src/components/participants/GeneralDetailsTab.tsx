@@ -2,6 +2,7 @@ import { Archive, ArchiveRestore } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useDraft } from '../../hooks/useDraft';
 import { useStudyData } from '../../hooks/useStudyData';
+import { useCanEdit } from '../../hooks/useWorkspace';
 import type { StudyDataset, ValidationErrors } from '../../models';
 import {
   buildArchiveChanges,
@@ -18,6 +19,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
 import { ChildFields } from './ChildFields';
 import { FormActions } from './FormActions';
+import { ReadOnlyFieldset } from './ReadOnlyFieldset';
 import { focusFirstInvalidField } from './formHelpers';
 
 interface GeneralDetailsTabProps {
@@ -60,6 +62,7 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
   };
 
   const isArchived = child.archivedOn !== null;
+  const canEdit = useCanEdit();
 
   return (
     <div className="space-y-6">
@@ -74,62 +77,65 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
         </dd>
       </dl>
 
-      <form noValidate onSubmit={handleSubmit} className="space-y-5">
-        <ChildFields draft={draft} errors={errors} onChange={setDraft} />
-        <FormActions
-          isDirty={isDirty}
-          isBusy={isBusy}
-          hasErrors={hasErrors(errors)}
-          saveFailed={saveFailed}
-          onCancel={() => {
-            reset();
-            setErrors({});
-          }}
-        />
+      <form noValidate onSubmit={handleSubmit}>
+        <ReadOnlyFieldset className="space-y-5">
+          <ChildFields draft={draft} errors={errors} onChange={setDraft} />
+          <FormActions
+            isDirty={isDirty}
+            isBusy={isBusy}
+            hasErrors={hasErrors(errors)}
+            saveFailed={saveFailed}
+            onCancel={() => {
+              reset();
+              setErrors({});
+            }}
+          />
+        </ReadOnlyFieldset>
       </form>
 
-      <section aria-labelledby="archive-heading" className="rounded-lg border border-line p-4">
-        <h3 id="archive-heading" className="text-sm font-semibold text-ink">
-          ארכיון
-        </h3>
-        <p className="mt-1 text-sm leading-relaxed text-ink-2">
-          {isArchived ? (
-            <>
-              הרשומה הועברה לארכיון בתאריך{' '}
-              <LtrText>{formatDate(child.archivedOn ?? '')}</LtrText>. היא נשמרת במלואה ואינה נכללת
-              במדדי הסיכום.
-            </>
-          ) : (
-            'רשומות אינן נמחקות. העברה לארכיון מסתירה את הנבדק מהטבלה וממדדי הסיכום, ושומרת את כל המפגשים, ההקלטות והשאלונים.'
-          )}
-        </p>
-        <Button
-          className="mt-3"
-          disabled={isBusy || isDirty}
-          icon={
-            isArchived ? (
-              <ArchiveRestore size={16} aria-hidden="true" />
+      {canEdit ? (
+        <section aria-labelledby="archive-heading" className="rounded-lg border border-line p-4">
+          <h3 id="archive-heading" className="text-sm font-semibold text-ink">
+            ארכיון
+          </h3>
+          <p className="mt-1 text-sm leading-relaxed text-ink-2">
+            {isArchived ? (
+              <>
+                הרשומה הועברה לארכיון בתאריך <LtrText>{formatDate(child.archivedOn ?? '')}</LtrText>
+                . היא נשמרת במלואה ואינה נכללת במדדי הסיכום.
+              </>
             ) : (
-              <Archive size={16} aria-hidden="true" />
-            )
-          }
-          onClick={() => {
-            if (isArchived) {
-              void applyChanges(
-                buildArchiveChanges(dataset, child.id, null),
-                `הנבדק ${child.code} שוחזר מהארכיון`,
-              );
-            } else {
-              setIsConfirmingArchive(true);
+              'רשומות אינן נמחקות. העברה לארכיון מסתירה את הנבדק מהטבלה וממדדי הסיכום, ושומרת את כל המפגשים, ההקלטות והשאלונים.'
+            )}
+          </p>
+          <Button
+            className="mt-3"
+            disabled={isBusy || isDirty}
+            icon={
+              isArchived ? (
+                <ArchiveRestore size={16} aria-hidden="true" />
+              ) : (
+                <Archive size={16} aria-hidden="true" />
+              )
             }
-          }}
-        >
-          {isArchived ? 'שחזור מהארכיון' : 'העברה לארכיון'}
-        </Button>
-        {isDirty ? (
-          <p className="mt-2 text-xs text-ink-2">יש לשמור או לבטל את השינויים תחילה.</p>
-        ) : null}
-      </section>
+            onClick={() => {
+              if (isArchived) {
+                void applyChanges(
+                  buildArchiveChanges(dataset, child.id, null),
+                  `הנבדק ${child.code} שוחזר מהארכיון`,
+                );
+              } else {
+                setIsConfirmingArchive(true);
+              }
+            }}
+          >
+            {isArchived ? 'שחזור מהארכיון' : 'העברה לארכיון'}
+          </Button>
+          {isDirty ? (
+            <p className="mt-2 text-xs text-ink-2">יש לשמור או לבטל את השינויים תחילה.</p>
+          ) : null}
+        </section>
+      ) : null}
 
       {isConfirmingArchive ? (
         <ConfirmDialog

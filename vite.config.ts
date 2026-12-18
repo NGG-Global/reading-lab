@@ -3,24 +3,41 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { buildContentSecurityPolicy } from './src/utils/contentSecurityPolicy.ts';
+import {
+  parseSupabaseConfig,
+  SUPABASE_CONFIG_PROBLEM_DESCRIPTIONS,
+  type SupabaseConfig,
+} from './src/utils/supabaseConfig.ts';
 
 /**
- * מדיניות אבטחת תוכן לגרסת ה-build בלבד: הדפדפן יחסום כל תקשורת
- * עם שרת חיצוני, כך שדרישת הפרטיות "ללא שירותים חיצוניים" נאכפת
- * גם ברמת הדפדפן ולא רק ברמת הקוד.
+ * הגדרות Supabase נקראות מסביבת ה-build בלבד (ב-GitHub Actions – ממשתני המאגר).
+ * רק שני הערכים שעברו בדיקה מוטמעים בקוד, כקבועים מפורשים; משתני סביבה אחרים
+ * אינם נחשפים לקוד הלקוח. הגדרה חלקית או שגויה – למשל מפתח סודי – עוצרת את
+ * ה-build, כך שהיא אינה יכולה להתפרסם. ההודעה אינה כוללת את הערכים עצמם.
+ */
+function resolveSupabaseConfig(): SupabaseConfig | null {
+  const result = parseSupabaseConfig(process.env);
+  if (result.status === 'invalid') {
+    const details = result.problems
+      .map((problem) => `  - ${SUPABASE_CONFIG_PROBLEM_DESCRIPTIONS[problem]}`)
+      .join('\n');
+    throw new Error(
+      `Supabase configuration is invalid. Nothing was built.\n${details}\n` +
+        'Set both variables, or neither for a demo-only build (see docs/authentication.md).',
+    );
+  }
+  return result.status === 'configured' ? result.config : null;
+}
+
+const supabaseConfig = resolveSupabaseConfig();
+
+/**
+ * מדיניות אבטחת תוכן לגרסת ה-build בלבד: הדפדפן יחסום כל תקשורת עם שרת חיצוני,
+ * מלבד מקור פרויקט ה-Supabase שהוגדר במפורש (ראו `buildContentSecurityPolicy`).
  * (בסביבת הפיתוח המדיניות אינה מוחלת, משום ש-Vite HMR נשען על inline scripts ו-WebSocket.)
  */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'none'",
-].join('; ');
+const CONTENT_SECURITY_POLICY = buildContentSecurityPolicy(supabaseConfig?.origin ?? null);
 
 function contentSecurityPolicy(): Plugin {
   return {
@@ -115,9 +132,13 @@ export default defineConfig(({ command, isPreview }) => ({
   plugins: [react(), tailwindcss(), contentSecurityPolicy(), notFoundPage()],
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
+    // ערכים ריקים – אין חיבור למסד הנתונים, והאפליקציה פועלת במצב הדגמה בלבד.
+    __SUPABASE_URL__: JSON.stringify(supabaseConfig?.url ?? ''),
+    __SUPABASE_PUBLISHABLE_KEY__: JSON.stringify(supabaseConfig?.publishableKey ?? ''),
   },
   // קובצי ‎.env אינם נטענים כלל, ורק משתנים בעלי הקידומת המפורשת יכולים להגיע לקוד הלקוח.
-  // כך משתני סביבה וסודות אינם יכולים להיכלל בטעות בקבצים המתפרסמים.
+  // כך משתני סביבה וסודות אינם יכולים להיכלל בטעות בקבצים המתפרסמים. הגדרות Supabase
+  // אינן נחשפות דרך import.meta.env: שני ערכיהן מוטמעים במפורש ב-`define` לאחר בדיקה.
   envDir: false,
   envPrefix: 'READING_LAB_PUBLIC_',
   build: {

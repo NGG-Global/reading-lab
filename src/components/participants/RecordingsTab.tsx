@@ -1,6 +1,7 @@
 import { Pencil, Plus, Trash2, TriangleAlert, VideoOff } from 'lucide-react';
 import { useState } from 'react';
 import { useStudyData } from '../../hooks/useStudyData';
+import { useCanEdit } from '../../hooks/useWorkspace';
 import type { QualityReviewStatus, Recording, StudyDataset } from '../../models';
 import type { ParticipantTableRow, SessionView } from '../../services/participantTable';
 import { buildRemoveRecordingChanges } from '../../services/recordingEditing';
@@ -38,9 +39,11 @@ interface RecordingItemProps {
   recording: Recording;
   onEdit: () => void;
   onRemove: () => void;
+  /** לקריאה בלבד: ללא עריכה והסרה. */
+  canEdit: boolean;
 }
 
-function RecordingItem({ recording, onEdit, onRemove }: RecordingItemProps) {
+function RecordingItem({ recording, onEdit, onRemove, canEdit }: RecordingItemProps) {
   const isAvailable = recording.availability === 'available';
   return (
     <li className="rounded-md border border-line bg-surface-sunken p-3">
@@ -48,24 +51,26 @@ function RecordingItem({ recording, onEdit, onRemove }: RecordingItemProps) {
         <p className="text-sm font-semibold text-ink">
           <LtrText>{recording.id}</LtrText>
         </p>
-        <div className="flex gap-1">
-          <Button
-            variant="ghost"
-            className="min-h-10 px-2.5"
-            aria-label={`עריכת ההפניה ${recording.id}`}
-            onClick={onEdit}
-          >
-            <Pencil size={16} aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            className="min-h-10 px-2.5"
-            aria-label={`הסרת ההפניה ${recording.id}`}
-            onClick={onRemove}
-          >
-            <Trash2 size={16} aria-hidden="true" />
-          </Button>
-        </div>
+        {canEdit ? (
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              className="min-h-10 px-2.5"
+              aria-label={`עריכת ההפניה ${recording.id}`}
+              onClick={onEdit}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              className="min-h-10 px-2.5"
+              aria-label={`הסרת ההפניה ${recording.id}`}
+              onClick={onRemove}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+            </Button>
+          </div>
+        ) : null}
       </div>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-ink-2">זמינות</dt>
@@ -122,6 +127,7 @@ interface RecordingsTabProps {
 /** הקלטות: כרטיס לכל אחד משלושת התנאים, עם ההפניות להקלטות שלו. */
 export function RecordingsTab({ dataset, row, view, onSelectSession }: RecordingsTabProps) {
   const { applyChanges } = useStudyData();
+  const canEdit = useCanEdit();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [removing, setRemoving] = useState<Recording | null>(null);
 
@@ -189,6 +195,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
                     <RecordingItem
                       key={recording.id}
                       recording={recording}
+                      canEdit={canEdit}
                       onEdit={() => {
                         setEditor({
                           conditionId: recording.conditionId,
@@ -204,21 +211,23 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
                 </ul>
               )}
 
-              <Button
-                className="mt-4 self-start"
-                icon={<Plus size={16} aria-hidden="true" />}
-                disabled={!slot.condition}
-                aria-label={`הוספת הפניה להקלטה: ${label}`}
-                onClick={() => {
-                  setEditor({
-                    conditionId: slot.condition?.id ?? null,
-                    conditionLabel: label,
-                    recording: null,
-                  });
-                }}
-              >
-                הוספת הפניה להקלטה
-              </Button>
+              {canEdit ? (
+                <Button
+                  className="mt-4 self-start"
+                  icon={<Plus size={16} aria-hidden="true" />}
+                  disabled={!slot.condition}
+                  aria-label={`הוספת הפניה להקלטה: ${label}`}
+                  onClick={() => {
+                    setEditor({
+                      conditionId: slot.condition?.id ?? null,
+                      conditionLabel: label,
+                      recording: null,
+                    });
+                  }}
+                >
+                  הוספת הפניה להקלטה
+                </Button>
+              ) : null}
             </section>
           );
         })}
@@ -232,6 +241,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
               <RecordingItem
                 key={recording.id}
                 recording={recording}
+                canEdit={canEdit}
                 onEdit={() => {
                   setEditor({ conditionId: null, conditionLabel: 'ללא תנאי', recording });
                 }}
@@ -244,7 +254,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
         </section>
       ) : null}
 
-      {editor ? (
+      {editor && canEdit ? (
         <RecordingFormDialog
           dataset={dataset}
           target={{ sessionId: view.session.id, conditionId: editor.conditionId }}
@@ -256,7 +266,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
         />
       ) : null}
 
-      {removing ? (
+      {removing && canEdit ? (
         <ConfirmDialog
           title="הסרת הפניה להקלטה"
           confirmLabel="הסרת ההפניה"

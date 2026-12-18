@@ -2,6 +2,7 @@ import { FilePlus2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useDraft } from '../../hooks/useDraft';
 import { useStudyData } from '../../hooks/useStudyData';
+import { useCanEdit } from '../../hooks/useWorkspace';
 import type { QuestionnaireStatus, StudyDataset, ValidationErrors } from '../../models';
 import type { ParticipantTableRow } from '../../services/participantTable';
 import {
@@ -17,6 +18,7 @@ import { Field, INPUT_CLASS } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
 import { FormActions } from './FormActions';
+import { ReadOnlyFieldset } from './ReadOnlyFieldset';
 import { errorText, focusFirstInvalidField, toOptions } from './formHelpers';
 
 const STATUS_OPTIONS = toOptions<QuestionnaireStatus>(QUESTIONNAIRE_STATUS_LABELS, [
@@ -40,6 +42,7 @@ interface QuestionnaireTabProps {
 /** שאלון CDI-III: סטטוס, תאריך מילוי וציונים גולמיים. אין חישוב ציונים או אחוזונים. */
 export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireTabProps) {
   const { applyChanges, isBusy } = useStudyData();
+  const canEdit = useCanEdit();
   const { questionnaire, child } = row;
   const source = useMemo(() => createQuestionnaireDraft(questionnaire), [questionnaire]);
   const { draft, setDraft, isDirty, reset } = useDraft(source);
@@ -80,16 +83,18 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
           לא נוצרה רשומת שאלון <LtrText>CDI-III</LtrText> עבור הילד/ה. היעדר רשומה אינו זהה לשאלון
           שטרם נשלח.
         </p>
-        <Button
-          className="mt-4"
-          disabled={isBusy}
-          icon={<FilePlus2 size={16} aria-hidden="true" />}
-          onClick={() => {
-            save(`נוצרה רשומת שאלון לנבדק ${child.code}`);
-          }}
-        >
-          יצירת רשומת שאלון
-        </Button>
+        {canEdit ? (
+          <Button
+            className="mt-4"
+            disabled={isBusy}
+            icon={<FilePlus2 size={16} aria-hidden="true" />}
+            onClick={() => {
+              save(`נוצרה רשומת שאלון לנבדק ${child.code}`);
+            }}
+          >
+            יצירת רשומת שאלון
+          </Button>
+        ) : null}
         {saveFailed ? (
           <p role="alert" className="mt-3 text-sm text-danger-ink">
             השמירה נכשלה. אפשר לנסות שוב.
@@ -100,92 +105,94 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit} className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Field label="סטטוס השאלון">
-          {(control) => (
-            <SelectInput
-              {...control}
-              value={draft.status}
-              options={STATUS_OPTIONS}
-              onChange={(status) => {
-                setDraft({ ...draft, status });
-              }}
-            />
-          )}
-        </Field>
-        <Field
-          label="תאריך המילוי"
-          error={errorText(errors, 'completedOn')}
-          hint="נשמר רק לשאלון שהושלם. שדה ריק – התאריך אינו ידוע."
-        >
-          {(control) => (
-            <input
-              {...control}
-              type="date"
-              value={draft.completedOn}
-              disabled={draft.status !== 'completed'}
-              onChange={(event) => {
-                setDraft({ ...draft, completedOn: event.target.value });
-              }}
-              className={INPUT_CLASS}
-            />
-          )}
-        </Field>
-        <Field label="גרסת השאלון" error={errorText(errors, 'version')}>
-          {(control) => (
-            <input
-              {...control}
-              type="text"
-              dir="ltr"
-              autoComplete="off"
-              value={draft.version}
-              onChange={(event) => {
-                setDraft({ ...draft, version: event.target.value });
-              }}
-              className={INPUT_CLASS}
-            />
-          )}
-        </Field>
-      </div>
-
-      <fieldset className="min-w-0">
-        <legend className="text-sm font-semibold text-ink">ציונים גולמיים (לא חובה)</legend>
-        <p className="mt-0.5 text-xs leading-relaxed text-ink-2">
-          הציונים נשמרים כפי שהוזנו. המערכת אינה מחשבת ציונים, אינה מגדירה ציון מרבי ואינה מציגה
-          אחוזונים. שדה ריק – הציון לא הוזן; אפס הוא ציון.
-        </p>
-        <div className="mt-3 grid gap-4 sm:grid-cols-3">
-          {SCORE_FIELDS.map((field) => (
-            <Field key={field} label={SCORE_LABELS[field]} error={errorText(errors, field)}>
-              {(control) => (
-                <input
-                  {...control}
-                  type="text"
-                  inputMode="decimal"
-                  dir="ltr"
-                  value={draft[field]}
-                  onChange={(event) => {
-                    setDraft({ ...draft, [field]: event.target.value });
-                  }}
-                  className={INPUT_CLASS}
-                />
-              )}
-            </Field>
-          ))}
+    <form noValidate onSubmit={handleSubmit}>
+      <ReadOnlyFieldset className="space-y-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="סטטוס השאלון">
+            {(control) => (
+              <SelectInput
+                {...control}
+                value={draft.status}
+                options={STATUS_OPTIONS}
+                onChange={(status) => {
+                  setDraft({ ...draft, status });
+                }}
+              />
+            )}
+          </Field>
+          <Field
+            label="תאריך המילוי"
+            error={errorText(errors, 'completedOn')}
+            hint="נשמר רק לשאלון שהושלם. שדה ריק – התאריך אינו ידוע."
+          >
+            {(control) => (
+              <input
+                {...control}
+                type="date"
+                value={draft.completedOn}
+                disabled={draft.status !== 'completed'}
+                onChange={(event) => {
+                  setDraft({ ...draft, completedOn: event.target.value });
+                }}
+                className={INPUT_CLASS}
+              />
+            )}
+          </Field>
+          <Field label="גרסת השאלון" error={errorText(errors, 'version')}>
+            {(control) => (
+              <input
+                {...control}
+                type="text"
+                dir="ltr"
+                autoComplete="off"
+                value={draft.version}
+                onChange={(event) => {
+                  setDraft({ ...draft, version: event.target.value });
+                }}
+                className={INPUT_CLASS}
+              />
+            )}
+          </Field>
         </div>
-      </fieldset>
 
-      <FormActions
-        isDirty={isDirty}
-        isBusy={isBusy}
-        hasErrors={hasErrors(errors)}
-        saveFailed={saveFailed}
-        onCancel={() => {
-          reset();
-          setErrors({});
-        }}
-      />
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-semibold text-ink">ציונים גולמיים (לא חובה)</legend>
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-2">
+            הציונים נשמרים כפי שהוזנו. המערכת אינה מחשבת ציונים, אינה מגדירה ציון מרבי ואינה מציגה
+            אחוזונים. שדה ריק – הציון לא הוזן; אפס הוא ציון.
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            {SCORE_FIELDS.map((field) => (
+              <Field key={field} label={SCORE_LABELS[field]} error={errorText(errors, field)}>
+                {(control) => (
+                  <input
+                    {...control}
+                    type="text"
+                    inputMode="decimal"
+                    dir="ltr"
+                    value={draft[field]}
+                    onChange={(event) => {
+                      setDraft({ ...draft, [field]: event.target.value });
+                    }}
+                    className={INPUT_CLASS}
+                  />
+                )}
+              </Field>
+            ))}
+          </div>
+        </fieldset>
+
+        <FormActions
+          isDirty={isDirty}
+          isBusy={isBusy}
+          hasErrors={hasErrors(errors)}
+          saveFailed={saveFailed}
+          onCancel={() => {
+            reset();
+            setErrors({});
+          }}
+        />
+      </ReadOnlyFieldset>
     </form>
   );
 }

@@ -1,8 +1,9 @@
-import { PanelRightClose, PanelRightOpen, ShieldCheck } from 'lucide-react';
+import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import type { Ref } from 'react';
 import { cn } from '../../utils/cn';
 import { Brand } from './Brand';
 import { SidebarNav } from './SidebarNav';
+import { WorkspaceFootnote } from './WorkspaceFootnote';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -29,18 +30,10 @@ export function Sidebar({ collapsed, onToggle, toggleRef }: SidebarProps) {
       <SidebarNav collapsed={collapsed} />
 
       <div className="space-y-1 border-t border-line p-3">
-        <p
-          className={cn(
-            'flex items-start gap-2 rounded-md px-3 py-2 text-xs leading-relaxed text-ink-3',
-            collapsed && 'justify-center px-0',
-          )}
-          title={collapsed ? 'המערכת אינה מכילה נתוני נבדקים אמיתיים' : undefined}
-        >
-          <ShieldCheck size={15} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
-          <span className={collapsed ? 'sr-only' : undefined}>
-            המערכת אינה מכילה נתוני נבדקים אמיתיים
-          </span>
-        </p>
+        <WorkspaceFootnote
+          collapsed={collapsed}
+          className={cn('rounded-md px-3 py-2', collapsed && 'justify-center px-0')}
+        />
         <button
           ref={toggleRef}
           type="button"

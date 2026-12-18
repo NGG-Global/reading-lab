@@ -10,7 +10,7 @@ import type {
   StudyDataset,
 } from '../models';
 import { applyDatasetChanges } from './applyChanges';
-import type { StudyRepository, Unsubscribe } from './StudyRepository';
+import type { SessionScopedStudyRepository, Unsubscribe } from './StudyRepository';
 
 /**
  * מימוש בזיכרון בלבד.
@@ -19,7 +19,7 @@ import type { StudyRepository, Unsubscribe } from './StudyRepository';
  * ונמחקים עם רענון העמוד. כל קריאה מחזירה עותק, כך ששינוי בצד התצוגה
  * אינו משפיע על המקור.
  */
-export class InMemoryStudyRepository implements StudyRepository {
+export class InMemoryStudyRepository implements SessionScopedStudyRepository {
   private dataset: StudyDataset | null;
   private readonly listeners = new Set<() => void>();
 
@@ -78,6 +78,12 @@ export class InMemoryStudyRepository implements StudyRepository {
     this.dataset = null;
     this.notify();
     return Promise.resolve();
+  }
+
+  /** משחרר את הנתונים ואת המאזינים, בלי להודיע להם (הרכיבים שהאזינו כבר אינם מוצגים). */
+  dispose(): void {
+    this.dataset = null;
+    this.listeners.clear();
   }
 
   subscribe(listener: () => void): Unsubscribe {

@@ -5,6 +5,7 @@ import type {
   ConditionType,
   CounterbalancingOrder,
   DataIssueCode,
+  DataOrigin,
   ImportField,
   ImportFileErrorCode,
   ImportIssueCode,
@@ -27,12 +28,15 @@ import type {
   SessionCompletionReason,
   SessionStatus,
   Sex,
+  SignInFailure,
   StageState,
+  StudyRole,
   TaskCategory,
   TaskStatus,
   ValidationErrorCode,
   WorkflowStage,
 } from '../models';
+import type { SupabaseConfigProblem } from './supabaseConfig';
 
 export const PARTICIPANT_ROLE_LABELS: Record<ParticipantRole, string> = {
   child: 'ילד/ה',
@@ -401,4 +405,43 @@ export const BACKUP_ERROR_LABELS: Record<BackupErrorCode, string> = {
   unsupported_version: 'גרסת קובץ הגיבוי אינה נתמכת בגרסה זו של המערכת.',
   invalid_structure:
     'מבנה קובץ הגיבוי אינו תואם את מבנה הנתונים המותר. הקובץ נדחה במלואו ודבר לא נטען.',
+};
+
+/** תפקידים במחקר. */
+export const STUDY_ROLE_LABELS: Record<StudyRole, string> = {
+  admin: 'מנהל מחקר',
+  researcher: 'חוקר',
+  viewer: 'צופה',
+};
+
+/** סיווג הנתונים של מחקר במסד (`studies.data_origin`). */
+export const DATA_CLASSIFICATION_LABELS: Record<DataOrigin, string> = {
+  synthetic: 'נתונים סינתטיים',
+  imported: 'נתונים מיובאים',
+  study: 'נתוני מחקר',
+};
+
+/**
+ * הודעות כישלון כניסה. ההודעות כלליות במכוון: אינן מבחינות בין משתמש שאינו קיים
+ * לסיסמה שגויה או לחשבון חסום.
+ */
+export const SIGN_IN_FAILURE_MESSAGES: Record<SignInFailure, string> = {
+  invalid_credentials: 'הכניסה נכשלה. יש לבדוק את כתובת הדוא״ל ואת הסיסמה ולנסות שוב.',
+  rate_limited: 'בוצעו ניסיונות כניסה רבים מדי. יש להמתין מעט ולנסות שוב.',
+  network: 'לא ניתן להתחבר לשרת. יש לבדוק את החיבור לרשת ולנסות שוב.',
+  unavailable: 'שירות הכניסה אינו זמין כרגע. יש לנסות שוב מאוחר יותר.',
+};
+
+/** תיאור בעיות בהגדרות החיבור, למסך שגיאת ההגדרות. אינו כולל את הערכים עצמם. */
+export const SUPABASE_CONFIG_PROBLEM_LABELS: Record<SupabaseConfigProblem, string> = {
+  url_missing: 'חסרה כתובת הפרויקט.',
+  key_missing: 'חסר המפתח הציבורי.',
+  url_invalid: 'כתובת הפרויקט אינה כתובת תקינה.',
+  url_insecure: 'כתובת הפרויקט חייבת להשתמש בפרוטוקול https.',
+  url_has_path: 'כתובת הפרויקט צריכה לכלול את הכתובת הבסיסית בלבד, ללא נתיב.',
+  url_has_credentials: 'כתובת הפרויקט אינה יכולה לכלול שם משתמש או סיסמה.',
+  key_secret:
+    'הוגדר מפתח סודי. אסור להשתמש בו בדפדפן; יש להחליף אותו מיד בממשק הניהול של Supabase.',
+  key_legacy_jwt: 'הוגדר מפתח מהסוג הישן (JWT). יש להשתמש במפתח הציבורי (publishable).',
+  key_not_publishable: 'המפתח שהוגדר אינו מפתח ציבורי (publishable).',
 };

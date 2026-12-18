@@ -1,67 +1,134 @@
-import { BookOpen, Database, FlaskConical, Info, ShieldCheck, Trash2 } from 'lucide-react';
+import { BookOpen, Database, FlaskConical, Info, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
 import { PageIntro } from '../components/PageIntro';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { LtrText } from '../components/ui/LtrText';
 import { useStudyData } from '../hooks/useStudyData';
+import { useWorkspace } from '../hooks/useWorkspace';
+import type { AuthorizedStudy } from '../models';
 import { listChildren } from '../services/participants';
 import { formatNumber } from '../utils/format';
+import { DATA_CLASSIFICATION_LABELS, STUDY_ROLE_LABELS } from '../utils/labels';
 
-const PRIVACY_PRINCIPLES = [
-  'המערכת פועלת בדפדפן בלבד ואינה מחוברת לשרת.',
+const DEMO_PRIVACY_PRINCIPLES = [
+  'במצב הדגמה המערכת פועלת בדפדפן בלבד ואינה מחוברת לשרת או למסד הנתונים.',
   'כל הנתונים המוצגים סינתטיים; אין במערכת פרטי נבדקים או נתוני מחקר אמיתיים.',
   'הנתונים נשמרים בזיכרון בלבד ונמחקים עם רענון העמוד או סגירת הלשונית.',
   'אין שימוש בשירותי ניתוח, מעקב או בינה מלאכותית חיצוניים.',
   'אין חיבור ל-Pupil Cloud ואין שימוש במפתחות גישה.',
 ];
 
-export function SettingsPage() {
+const DATABASE_PRIVACY_PRINCIPLES = [
+  'הכניסה היא לחשבון שהוקם על ידי מנהל/ת המחקר בלבד; אין הרשמה עצמית.',
+  'הגישה לנתונים מותנית בחברות פעילה במחקר, ונאכפת במסד הנתונים עצמו (Row Level Security).',
+  'ההתחברות והנתונים מוחזקים בזיכרון הדפדפן בלבד ונמחקים ביציאה, ברענון העמוד או בסגירתו.',
+  'בגרסה זו הנתונים ממסד הנתונים מוצגים לקריאה בלבד.',
+  'הדפדפן פונה רק לאתר עצמו ולפרויקט מסד הנתונים שהוגדר; אין שירותי ניתוח, מעקב או בינה מלאכותית חיצוניים.',
+  'אין חיבור ל-Pupil Cloud.',
+];
+
+function AccountCard({ study, onSignOut }: { study: AuthorizedStudy; onSignOut: () => void }) {
+  return (
+    <Card
+      headingId="account-heading"
+      title="החשבון והמחקר"
+      icon={<Database size={17} aria-hidden="true" />}
+      description="ההרשאה נקבעת על ידי מנהל/ת המחקר ונבדקת מחדש במהלך העבודה."
+    >
+      <dl className="grid gap-x-10 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
+        <dt className="text-ink-3">קוד חוקר/ת</dt>
+        <dd className="font-medium text-ink">
+          {study.researcherCode ? <LtrText mono>{study.researcherCode}</LtrText> : 'לא הוגדר'}
+        </dd>
+        <dt className="text-ink-3">מחקר</dt>
+        <dd className="font-medium text-ink">{study.studyName}</dd>
+        <dt className="text-ink-3">תפקיד</dt>
+        <dd className="font-medium text-ink">{STUDY_ROLE_LABELS[study.role]}</dd>
+        <dt className="text-ink-3">סיווג הנתונים</dt>
+        <dd className="font-medium text-ink">{DATA_CLASSIFICATION_LABELS[study.dataOrigin]}</dd>
+        <dt className="text-ink-3">אופן הגישה</dt>
+        <dd className="font-medium text-ink">קריאה בלבד בגרסה זו</dd>
+      </dl>
+      <Button
+        className="mt-5"
+        icon={<LogOut size={17} className="rtl:-scale-x-100" aria-hidden="true" />}
+        onClick={onSignOut}
+      >
+        יציאה מהמערכת
+      </Button>
+      <p className="mt-2 text-[0.8125rem] text-ink-3">
+        ביציאה נמחקים מזיכרון הדפדפן כל נתוני המחקר שנטענו.
+      </p>
+    </Card>
+  );
+}
+
+/** נתוני ההדגמה: טעינה וניקוי. מוצג במצב הדגמה בלבד. */
+function DemoDataCard() {
   const { dataset, status, isBusy, actionError, loadDemoData, clearData } = useStudyData();
+  return (
+    <Card
+      headingId="demo-data-heading"
+      title="נתוני הדגמה"
+      icon={<Database size={17} aria-hidden="true" />}
+      description="נתונים סינתטיים להתנסות בממשק. טעינה חוזרת מחליפה את הנתונים הקיימים."
+    >
+      <p className="text-sm text-ink-2" role="status">
+        {status === 'loading'
+          ? 'בודק את מצב הנתונים…'
+          : dataset
+            ? `נטענו ${formatNumber(listChildren(dataset.participants).length)} ילדים, ${formatNumber(dataset.sessions.length)} מפגשים ו־${formatNumber(dataset.recordings.length)} קובצי הקלטה.`
+            : 'לא נטענו נתונים.'}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Button
+          variant="primary"
+          icon={<FlaskConical size={18} aria-hidden="true" />}
+          disabled={isBusy}
+          onClick={() => {
+            void loadDemoData();
+          }}
+        >
+          {dataset ? 'טעינה מחדש של נתוני ההדגמה' : 'טעינת נתוני הדגמה'}
+        </Button>
+        <Button
+          icon={<Trash2 size={16} aria-hidden="true" />}
+          disabled={isBusy || !dataset}
+          onClick={() => {
+            void clearData();
+          }}
+        >
+          ניקוי נתוני ההדגמה
+        </Button>
+      </div>
+      {actionError ? (
+        <p role="alert" className="mt-3 text-sm text-danger-ink">
+          {actionError}
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+export function SettingsPage() {
+  const workspace = useWorkspace();
+  const { dataset } = useStudyData();
+  const isDatabase = workspace.kind === 'database';
+  const principles = isDatabase ? DATABASE_PRIVACY_PRINCIPLES : DEMO_PRIVACY_PRINCIPLES;
 
   return (
     <div className="max-w-4xl space-y-5 md:space-y-6">
-      <PageIntro>ניהול נתוני ההדגמה ומידע על אופן פעולת המערכת בשלב הנוכחי.</PageIntro>
+      <PageIntro>
+        {isDatabase
+          ? 'פרטי החשבון וההרשאה, ומידע על אופן פעולת המערכת בשלב הנוכחי.'
+          : 'ניהול נתוני ההדגמה ומידע על אופן פעולת המערכת בשלב הנוכחי.'}
+      </PageIntro>
 
-      <Card
-        headingId="demo-data-heading"
-        title="נתוני הדגמה"
-        icon={<Database size={17} aria-hidden="true" />}
-        description="נתונים סינתטיים להתנסות בממשק. טעינה חוזרת מחליפה את הנתונים הקיימים."
-      >
-        <p className="text-sm text-ink-2" role="status">
-          {status === 'loading'
-            ? 'בודק את מצב הנתונים…'
-            : dataset
-              ? `נטענו ${formatNumber(listChildren(dataset.participants).length)} ילדים, ${formatNumber(dataset.sessions.length)} מפגשים ו־${formatNumber(dataset.recordings.length)} קובצי הקלטה.`
-              : 'לא נטענו נתונים.'}
-        </p>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <Button
-            variant="primary"
-            icon={<FlaskConical size={18} aria-hidden="true" />}
-            disabled={isBusy}
-            onClick={() => {
-              void loadDemoData();
-            }}
-          >
-            {dataset ? 'טעינה מחדש של נתוני ההדגמה' : 'טעינת נתוני הדגמה'}
-          </Button>
-          <Button
-            icon={<Trash2 size={16} aria-hidden="true" />}
-            disabled={isBusy || !dataset}
-            onClick={() => {
-              void clearData();
-            }}
-          >
-            ניקוי נתוני ההדגמה
-          </Button>
-        </div>
-        {actionError ? (
-          <p role="alert" className="mt-3 text-sm text-danger-ink">
-            {actionError}
-          </p>
-        ) : null}
-      </Card>
+      {workspace.kind === 'database' ? (
+        <AccountCard study={workspace.study} onSignOut={workspace.onSignOut} />
+      ) : (
+        <DemoDataCard />
+      )}
 
       {dataset ? (
         <Card
@@ -70,6 +137,9 @@ export function SettingsPage() {
           icon={<BookOpen size={17} aria-hidden="true" />}
           description="זהות הסיפור ושפת ההדפסה נשמרות כמשתנים נפרדים. שם התצוגה באנגלית ניתן לשינוי."
         >
+          {dataset.stories.length === 0 ? (
+            <p className="text-sm text-ink-2">לא הוגדרו ספרים במחקר זה.</p>
+          ) : null}
           <ul className="divide-y divide-line text-sm">
             {dataset.stories.map((story) => (
               <li
@@ -90,7 +160,7 @@ export function SettingsPage() {
         icon={<ShieldCheck size={17} aria-hidden="true" />}
       >
         <ul className="divide-y divide-line text-sm leading-relaxed text-ink-2">
-          {PRIVACY_PRINCIPLES.map((principle) => (
+          {principles.map((principle) => (
             <li key={principle} className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0">
               <span
                 className="mt-2 size-1.5 shrink-0 rounded-full bg-teal-500"
@@ -117,8 +187,14 @@ export function SettingsPage() {
             <LtrText>{__APP_VERSION__}</LtrText>
           </dd>
           <dt className="text-ink-3">שלב פיתוח</dt>
+          <dd className="font-medium text-ink">שלב 7 – התחברות מאובטחת והרשאת גישה למחקר</dd>
+          <dt className="text-ink-3">אופן פעולה</dt>
           <dd className="font-medium text-ink">
-            שלב 5 – ייבוא, בדיקת תקינות וייצוא מקומיים, בזיכרון הדפדפן בלבד
+            {workspace.kind === 'database'
+              ? 'מחובר למסד הנתונים – קריאה בלבד'
+              : workspace.onExit
+                ? 'מצב הדגמה – ללא חיבור למסד הנתונים'
+                : 'גרסת הדגמה בלבד – ללא חיבור למסד נתונים'}
           </dd>
         </dl>
       </Card>

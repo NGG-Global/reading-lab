@@ -7,6 +7,8 @@ export interface StudyDataContextValue {
   status: StudyDataStatus;
   /** `null` כאשר לא נטענו נתונים. */
   dataset: StudyDataset | null;
+  /** טעינה חוזרת של הנתונים לאחר תקלה. אינה מחליפה את מקור הנתונים. */
+  retryLoad: () => void;
   /** פעולת טעינה או ניקוי נמצאת בעיצומה. */
   isBusy: boolean;
   /** הודעת שגיאה להצגה למשתמש, אם הפעולה האחרונה נכשלה. */

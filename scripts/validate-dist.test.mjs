@@ -7,6 +7,7 @@ import {
   MAX_FILE_BYTES,
   normalizeBase,
   resolveExpectedBase,
+  resolveExpectedSupabaseOrigin,
   validateDist,
 } from './validate-dist.mjs';
 
@@ -35,6 +36,22 @@ function write(path, content) {
 
 function problems() {
   return validateDist(dist, { base: BASE }).problems;
+}
+
+/** Synthetic, non-functional values in the shape of Supabase credentials. */
+const FAKE_ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
+const FAKE_PUBLISHABLE_KEY = `sb_publishable_${'x'.repeat(31)}`;
+
+/** @param {Record<string, unknown>} payload */
+function fakeJwt(payload) {
+  const encode = (/** @type {unknown} */ value) =>
+    Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.${'s'.repeat(43)}`;
+}
+
+/** @param {string} policy */
+function indexWithPolicy(policy) {
+  return INDEX_HTML.replace(`content="default-src 'self'"`, `content="${policy}"`);
 }
 
 beforeEach(() => {
@@ -126,6 +143,39 @@ describe('validateDist', () => {
     expect(problems()).toEqual([`assets/index.js: contains a ${name}`]);
   });
 
+  it.each([
+    ['Supabase secret key', `const key = "sb_secret_${'k'.repeat(32)}"`],
+    ['Supabase personal access token', `const token = "sbp_${'0a'.repeat(20)}"`],
+    [
+      'database connection string with a password',
+      'const db = "postgresql://postgres:hunter2@localhost:5432/postgres"',
+    ],
+  ])('rejects a %s in published code', (name, content) => {
+    write('assets/index.js', content);
+    expect(problems()).toEqual([`assets/index.js: contains a ${name}`]);
+  });
+
+  it('names a legacy Supabase service_role key', () => {
+    write('assets/index.js', `const key = "${fakeJwt({ iss: 'supabase', role: 'service_role' })}"`);
+    expect(problems()).toEqual([
+      'assets/index.js: contains a JSON Web Token',
+      'assets/index.js: contains a Supabase service_role key',
+    ]);
+  });
+
+  it('rejects a legacy anon key as well, since only publishable keys are accepted', () => {
+    write('assets/index.js', `const key = "${fakeJwt({ iss: 'supabase', role: 'anon' })}"`);
+    expect(problems()).toEqual(['assets/index.js: contains a JSON Web Token']);
+  });
+
+  it('accepts the publishable key and the key-format checks inside the client library', () => {
+    write(
+      'assets/index.js',
+      `const k = "${FAKE_PUBLISHABLE_KEY}"; const n = (x) => x.startsWith("sb_publishable_") || x.startsWith("sb_secret_");`,
+    );
+    expect(problems()).toEqual([]);
+  });
+
   it('never prints the matched secret itself', () => {
     const token = `ghp_${'z'.repeat(36)}`;
     write('assets/index.js', token);
@@ -140,6 +190,49 @@ describe('validateDist', () => {
   it('requires a Content-Security-Policy in index.html', () => {
     write('index.html', INDEX_HTML.replace(/<meta http-equiv[^>]*>/, ''));
     expect(problems()).toEqual(['index.html: Content-Security-Policy is missing']);
+  });
+
+  it('accepts a policy that allows the configured Supabase origin for connections only', () => {
+    write('index.html', indexWithPolicy(`default-src 'self'; script-src 'self'; connect-src 'self' ${FAKE_ORIGIN}`));
+    expect(validateDist(dist, { base: BASE, supabaseOrigin: FAKE_ORIGIN }).problems).toEqual([]);
+  });
+
+  it('requires the configured Supabase origin in connect-src', () => {
+    expect(validateDist(dist, { base: BASE, supabaseOrigin: FAKE_ORIGIN }).problems).toEqual([
+      `index.html: Content-Security-Policy does not allow the configured Supabase origin ${FAKE_ORIGIN}`,
+    ]);
+  });
+
+  it('rejects connections to an origin other than the configured one', () => {
+    write('index.html', indexWithPolicy(`default-src 'self'; connect-src 'self' ${FAKE_ORIGIN} https://other.example`));
+    expect(validateDist(dist, { base: BASE, supabaseOrigin: FAKE_ORIGIN }).problems).toEqual([
+      'index.html: Content-Security-Policy allows connections to an unexpected source: https://other.example',
+    ]);
+  });
+
+  it('reads a policy whose quotes are written as character references, as Vite does', () => {
+    const escaped = (policy) => policy.replaceAll("'", '&#39;');
+    write('index.html', indexWithPolicy(escaped(`default-src 'self'; script-src 'self'; connect-src 'self' ${FAKE_ORIGIN}`)));
+    expect(validateDist(dist, { base: BASE, supabaseOrigin: FAKE_ORIGIN }).problems).toEqual([]);
+
+    write('index.html', indexWithPolicy(escaped("default-src 'self'; script-src 'self' 'unsafe-eval'")));
+    expect(problems()).toEqual(expect.arrayContaining([expect.stringContaining("'unsafe-eval'")]));
+  });
+
+  it('rejects a Supabase origin in a demo-only build', () => {
+    write('index.html', indexWithPolicy(`default-src 'self'; connect-src 'self' ${FAKE_ORIGIN}`));
+    expect(problems()).toEqual([
+      `index.html: Content-Security-Policy allows connections to an unexpected source: ${FAKE_ORIGIN}`,
+    ]);
+  });
+
+  it.each([
+    ["default-src 'self'; connect-src 'self' https://*.supabase.co", 'connect-src contains a wildcard'],
+    ["default-src 'self'; script-src 'self' 'unsafe-eval'", "script-src allows 'unsafe-eval'"],
+    ["default-src 'self'; script-src 'self' 'unsafe-inline'", "must allow scripts from 'self' only"],
+  ])('rejects the weakened policy "%s"', (policy, problem) => {
+    write('index.html', indexWithPolicy(policy));
+    expect(problems()).toEqual(expect.arrayContaining([expect.stringContaining(problem)]));
   });
 
   it('rejects assets that are not under the expected base path', () => {
@@ -179,5 +272,24 @@ describe('base path resolution', () => {
 
   it('falls back to the homepage declared in package.json', () => {
     expect(resolveExpectedBase({}, process.cwd())).toBe('/reading-lab/');
+  });
+});
+
+describe('Supabase origin resolution', () => {
+  it('permits no external origin when VITE_SUPABASE_URL is unset or empty', () => {
+    expect(resolveExpectedSupabaseOrigin({})).toEqual({ origin: null });
+    expect(resolveExpectedSupabaseOrigin({ VITE_SUPABASE_URL: '  ' })).toEqual({ origin: null });
+  });
+
+  it('reduces the configured URL to its origin', () => {
+    expect(resolveExpectedSupabaseOrigin({ VITE_SUPABASE_URL: `${FAKE_ORIGIN}/` })).toEqual({
+      origin: FAKE_ORIGIN,
+    });
+  });
+
+  it('reports an invalid URL', () => {
+    expect(resolveExpectedSupabaseOrigin({ VITE_SUPABASE_URL: 'not a url' })).toEqual({
+      error: 'VITE_SUPABASE_URL is not a valid URL',
+    });
   });
 });

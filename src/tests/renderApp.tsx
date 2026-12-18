@@ -17,7 +17,7 @@ export function renderApp({ route = '/', dataset = null, repository }: RenderApp
   const user = userEvent.setup();
   const view = render(
     <MemoryRouter initialEntries={[route]}>
-      <App repository={activeRepository} />
+      <App mode={{ kind: 'demo_only', repository: activeRepository }} />
     </MemoryRouter>,
   );
   return { ...view, user, repository: activeRepository };

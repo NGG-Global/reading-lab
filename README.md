@@ -6,10 +6,13 @@ A Hebrew-language (RTL) research management web application for a cognitive
 psychology team studying shared book reading and visual attention in young
 children with Pupil Labs eye tracking.
 
-> **Demo mode.** The project is developed in phases. The application is
-> frontend-only and is intended for synthetic data only: the built-in, clearly
-> marked demonstration data, or a synthetic file imported in the browser. It
-> contains no real participant information and connects to no external service.
+> **Two modes.** Without configuration the application is the frontend-only
+> demonstration: clearly marked synthetic data held in browser memory, no
+> sign-in, no network request. When the build is configured with a Supabase
+> project (Phase 7), researchers sign in with email and password and see, read-only,
+> the study their active membership authorizes. The database may hold synthetic
+> data only until the security and ethics review has approved real data. See
+> [`docs/authentication.md`](./docs/authentication.md).
 
 ## What is included
 
@@ -43,8 +46,12 @@ children with Pupil Labs eye tracking.
   replaced by a secure backend.
 - A Supabase (PostgreSQL) database design in `supabase/`: schema, study-specific
   roles enforced by Row Level Security, an append-only audit log and a test
-  suite. It is installed manually and **is not yet connected to the
-  application** – see [Database](#database-supabase).
+  suite. It is installed manually – see [Database](#database-supabase).
+- Supabase authentication (Phase 7): a Hebrew sign-in screen (email and
+  password, no registration), access only through an active study membership,
+  the researcher code, study and role in the header, sign-out that clears all
+  research data from memory, handling of expired sessions and revoked access,
+  and a read-only database mode. Sessions are kept in memory only.
 
 ## Research data model
 
@@ -135,8 +142,9 @@ npm run validate:dist   # checks that dist/ is safe to publish (run after build)
 
 ## Database (Supabase)
 
-The planned backend is Supabase. Phase 6 delivers the database only; the
-application still runs on in-memory data and makes no network request.
+The backend is Supabase. Phase 6 delivered the database; Phase 7 connects the
+application to it for sign-in and read-only access, when the build is configured
+(see [Connecting the application](#connecting-the-application)).
 
 | File | Purpose |
 | ---- | ------- |
@@ -150,9 +158,8 @@ application still runs on in-memory data and makes no network request.
 - Schema, role model, audit log and open decisions:
   [`docs/database-schema.md`](./docs/database-schema.md).
 
-The SQL is run by hand in the Supabase SQL Editor. Nothing in this repository
-connects to a database, and no key, password or connection string belongs in
-it. Use synthetic data only.
+The SQL is run by hand in the Supabase SQL Editor. No key, password or
+connection string belongs in this repository. Use synthetic data only.
 
 ```bash
 npm run build:supabase-setup   # regenerate supabase/setup.sql after editing a migration
@@ -162,6 +169,31 @@ npm run test:db                # run migrations and tests on a disposable local 
 `npm run test:db` needs a local PostgreSQL 16 superuser connection
 (`PGHOST`, `PGPORT`, `PGUSER`) to a server that holds nothing of value. It is
 not part of CI; the static checks in `scripts/supabase-setup.test.mjs` are.
+
+### Connecting the application
+
+The application reads two build-time values, set as GitHub Actions **repository
+variables** (Settings → Secrets and variables → Actions → Variables):
+
+| Variable | Value |
+| -------- | ----- |
+| `VITE_SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | the project's publishable key, `sb_publishable_…` |
+
+- Both unset: a demo-only build, exactly as before.
+- Both set: sign-in, membership check and read-only study data. The
+  Content-Security-Policy allows connections to that one origin only.
+- One missing, a secret key (`sb_secret_…`), a legacy JWT key or a URL with a
+  path: the build fails and nothing is published.
+
+Never use a service-role or secret key, a database password or a Pupil Labs
+token in the frontend. Variable values appear in workflow logs; if a secret is
+ever placed in one, rotate it in Supabase immediately. Step-by-step setup
+(Hebrew): [`docs/supabase-setup.md`](./docs/supabase-setup.md), section 10.
+
+To build locally against a project, export the two variables before
+`npm run build`; to validate that build, run `npm run validate:dist` with
+`VITE_SUPABASE_URL` set to the same value.
 
 ## Production build
 
@@ -216,8 +248,9 @@ Source** to **GitHub Actions**. (Already done for this repository.)
   serves `index.html`, so refreshing or bookmarking any page works without
   server configuration.
 - A static `404.html` covers mistyped addresses and links back to the app.
-- Study data is held in memory only. After a refresh the page stays the same but
-  the demo data must be loaded again – this is intentional (see Privacy).
+- Study data and the sign-in session are held in memory only. After a refresh the
+  page stays the same but the demo data must be loaded again, or the researcher
+  must sign in again – this is intentional (see Privacy).
 
 ### Build validation
 
@@ -231,17 +264,23 @@ before anything is uploaded if `dist/`:
 - contains hidden files (such as `.env`) or symbolic links;
 - contains a file over 2 MB, or more than 10 MB in total;
 - contains, in any text file, a source-map reference, a recognisable credential
-  (private key, GitHub / AWS / Google / Slack token, JWT, bearer token), an
-  e-mail address, or a reference to the Pupil Labs cloud service;
+  (private key, GitHub / AWS / Google / Slack token, JWT, bearer token), a
+  privileged Supabase key (secret key, personal access token, `service_role`
+  JWT), a PostgreSQL connection string with a password, an e-mail address, or a
+  reference to the Pupil Labs cloud service;
 - has an `index.html` without a Content-Security-Policy, with an external
-  reference, or with an asset reference that is missing or outside the base path.
+  reference, or with an asset reference that is missing or outside the base path;
+- has a Content-Security-Policy that allows scripts from anywhere but the site,
+  `'unsafe-eval'`, a wildcard, or connections to any origin other than the site
+  and the configured Supabase project (read from `VITE_SUPABASE_URL`).
 
 The check reduces the risk of accidental publication; it does not replace
 review. Pattern-based scanning cannot recognise every secret or every piece of
 personal data.
 
 In addition, the build itself never loads `.env` files, exposes only variables
-prefixed `READING_LAB_PUBLIC_`, and does not generate source maps.
+prefixed `READING_LAB_PUBLIC_` (plus the two validated Supabase values above), and
+does not generate source maps.
 
 ### Verifying a deployment
 
@@ -263,6 +302,8 @@ prefixed `READING_LAB_PUBLIC_`, and does not generate source maps.
 | The site opens as a blank page; the browser console shows 404 errors for `/assets/...` | The base path does not match the address the site is served from. Compare the site URL with `homepage` in `package.json` and redeploy. |
 | The workflow succeeded but the tablet still shows the old version | Browser cache. Reload the page, or open the site in a private/incognito tab. A new deployment can take a minute or two to become visible. |
 | A page shows "עדיין אין נתונים להצגה" after a refresh | Expected. Data is kept in memory only; load the demo data again. |
+| *Build* fails with "Supabase configuration is invalid" | One of the two repository variables is missing or holds the wrong kind of value. The message names the problem without printing the value. Fix the variables and re-run. |
+| The sign-in screen appears after a refresh | Expected. The session is kept in memory only. |
 | Opening `/reading-lab/participants` shows the 404 page | Addresses need the hash: `/reading-lab/#/participants`. |
 | A pull request from a fork shows no deployment | Expected. Pull requests are validated only; deployment happens from `main`. |
 | `npm ci` fails in CI | `package-lock.json` is out of step with `package.json`. Run `npm install` locally and commit the updated lock file. |
@@ -270,25 +311,28 @@ prefixed `READING_LAB_PUBLIC_`, and does not generate source maps.
 ### Before publishing real data
 
 The repository is currently public, and a GitHub Pages site is publicly
-reachable. The current build contains synthetic data only. Real study data must
-never be served from GitHub Pages; review hosting and access control before any
-phase that introduces it.
+reachable. The published files contain no study data: in database mode the data
+is fetched only after sign-in and an active membership, under Row Level Security.
+The database may nevertheless hold synthetic data only until the security and
+ethics review has approved real data, including this hosting arrangement.
 
 ## Project structure
 
 ```
 src/
   models/         domain types
-  repositories/   StudyRepository interface and in-memory implementation
+  repositories/   StudyRepository and AuthRepository interfaces; in-memory and
+                  Supabase (read-only) implementations
   services/       pure business logic and the synthetic data generator
   hooks/          React hooks and context
-  components/     reusable UI (layout, ui, dashboard, participants)
+  components/     reusable UI (auth, layout, ui, dashboard, participants)
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers
 scripts/          build validation, setup.sql generator, local database test runner
 supabase/         database migrations, setup.sql, bootstrap example and tests
-docs/             project documentation (data model, database schema, Supabase setup)
+docs/             project documentation (data model, database schema, Supabase setup,
+                  authentication)
 .github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 
@@ -298,9 +342,12 @@ privacy restrictions and the phased development plan.
 ## Privacy
 
 - No real participant information or research data.
-- No browser storage (`localStorage`, `IndexedDB`, cookies).
-- No analytics, external AI services, or third-party requests. Files selected
-  for import are processed in the browser and are never uploaded.
+- No browser storage (`localStorage`, `IndexedDB`, cookies). The sign-in session
+  is kept in memory (`persistSession: false`) and research data is cleared from
+  memory on sign-out.
+- No analytics, external AI services, or third-party requests. The only other
+  origin the browser may contact is the configured Supabase project. Files
+  selected for import are processed in the browser and are never uploaded.
 - No Pupil Labs API integration and no API tokens in this phase.
 - The database design holds no names or contact details of participants, and no
   key, password or service-role key is stored in the repository.

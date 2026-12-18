@@ -8,9 +8,13 @@ the schema implements is described in [`data-model.md`](data-model.md).
 
 - The schema, the security policies, the audit log and the tests exist as SQL
   files in `supabase/`. They are run manually in the Supabase SQL Editor.
-- **The web application is not connected to the database.** It still runs on the
-  in-memory repository, and its Content-Security-Policy still blocks every
-  request to another origin. Connecting it is a later phase.
+- **Phase 7 connects the web application, read-only.** When the build is
+  configured with a project URL and publishable key, researchers sign in with
+  email and password, access is decided from their active `study_members` row,
+  and the application reads the authorized study through the Data API under the
+  policies below. It does not write to the database yet. Without configuration
+  the application remains the in-memory demonstration. See
+  [`authentication.md`](authentication.md).
 - **Synthetic data only.** Every study is created with `data_origin =
   'synthetic'`, and the API cannot change that value. Real research data requires
   the security and ethics review named in `CLAUDE.md`.
@@ -270,8 +274,10 @@ a viewer in another.
 7. **Archived study.** `writable_study_ids()` excludes archived studies, which
    makes an archived study read-only.
 
-Role checks in the frontend, when it is connected, will only decide what the
-interface offers. They are not part of the security model.
+Role checks in the frontend only decide what the interface offers. They are not
+part of the security model. In Phase 7 the application is read-only for every
+role, and it re-reads the membership before each load to notice a suspension or a
+role change (see [`authentication.md`](authentication.md)).
 
 ### The `service_role`
 
@@ -344,6 +350,11 @@ by the application and are **not** rejected by the database.
 
 ## Mapping to the TypeScript model
 
+<a id="mapping-to-the-application-model"></a>
+
+The read path is implemented in `src/repositories/supabaseRows.ts`
+(`mapStudyDataset`). Columns are selected explicitly, never with `*`.
+
 | TypeScript (`src/models/`) | Database |
 | -------------------------- | -------- |
 | `ChildParticipant.code` | `participants.participant_code` |
@@ -359,6 +370,20 @@ by the application and are **not** rejected by the database.
 | `Questionnaire.childId`, `type`, `version` | `participant_id`, `questionnaire_type`, `questionnaire_version` |
 | `ResearchTask` | `tasks` (+ optional assignee, participant and recording links) |
 | `StudyDataset.origin` | `studies.data_origin` |
+| internal `id` of every record | the row's `uuid` |
+
+Rules applied when reading (Phase 7):
+
+- `Session.researcherId` is the member's `researcher_code`; for a member without
+  a code, the membership `id`, so the link is not lost.
+- `ExperimentalCondition.storyId` is the story's catalogue `code`, not its row id.
+  A condition that refers to a story that was not returned fails the load.
+- The application model knows archiving for participants only. Archived sessions
+  (with their conditions and recordings), recordings, questionnaires and tasks are
+  not loaded; archived participants are loaded with `archivedOn` as before.
+- `numeric` values may arrive as numbers or numeric strings; `null` stays `null`.
+- A value outside the known vocabularies makes the load fail with a generic error;
+  it is never corrected or dropped.
 
 The existing models already contained the research-specific condition
 relationships (three conditions per session, story identity separate from
@@ -407,8 +432,8 @@ grants everything by default, which is the least favourable case.
 ## Decisions to confirm with the research team
 
 1. **Archiving is reserved for administrators**, as the brief requires. The
-   current interface has no roles and offers archiving to everyone; it will have
-   to follow the role when it is connected.
+   demonstration interface offers archiving to everyone; in database mode the
+   interface is read-only for now, and writing will have to follow the role.
 2. **Participant codes** accept Latin letters, digits, hyphen and underscore, up
    to 32 characters. The current participant form is more permissive.
 3. **Codes that differ only by leading zeros or case** (`007` / `7`) are allowed
