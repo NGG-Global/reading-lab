@@ -27,12 +27,12 @@ export function PreviewCounts({ counts }: PreviewCountsProps) {
   return (
     <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
       {items.map((item) => (
-        <div key={item.label} className="rounded-lg border border-line bg-white px-4 py-3">
-          <dt className="text-sm font-medium text-navy-900">{item.label}</dt>
-          <dd className="mt-1 text-2xl font-semibold text-navy-900 tabular-nums">
+        <div key={item.label} className="rounded-lg border border-line bg-surface px-4 py-3">
+          <dt className="text-sm font-medium text-ink">{item.label}</dt>
+          <dd className="mt-1 text-2xl font-semibold text-ink tabular-nums">
             {formatNumber(item.value)}
           </dd>
-          <dd className="mt-0.5 text-xs text-slate-600">{item.hint}</dd>
+          <dd className="mt-0.5 text-xs text-ink-2">{item.hint}</dd>
         </div>
       ))}
     </dl>

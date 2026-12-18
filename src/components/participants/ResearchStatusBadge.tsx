@@ -9,12 +9,12 @@ const ICON_SIZE = 12;
 
 const RESEARCH_STATUS_TONES: Record<ResearchStatus, BadgeTone> = {
   archived: 'neutral',
-  withdrawn: 'red',
-  awaiting_session: 'neutral',
-  session_scheduled: 'navy',
-  needs_attention: 'amber',
-  in_processing: 'navy',
-  data_complete: 'teal',
+  withdrawn: 'neutral',
+  awaiting_session: 'pending',
+  session_scheduled: 'info',
+  needs_attention: 'danger',
+  in_processing: 'info',
+  data_complete: 'success',
 };
 
 /** תג הסטטוס המחקרי הכולל, עם הסיבות שהובילו אליו. */

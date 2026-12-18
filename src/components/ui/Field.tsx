@@ -26,7 +26,7 @@ export function Field({ label, error, hint, className, children }: FieldProps) {
 
   return (
     <div className={cn('min-w-0', className)}>
-      <label htmlFor={id} className="block text-sm font-medium text-navy-900">
+      <label htmlFor={id} className="block text-sm font-medium text-ink">
         {label}
       </label>
       <div className="mt-1">
@@ -37,12 +37,12 @@ export function Field({ label, error, hint, className, children }: FieldProps) {
         })}
       </div>
       {hint ? (
-        <p id={hintId} className="mt-1 text-xs leading-relaxed text-slate-600">
+        <p id={hintId} className="mt-1 text-xs leading-relaxed text-ink-2">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} className="mt-1 text-sm text-red-700">
+        <p id={errorId} className="mt-1 text-sm text-danger-ink">
           {error}
         </p>
       ) : null}
@@ -51,4 +51,4 @@ export function Field({ label, error, hint, className, children }: FieldProps) {
 }
 
 export const INPUT_CLASS =
-  'block min-h-11 w-full rounded-md border border-line-strong bg-white px-3 text-sm text-navy-900 placeholder:text-slate-400 aria-invalid:border-red-600 disabled:bg-slate-50 disabled:text-slate-500';
+  'block min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink shadow-xs transition-colors duration-150 placeholder:text-ink-3 hover:border-navy-300 aria-invalid:border-danger disabled:bg-surface-sunken disabled:text-ink-3 disabled:shadow-none';

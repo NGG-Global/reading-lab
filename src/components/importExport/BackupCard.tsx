@@ -120,7 +120,7 @@ export function BackupCard({ dataset }: BackupCardProps) {
         </Button>
       </div>
 
-      <p className="mt-4 text-sm text-slate-600">
+      <p className="mt-4 text-sm text-ink-2">
         {dataset
           ? hasUnexportedChanges
             ? 'יש בזיכרון שינויים שלא נכללו בקובץ גיבוי.'
@@ -131,13 +131,13 @@ export function BackupCard({ dataset }: BackupCardProps) {
 
       {status ? (
         <p role="status" className="mt-3 flex items-start gap-2 text-sm text-teal-900">
-          <CircleCheck size={16} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
+          <CircleCheck size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
           {status}
         </p>
       ) : null}
 
       {error ? (
-        <div role="alert" className="mt-3 text-sm text-red-700">
+        <div role="alert" className="mt-3 text-sm text-danger-ink">
           <p>
             {error.code === 'read_failed' ? READ_FAILED_MESSAGE : BACKUP_ERROR_LABELS[error.code]}
           </p>
@@ -157,7 +157,7 @@ export function BackupCard({ dataset }: BackupCardProps) {
       ) : null}
 
       {actionError ? (
-        <p role="alert" className="mt-3 text-sm text-red-700">
+        <p role="alert" className="mt-3 text-sm text-danger-ink">
           {actionError}
         </p>
       ) : null}

@@ -1,4 +1,6 @@
-# Reading Lab – מעבדת קריאה משותפת
+# Daniel Test – ניהול מחקר קשב חזותי בקריאה משותפת
+
+> Repository name: `reading-lab`. The product was renamed from "Reading Lab" to "Daniel Test" in the visual redesign.
 
 A Hebrew-language (RTL) research management web application for a cognitive
 psychology team studying shared book reading and visual attention in young
@@ -14,8 +16,10 @@ children with Pupil Labs eye tracking.
 - Hebrew RTL application shell: header, collapsible right-side navigation, and a
   drawer on small screens.
 - Five sections: סקירה כללית, נבדקים, משימות, ייבוא וייצוא, הגדרות.
-- Overview dashboard with six study metrics, a weekly sessions chart (with a
-  table view), a breakdown of recordings by processing stage and a data-quality
+- Overview dashboard with six study metrics, a "דורש טיפול" list of open
+  issues, progress by workflow stage, a child-by-stage coverage map that opens
+  the participant's details, a weekly sessions chart (each chart has a table
+  view), a breakdown of recordings by processing stage and a data-quality
   summary (protocol deviations, missing recordings, record consistency).
 - Participant management: a table with one row per child (search by code,
   sorting, multi-select filters, session selector), an accessible form for
@@ -25,7 +29,8 @@ children with Pupil Labs eye tracking.
 - Editing with explicit save and cancel, a warning before unsaved changes are
   discarded, undo of the most recent change, archiving instead of deletion,
   and a persistent notice that changes are temporary.
-- Dashboard metrics that open the participants table with the matching filter.
+- Dashboard metrics and attention items that open the participants table with
+  the matching filter.
 - Local import and export, processed in the browser only: a four-step CSV
   import wizard (file, column mapping, validation, confirmation), four CSV
   exports, a full JSON backup with validated restore, and a downloadable

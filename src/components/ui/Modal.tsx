@@ -90,7 +90,7 @@ export function Modal({
         variant === 'dialog' ? 'items-end justify-center sm:items-center sm:p-4' : 'justify-start',
       )}
     >
-      <div className="absolute inset-0 bg-navy-950/50" aria-hidden="true" onClick={onClose} />
+      <div className="animate-fade absolute inset-0 bg-[var(--dt-scrim)]" aria-hidden="true" onClick={onClose} />
       <div
         ref={surfaceRef}
         role="dialog"
@@ -100,19 +100,19 @@ export function Modal({
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
-          'relative flex max-h-dvh flex-col bg-white focus:outline-none',
+          'relative flex max-h-dvh flex-col bg-surface shadow-overlay focus:outline-none',
           variant === 'dialog'
-            ? 'w-full rounded-t-lg border border-line sm:max-w-xl sm:rounded-lg'
-            : 'h-dvh w-full border-e border-line md:max-w-3xl lg:max-w-4xl',
+            ? 'animate-enter w-full rounded-t-xl border border-line sm:max-w-xl sm:rounded-xl'
+            : 'animate-sheet-start h-dvh w-full border-e border-line md:max-w-3xl lg:max-w-4xl',
         )}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3 md:px-5">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-lg leading-snug font-semibold text-navy-900">
+            <h2 id={titleId} className="text-base leading-snug font-semibold text-ink md:text-lg">
               {title}
             </h2>
             {description ? (
-              <p id={descriptionId} className="mt-0.5 text-sm text-slate-600">
+              <p id={descriptionId} className="mt-0.5 text-sm text-ink-2">
                 {description}
               </p>
             ) : null}
@@ -121,14 +121,14 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="-me-1.5 flex size-11 shrink-0 items-center justify-center rounded-md text-navy-800 hover:bg-navy-50"
+            className="-me-1.5 flex size-11 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-surface-hover hover:text-ink"
           >
             <X size={22} aria-hidden="true" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">{children}</div>
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">{children}</div>
         {footer ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-line bg-canvas px-4 py-3 md:px-5">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-line bg-surface-sunken px-4 py-3 md:px-5">
             {footer}
           </div>
         ) : null}

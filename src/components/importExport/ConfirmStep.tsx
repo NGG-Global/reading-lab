@@ -44,14 +44,14 @@ export function ConfirmStep({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-lg border border-line bg-white px-4 py-4">
-        <p className="text-base font-semibold text-navy-900">
+      <div className="rounded-lg border border-line bg-surface px-4 py-4">
+        <p className="text-base font-semibold text-ink">
           {importable === 0
             ? 'אין רשומות חדשות לייבוא.'
             : `${formatCount(importable, 'ייווצר נבדק חדש אחד', 'נבדקים חדשים ייווצרו')}.`}
         </p>
         {importable > 0 ? (
-          <ul className="mt-2 list-disc space-y-1 ps-5 text-sm text-slate-700 marker:text-navy-300">
+          <ul className="mt-2 list-disc space-y-1 ps-5 text-sm text-ink-2 marker:text-ink-3">
             <li>לכל נבדק ייווצר מפגש אחד, ללא תאריך.</li>
             <li>מפגשים שהתקיימו (ההשתתפות לא ידועה): {formatNumber(completedSessions)}</li>
             <li>מפגשים מתוכננים: {formatNumber(importable - completedSessions)}</li>
@@ -62,7 +62,7 @@ export function ConfirmStep({
       </div>
 
       {counts.review > 0 ? (
-        <label className="flex min-h-11 items-start gap-2 text-sm text-navy-900">
+        <label className="flex min-h-11 items-start gap-2 text-sm text-ink">
           <input
             type="checkbox"
             className="mt-1 size-4 shrink-0 accent-navy-900"
@@ -79,9 +79,9 @@ export function ConfirmStep({
       ) : null}
 
       {skipped.length > 0 ? (
-        <div className="text-sm text-slate-700">
-          <p className="font-medium text-navy-900">שורות שלא ייובאו</p>
-          <ul className="mt-1 list-disc space-y-1 ps-5 marker:text-navy-300">
+        <div className="text-sm text-ink-2">
+          <p className="font-medium text-ink">שורות שלא ייובאו</p>
+          <ul className="mt-1 list-disc space-y-1 ps-5 marker:text-ink-3">
             {skipped.map((item) => (
               <li key={item.label}>
                 {item.label}: {formatNumber(item.value)}
@@ -91,12 +91,12 @@ export function ConfirmStep({
         </div>
       ) : null}
 
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ink-2">
         הייבוא מוסיף רשומות בלבד ואינו משנה רשומות קיימות. אפשר לבטל אותו מיד לאחר הביצוע.
       </p>
 
       {error ? (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-danger-ink">
           {error}
         </p>
       ) : null}

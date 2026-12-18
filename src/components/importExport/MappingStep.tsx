@@ -64,7 +64,7 @@ export function MappingStep({
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-slate-700">
+      <p className="text-sm text-ink-2">
         שורות נתונים בקובץ: {formatNumber(rowCount)}. עמודות: {formatNumber(headers.length)}. עמודות
         שכותרתן זוהתה הותאמו אוטומטית; אפשר לשנות את ההתאמה. העמודות מסומנות באות העמודה, כמו
         בגיליון.
@@ -80,7 +80,7 @@ export function MappingStep({
               label={
                 <>
                   {IMPORT_FIELD_LABELS[field]}
-                  {required ? <span className="text-slate-600"> (חובה)</span> : null}
+                  {required ? <span className="text-ink-2"> (חובה)</span> : null}
                 </>
               }
               error={error ? MAPPING_ERROR_LABELS[error] : null}
@@ -100,12 +100,12 @@ export function MappingStep({
         })}
       </div>
 
-      <p className="rounded-md border border-line bg-canvas px-3 py-2 text-sm text-slate-700">
+      <p className="rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm text-ink-2">
         {ignoredColumns.length === 0 ? (
           'כל עמודות הקובץ הותאמו לשדות מותרים.'
         ) : (
           <>
-            <strong className="font-semibold text-navy-900">
+            <strong className="font-semibold text-ink">
               עמודות שלא ייקראו ({formatNumber(ignoredColumns.length)}):
             </strong>{' '}
             <LtrText>{ignoredColumns.map(getColumnLetter).join(', ')}</LtrText>. התוכן שלהן אינו

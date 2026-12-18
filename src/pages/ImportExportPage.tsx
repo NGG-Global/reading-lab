@@ -1,4 +1,5 @@
-import { ShieldCheck } from 'lucide-react';
+import { FileUp, ShieldCheck } from 'lucide-react';
+import { FixationLoader } from '../components/brand/FixationLoader';
 import { ExportCard } from '../components/importExport/ExportCard';
 import { BackupCard } from '../components/importExport/BackupCard';
 import { ImportWizard } from '../components/importExport/ImportWizard';
@@ -16,8 +17,8 @@ export function ImportExportPage() {
         בזיכרון הדפדפן.
       </PageIntro>
 
-      <div className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-950">
-        <ShieldCheck size={18} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
+      <div className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-accent-soft px-4 py-3 text-[0.8125rem] leading-relaxed text-teal-900">
+        <ShieldCheck size={17} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
         <p>
           <strong className="font-semibold">עיבוד מקומי בלבד.</strong> קבצים שנבחרים כאן נקראים
           בדפדפן ואינם נשלחים לשרת או לשירות חיצוני. בשלב זה המערכת מיועדת לנתונים סינתטיים בלבד,
@@ -26,14 +27,13 @@ export function ImportExportPage() {
       </div>
 
       {status === 'loading' ? (
-        <p role="status" className="py-12 text-center text-sm text-slate-600">
-          טוען נתונים…
-        </p>
+        <FixationLoader className="py-16" />
       ) : (
         <>
           <Card
             headingId="import-heading"
             title="ייבוא מקובץ CSV"
+            icon={<FileUp size={17} aria-hidden="true" />}
             description="ארבעה שלבים: בחירת קובץ, התאמת עמודות, בדיקת תקינות ואישור. דבר אינו נשמר לפני האישור."
           >
             <ImportWizard dataset={dataset} />

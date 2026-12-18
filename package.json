@@ -2,7 +2,7 @@
   "name": "reading-lab",
   "private": true,
   "version": "0.1.0",
-  "description": "Reading Lab – מערכת לניהול מחקר על קריאה משותפת וקשב חזותי בקרב ילדים צעירים",
+  "description": "Daniel Test – מערכת לניהול מחקר על קריאה משותפת וקשב חזותי בקרב ילדים צעירים",
   "homepage": "https://ngg-global.github.io/reading-lab/",
   "type": "module",
   "engines": {
@@ -19,7 +19,8 @@
     "validate:dist": "node scripts/validate-dist.mjs"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans-hebrew": "^5.3.1",
+    "@fontsource-variable/heebo": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "lucide-react": "^1.94.0",
     "papaparse": "^5.7.2",
     "react": "^19.3.1",

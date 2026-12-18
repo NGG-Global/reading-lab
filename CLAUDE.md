@@ -1,12 +1,12 @@
-# Reading Lab – project guide
+# Daniel Test – project guide
 
 Guidance for anyone (human or AI assistant) working in this repository.
 Read the **Privacy** section before changing anything.
 
 ## What this project is
 
-Reading Lab (מעבדת קריאה משותפת) is a Hebrew-language research management web
-application for a cognitive psychology team studying shared book reading and
+Daniel Test (repository name: `reading-lab`) is a Hebrew-language research
+management web application for a cognitive psychology team studying shared book reading and
 visual attention in young children, using Pupil Labs eye tracking.
 
 The project is developed incrementally and is still frontend-only: only
@@ -27,7 +27,7 @@ under `src/models/` or `src/services/`.
 | Files     | Papa Parse (CSV), Zod (validation); import page lazy-loaded   |
 | Tests     | Vitest, Testing Library, jsdom                                |
 | Lint      | ESLint 10 with typescript-eslint (type-checked rules)         |
-| Font      | IBM Plex Sans Hebrew, bundled locally via `@fontsource`       |
+| Fonts     | Heebo (variable) for the UI, IBM Plex Mono for identifiers – both bundled locally via `@fontsource` |
 | Packages  | npm                                                           |
 
 TypeScript is pinned to 6.0.x because typescript-eslint does not yet support
@@ -56,9 +56,11 @@ src/
   services/       Pure functions over models (summaries, sorting, demo data).
   hooks/          React hooks and the study-data context.
   components/     Reusable UI.
-    layout/         App shell: header, sidebar, mobile drawer, navigation config.
-    ui/             Generic primitives (Button, Card, Badge, Meter, ...).
-    dashboard/      Overview widgets and charts.
+    brand/          Logo (vector paths traced from the original), loader, empty-state motif.
+    layout/         App shell: sidebar, header, mobile drawer, navigation config.
+    ui/             Generic primitives (Button, Card, Badge, Modal, Tabs, Field, ...).
+    workflow/       Stage markers and legend shared by every screen.
+    dashboard/      Overview widgets, attention list, coverage map and charts.
     participants/   Participants table, filters, forms and the detail workspace.
     importExport/   Import wizard, CSV export and JSON backup cards.
   pages/          One component per route.
@@ -117,6 +119,12 @@ The rules below are binding.
   `InMemoryStudyRepository` directly.
 - Derived figures (dashboard metrics, table rows) are computed by pure functions
   in `services/` and unit-tested there, not inside components.
+- The dashboard's workflow stages, coverage map and "דורש טיפול" list are derived
+  in `services/childWorkflow.ts` from the participant table rows. The unit is the
+  child, and the recording, quality and mapping stages follow the same session
+  as the research status (`findLatestAttendedSession`). Each attention item
+  counts children with the very filter preset its link applies, so the list and
+  the table always agree.
 
 ### Editing
 
@@ -183,7 +191,13 @@ backup"). The points below are binding.
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/tasks`, `#/import-export`,
-`#/settings`. Navigation entries live in `src/components/layout/navigation.ts`;
+`#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
+`ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
+navigating; nothing is passed in the URL or in router state. Participant details
+open in a panel (`ParticipantDetailPanel`) on the current page, from the table
+or from the dashboard's coverage map; no route identifies a participant.
+Navigation entries live in `src/components/layout/navigation.ts`;
 add a page by adding an entry there and a `<Route>` in `src/App.tsx`.
 The production build uses the base path `/reading-lab/`, taken from the
 `homepage` field in `package.json` (the deployment workflow overrides it with the
@@ -254,8 +268,10 @@ real data handling has been designed and approved.
   one default export, as `React.lazy` requires).
 - One component per file; file name matches the component name.
 - Use `import type` for type-only imports.
-- Styling with Tailwind utilities. Design tokens (navy scale, canvas, line
-  colours, font) are defined in `src/index.css` under `@theme`.
+- Styling with Tailwind utilities. Design tokens are defined in `src/index.css`
+  (see "Design" below). Use the semantic colour names (`surface`, `ink`,
+  `line`, `accent`, `danger-ink`, ...); do not use Tailwind's default `slate`,
+  `red`, `amber` or `white` colours in components.
 - Dates are ISO strings (`YYYY-MM-DD`) in models; all date arithmetic goes
   through `src/utils/dates.ts` (UTC-based, week starts on Sunday).
 - Code comments are written in Hebrew or English; keep them short and explain
@@ -265,6 +281,7 @@ real data handling has been designed and approved.
 
 - The whole interface is in natural Hebrew. `index.html` sets
   `lang="he" dir="rtl"`.
+- Identifiers (participant, dyad, recording, task codes) use `<LtrText mono>`.
 - Use logical Tailwind utilities (`ps-`, `pe-`, `ms-`, `me-`, `start-`, `end-`,
   `border-s`, `border-e`, `text-start`) – never `left`/`right` variants.
 - Wrap technical identifiers, study codes and dates in `<LtrText>` so their
@@ -276,19 +293,41 @@ real data handling has been designed and approved.
 
 ### Design
 
-- Light neutral canvas, white content surfaces, deep navy as the primary colour,
-  teal as the accent and the single data colour in charts.
-- Subtle 1px borders, minimal shadows, no gradients, no decorative animation.
-- Amber is reserved for the demo-mode indicator and "needs attention" states.
-- Target devices: desktop and tablets (notably an Android tablet in landscape),
-  with mobile supported. Touch targets are at least 40px high (44px for
-  primary actions and navigation).
+The visual system is defined as tokens in `src/index.css`:
+
+- **Base tokens** (`@theme`): navy and teal scales derived from the logo
+  (`#08132F`, `#01807C`, `#009891`), semantic colours (success, warning,
+  danger, info, pending – each with a base hue for marks and an `-ink` shade
+  for text), radii (4–14px), minimal shadows, motion easing.
+- **Semantic tokens** (`:root` → `@theme inline`): `canvas`, `surface`, `line`,
+  `ink`, `ink-2`, `ink-3`, `accent`, ... Components use these role names, so a
+  future dark mode only needs to redefine the `--dt-*` variables.
+- Text on white or tinted backgrounds must meet WCAG AA (4.5:1). Use the `-ink`
+  shades and `teal-700` for text; base hues and `teal-500` are for marks only.
+- Teal (`accent`) marks primary actions, selection and completed work. Amber is
+  reserved for the demo-mode indicator and "waiting for the team" states; red
+  for issues that need a decision.
+- Light canvas, white surfaces, 1px borders, `shadow-xs` at most on resting
+  surfaces. No gradients on data, no glassmorphism.
+- **Brand motifs** (fixation points, thin scanpaths, focal rings, dotted grid)
+  appear only in the logo, the active-navigation dot, the loader and empty
+  states. They are muted and carry no values, so they can
+  never be mistaken for gaze data. Never draw synthetic gaze visualisations.
+- **Workflow states** use one vocabulary everywhere (`StageState`): done,
+  active, todo, issue, none – each with a distinct *shape* (`StageMarker`), not
+  only a colour.
+- Motion: 150–250ms, `ease-out-soft`; used for entering content, dialogs,
+  panels and bar growth. Everything is disabled under
+  `prefers-reduced-motion`. No continuous animation except the loader.
+- Target devices: desktop and tablets (notably a Samsung Galaxy Tab S9 Ultra in
+  both orientations), with mobile supported. Touch targets are at least 40px
+  high (44px for primary actions and navigation).
 - Breakpoints: below 768px the sidebar becomes a drawer; from 768px it is a
   persistent icon rail; from 1024px it is expanded by default.
 - Every chart has an equivalent table view. Pages must never scroll
-  horizontally; wide tables scroll inside their own container. Give such a
-  container `relative`, otherwise screen-reader-only text inside it widens the
-  page.
+  horizontally; wide tables scroll inside their own container. A scroll
+  container must be `position: relative` so screen-reader-only text inside it
+  cannot escape and widen the page.
 
 ### Accessibility
 

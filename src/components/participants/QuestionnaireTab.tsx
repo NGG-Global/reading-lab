@@ -75,8 +75,8 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
   if (!questionnaire) {
     return (
       <div className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center">
-        <p className="text-sm font-semibold text-navy-900">אין רשומת שאלון</p>
-        <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-slate-600">
+        <p className="text-sm font-semibold text-ink">אין רשומת שאלון</p>
+        <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-ink-2">
           לא נוצרה רשומת שאלון <LtrText>CDI-III</LtrText> עבור הילד/ה. היעדר רשומה אינו זהה לשאלון
           שטרם נשלח.
         </p>
@@ -91,7 +91,7 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
           יצירת רשומת שאלון
         </Button>
         {saveFailed ? (
-          <p role="alert" className="mt-3 text-sm text-red-700">
+          <p role="alert" className="mt-3 text-sm text-danger-ink">
             השמירה נכשלה. אפשר לנסות שוב.
           </p>
         ) : null}
@@ -150,8 +150,8 @@ export function QuestionnaireTab({ dataset, row, onDirtyChange }: QuestionnaireT
       </div>
 
       <fieldset className="min-w-0">
-        <legend className="text-sm font-semibold text-navy-900">ציונים גולמיים (לא חובה)</legend>
-        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+        <legend className="text-sm font-semibold text-ink">ציונים גולמיים (לא חובה)</legend>
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-2">
           הציונים נשמרים כפי שהוזנו. המערכת אינה מחשבת ציונים, אינה מגדירה ציון מרבי ואינה מציגה
           אחוזונים. שדה ריק – הציון לא הוזן; אפס הוא ציון.
         </p>

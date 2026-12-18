@@ -56,13 +56,13 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
     <>
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 flex-1">
-          <label htmlFor={searchId} className="block text-sm font-medium text-navy-900">
+          <label htmlFor={searchId} className="block text-sm font-medium text-ink">
             חיפוש לפי קוד נבדק
           </label>
           <div className="relative mt-1">
             <Search
               size={18}
-              className="pointer-events-none absolute inset-y-0 start-3 my-auto text-slate-500"
+              className="pointer-events-none absolute inset-y-0 start-3 my-auto text-ink-3"
               aria-hidden="true"
             />
             <input
@@ -89,7 +89,7 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
         >
           סינון
           {activeFilterCount > 0 ? (
-            <Badge tone="navy">{formatNumber(activeFilterCount)} פעילים</Badge>
+            <Badge tone="accent">{formatNumber(activeFilterCount)} פעילים</Badge>
           ) : null}
         </Button>
         <Button
@@ -122,12 +122,12 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p className="text-sm text-slate-700" role="status">
+        <p className="text-sm text-ink-2" role="status">
           מוצגים {formatNumber(visibleRows.length)} מתוך {formatNumber(totalCount)} נבדקים
         </p>
         {lastChange ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <p className="text-sm text-slate-700" role="status">
+            <p className="text-sm text-ink-2" role="status">
               השינוי האחרון: {lastChange}
             </p>
             <Button
@@ -144,15 +144,15 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
       </div>
 
       {actionError ? (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-danger-ink">
           {actionError}
         </p>
       ) : null}
 
       {visibleRows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-line-strong bg-white px-6 py-10 text-center">
-          <p className="text-sm font-semibold text-navy-900">לא נמצאו נבדקים מתאימים</p>
-          <p className="mt-1 text-sm text-slate-600">
+        <div className="rounded-xl border border-dashed border-line-strong bg-surface px-6 py-10 text-center">
+          <p className="text-sm font-semibold text-ink">לא נמצאו נבדקים מתאימים</p>
+          <p className="mt-1 text-sm text-ink-2">
             {hasCriteria
               ? 'אפשר לשנות את החיפוש או לנקות את הסינונים.'
               : 'אפשר להוסיף נבדק באמצעות הכפתור "הוספת נבדק".'}

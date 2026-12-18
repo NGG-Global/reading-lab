@@ -85,7 +85,7 @@ export function ParticipantFiltersPanel({
     <section
       id={id}
       aria-label="סינון הנבדקים"
-      className="grid gap-x-6 gap-y-4 rounded-lg border border-line bg-white p-4 md:grid-cols-2 md:p-5"
+      className="grid gap-x-6 gap-y-4 rounded-lg border border-line bg-surface p-4 md:grid-cols-2 md:p-5"
     >
       <CheckboxGroup
         legend="חוקר/ת"

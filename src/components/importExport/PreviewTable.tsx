@@ -74,16 +74,16 @@ export function PreviewTable({ rows, stories }: PreviewTableProps) {
         role="region"
         aria-label="תצוגה מקדימה של רשומות הקובץ"
         tabIndex={0}
-        className="relative overflow-x-auto rounded-lg border border-line bg-white"
+        className="relative overflow-x-auto rounded-lg border border-line bg-surface"
       >
         <table className="w-full min-w-[52rem] border-collapse text-sm">
           <thead>
-            <tr className="border-b border-line bg-canvas text-start">
+            <tr className="border-b border-line bg-surface-sunken text-start">
               {HEADERS.map((header) => (
                 <th
                   key={header}
                   scope="col"
-                  className="px-3 py-2.5 text-start font-medium whitespace-nowrap text-navy-900"
+                  className="px-3 py-2.5 text-start font-medium whitespace-nowrap text-ink"
                 >
                   {header}
                 </th>
@@ -93,10 +93,10 @@ export function PreviewTable({ rows, stories }: PreviewTableProps) {
           <tbody className="divide-y divide-line">
             {visibleRows.map((row) => (
               <tr key={row.lineNumber} className="align-top">
-                <td className="px-3 py-2.5 text-slate-600 tabular-nums">
+                <td className="px-3 py-2.5 text-ink-2 tabular-nums">
                   {formatNumber(row.lineNumber)}
                 </td>
-                <th scope="row" className="px-3 py-2.5 text-start font-medium text-navy-900">
+                <th scope="row" className="px-3 py-2.5 text-start font-medium text-ink">
                   {row.code === null ? (
                     <MissingValue label="אין מספר נבדק תקין" />
                   ) : (
@@ -137,7 +137,7 @@ export function PreviewTable({ rows, stories }: PreviewTableProps) {
         </table>
       </div>
       {rows.length > visibleRows.length ? (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-2">
           מוצגות {formatNumber(visibleRows.length)} השורות הראשונות מתוך {formatNumber(rows.length)}
           . הסיכום שלמעלה מתייחס לכל השורות.
         </p>

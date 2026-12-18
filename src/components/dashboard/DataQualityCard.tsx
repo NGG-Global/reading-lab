@@ -13,25 +13,25 @@ interface FindingGroupProps {
 function FindingGroup({ title, emptyText, rows }: FindingGroupProps) {
   return (
     <div className="min-w-0">
-      <h3 className="text-sm font-semibold text-navy-900">{title}</h3>
+      <h3 className="text-sm font-semibold text-ink">{title}</h3>
       {rows.length === 0 ? (
-        <p className="mt-2 flex items-start gap-1.5 text-sm text-slate-600">
-          <CircleCheck size={16} className="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
+        <p className="mt-2 flex items-start gap-1.5 text-sm text-ink-2">
+          <CircleCheck size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
           {emptyText}
         </p>
       ) : (
         <ul className="mt-2 divide-y divide-line text-sm">
           {rows.map((row) => (
             <li key={row.key} className="flex items-start justify-between gap-3 py-1.5">
-              <span className="flex items-start gap-1.5 text-slate-700">
+              <span className="flex items-start gap-1.5 text-ink-2">
                 <TriangleAlert
                   size={16}
-                  className="mt-0.5 shrink-0 text-amber-600"
+                  className="mt-0.5 shrink-0 text-warning"
                   aria-hidden="true"
                 />
                 {row.label}
               </span>
-              <span className="font-semibold text-navy-900 tabular-nums">
+              <span className="font-semibold text-ink tabular-nums">
                 {formatNumber(row.count)}
               </span>
             </li>

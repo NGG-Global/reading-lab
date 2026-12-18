@@ -1,4 +1,4 @@
-import { FlaskConical, Trash2 } from 'lucide-react';
+import { BookOpen, Database, FlaskConical, Info, ShieldCheck, Trash2 } from 'lucide-react';
 import { PageIntro } from '../components/PageIntro';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -19,15 +19,16 @@ export function SettingsPage() {
   const { dataset, status, isBusy, actionError, loadDemoData, clearData } = useStudyData();
 
   return (
-    <div className="space-y-5 md:space-y-6">
+    <div className="max-w-4xl space-y-5 md:space-y-6">
       <PageIntro>ניהול נתוני ההדגמה ומידע על אופן פעולת המערכת בשלב הנוכחי.</PageIntro>
 
       <Card
         headingId="demo-data-heading"
         title="נתוני הדגמה"
+        icon={<Database size={17} aria-hidden="true" />}
         description="נתונים סינתטיים להתנסות בממשק. טעינה חוזרת מחליפה את הנתונים הקיימים."
       >
-        <p className="text-sm text-slate-700" role="status">
+        <p className="text-sm text-ink-2" role="status">
           {status === 'loading'
             ? 'בודק את מצב הנתונים…'
             : dataset
@@ -56,7 +57,7 @@ export function SettingsPage() {
           </Button>
         </div>
         {actionError ? (
-          <p role="alert" className="mt-3 text-sm text-red-700">
+          <p role="alert" className="mt-3 text-sm text-danger-ink">
             {actionError}
           </p>
         ) : null}
@@ -66,39 +67,57 @@ export function SettingsPage() {
         <Card
           headingId="stories-heading"
           title="ספרי המחקר"
+          icon={<BookOpen size={17} aria-hidden="true" />}
           description="זהות הסיפור ושפת ההדפסה נשמרות כמשתנים נפרדים. שם התצוגה באנגלית ניתן לשינוי."
         >
           <ul className="divide-y divide-line text-sm">
             {dataset.stories.map((story) => (
-              <li key={story.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
-                <span className="font-medium text-navy-900">{story.titleHe}</span>
-                <LtrText>{story.titleEn}</LtrText>
+              <li
+                key={story.id}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0"
+              >
+                <span className="font-medium text-ink">{story.titleHe}</span>
+                <LtrText className="text-ink-2">{story.titleEn}</LtrText>
               </li>
             ))}
           </ul>
         </Card>
       ) : null}
 
-      <Card headingId="privacy-heading" title="פרטיות ואבטחת מידע">
-        <ul className="list-disc space-y-1.5 ps-5 text-sm leading-relaxed text-slate-700 marker:text-teal-600">
+      <Card
+        headingId="privacy-heading"
+        title="פרטיות ואבטחת מידע"
+        icon={<ShieldCheck size={17} aria-hidden="true" />}
+      >
+        <ul className="divide-y divide-line text-sm leading-relaxed text-ink-2">
           {PRIVACY_PRINCIPLES.map((principle) => (
-            <li key={principle}>{principle}</li>
+            <li key={principle} className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0">
+              <span
+                className="mt-2 size-1.5 shrink-0 rounded-full bg-teal-500"
+                aria-hidden="true"
+              />
+              {principle}
+            </li>
           ))}
         </ul>
       </Card>
 
-      <Card headingId="about-heading" title="אודות המערכת">
-        <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-slate-600">שם המערכת</dt>
-          <dd className="font-medium text-navy-900">
-            <LtrText>Reading Lab</LtrText> – מעבדת קריאה משותפת
+      <Card
+        headingId="about-heading"
+        title="אודות המערכת"
+        icon={<Info size={17} aria-hidden="true" />}
+      >
+        <dl className="grid gap-x-10 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-ink-3">שם המערכת</dt>
+          <dd className="font-medium text-ink">
+            <LtrText>Daniel Test</LtrText> – ניהול מחקר קשב חזותי בקריאה משותפת
           </dd>
-          <dt className="text-slate-600">גרסה</dt>
-          <dd className="font-medium text-navy-900">
+          <dt className="text-ink-3">גרסה</dt>
+          <dd className="font-medium text-ink">
             <LtrText>{__APP_VERSION__}</LtrText>
           </dd>
-          <dt className="text-slate-600">שלב פיתוח</dt>
-          <dd className="font-medium text-navy-900">
+          <dt className="text-ink-3">שלב פיתוח</dt>
+          <dd className="font-medium text-ink">
             שלב 5 – ייבוא, בדיקת תקינות וייצוא מקומיים, בזיכרון הדפדפן בלבד
           </dd>
         </dl>

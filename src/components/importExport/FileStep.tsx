@@ -38,14 +38,14 @@ export function FileStep({ onFile, error, isReading }: FileStepProps) {
         onDrop={handleDrop}
         className={cn(
           'flex flex-col items-center rounded-lg border-2 border-dashed px-4 py-8 text-center',
-          isDragging ? 'border-navy-600 bg-navy-50' : 'border-line-strong bg-canvas',
+          isDragging ? 'border-accent bg-accent-soft' : 'border-line-strong bg-surface-sunken',
         )}
       >
-        <FileUp size={28} className="text-navy-600" aria-hidden="true" />
-        <p className="mt-3 text-sm font-medium text-navy-900">
+        <FileUp size={28} className="text-ink-3" aria-hidden="true" />
+        <p className="mt-3 text-sm font-medium text-ink">
           אפשר לגרור לכאן קובץ CSV, או לבחור קובץ מהמכשיר
         </p>
-        <p className="mt-1 max-w-xl text-sm text-slate-600">
+        <p className="mt-1 max-w-xl text-sm text-ink-2">
           קובץ בקידוד UTF-8, עד 2MB. הקובץ נקרא בזיכרון הדפדפן בלבד, ואינו נשלח לשרת.
         </p>
         <input
@@ -73,19 +73,19 @@ export function FileStep({ onFile, error, isReading }: FileStepProps) {
       </div>
 
       {error ? (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-danger-ink">
           {IMPORT_FILE_ERROR_LABELS[error]}
         </p>
       ) : null}
 
-      <div className="rounded-lg border border-line bg-white px-4 py-3">
-        <p className="text-sm font-medium text-navy-900">העמודות שהמערכת קוראת</p>
-        <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700">
+      <div className="rounded-lg border border-line bg-surface px-4 py-3">
+        <p className="text-sm font-medium text-ink">העמודות שהמערכת קוראת</p>
+        <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2">
           {Object.values(IMPORT_FIELD_LABELS).map((label) => (
             <li key={label}>{label}</li>
           ))}
         </ul>
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="mt-2 text-sm text-ink-2">
           כל עמודה אחרת – הערות, שמות, פרטי קשר, שם החוקר/ת – אינה נקראת, אינה מוצגת ואינה נשמרת.
         </p>
         <Button

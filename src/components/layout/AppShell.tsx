@@ -4,7 +4,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Header } from './Header';
 import { MobileDrawer } from './MobileDrawer';
-import { getPageTitle } from './navigation';
+import { getNavigationItem, getPageTitle, NAVIGATION_GROUP_LABELS } from './navigation';
 import { Sidebar } from './Sidebar';
 import { TemporaryChangesNotice } from './TemporaryChangesNotice';
 
@@ -13,7 +13,7 @@ const PERSISTENT_SIDEBAR_QUERY = '(min-width: 768px)';
 /** מרוחב זה ומעלה סרגל הניווט מוצג פתוח כברירת מחדל. */
 const EXPANDED_SIDEBAR_QUERY = '(min-width: 1024px)';
 
-/** מעטפת האפליקציה: כותרת עליונה, סרגל ניווט מימין ואזור התוכן. */
+/** מעטפת האפליקציה: סרגל ניווט מימין, כותרת עליונה ואזור התוכן. */
 export function AppShell() {
   const hasPersistentSidebar = useMediaQuery(PERSISTENT_SIDEBAR_QUERY);
   const isExpandedByDefault = useMediaQuery(EXPANDED_SIDEBAR_QUERY);
@@ -26,11 +26,13 @@ export function AppShell() {
   const isDrawerOpen = !hasPersistentSidebar && isDrawerRequested;
 
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const wasDrawerOpen = useRef(false);
 
   const { pathname } = useLocation();
   const pageTitle = getPageTitle(pathname);
+  const navigationItem = getNavigationItem(pathname);
   useDocumentTitle(pageTitle);
 
   // במעבר בין עמודים חוזרים לראש העמוד.
@@ -46,51 +48,50 @@ export function AppShell() {
     wasDrawerOpen.current = isDrawerOpen;
   }, [isDrawerOpen]);
 
-  const handleMenuClick = useCallback(() => {
-    if (hasPersistentSidebar) {
-      setCollapsedPreference(!isSidebarCollapsed);
-    } else {
-      setIsDrawerRequested(true);
-    }
-  }, [hasPersistentSidebar, isSidebarCollapsed]);
+  const toggleSidebar = useCallback(() => {
+    setCollapsedPreference(!isSidebarCollapsed);
+  }, [isSidebarCollapsed]);
+
+  const openDrawer = useCallback(() => {
+    setIsDrawerRequested(true);
+  }, []);
 
   const closeDrawer = useCallback(() => {
     setIsDrawerRequested(false);
   }, []);
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh">
       <button
         type="button"
         onClick={() => mainRef.current?.focus()}
         inert={isDrawerOpen}
-        className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:start-3 focus-visible:top-3 focus-visible:z-40 focus-visible:rounded-md focus-visible:bg-white focus-visible:px-4 focus-visible:py-2 focus-visible:text-sm focus-visible:font-medium focus-visible:text-navy-900"
+        className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:start-3 focus-visible:top-3 focus-visible:z-40 focus-visible:rounded-md focus-visible:bg-surface focus-visible:px-4 focus-visible:py-2 focus-visible:text-sm focus-visible:font-medium focus-visible:text-ink focus-visible:shadow-overlay"
       >
         דילוג לתוכן העמוד
       </button>
 
-      <Header
-        pageTitle={pageTitle}
-        isCompact={!hasPersistentSidebar}
-        isSidebarCollapsed={isSidebarCollapsed}
-        isDrawerOpen={isDrawerOpen}
-        onMenuClick={handleMenuClick}
-        menuButtonRef={menuButtonRef}
-        inert={isDrawerOpen}
-      />
+      {hasPersistentSidebar ? (
+        <Sidebar collapsed={isSidebarCollapsed} onToggle={toggleSidebar} toggleRef={toggleRef} />
+      ) : null}
 
-      <div inert={isDrawerOpen}>
+      <div className="flex min-w-0 flex-1 flex-col" inert={isDrawerOpen}>
+        <Header
+          pageTitle={pageTitle}
+          sectionLabel={navigationItem ? NAVIGATION_GROUP_LABELS[navigationItem.group] : null}
+          isCompact={!hasPersistentSidebar}
+          isDrawerOpen={isDrawerOpen}
+          onMenuClick={openDrawer}
+          menuButtonRef={menuButtonRef}
+          inert={isDrawerOpen}
+        />
         <TemporaryChangesNotice />
-      </div>
-
-      <div className="flex min-h-0 flex-1" inert={isDrawerOpen}>
-        {hasPersistentSidebar ? <Sidebar collapsed={isSidebarCollapsed} /> : null}
         <main
           ref={mainRef}
           tabIndex={-1}
-          className="min-w-0 flex-1 px-4 py-5 focus:outline-none md:px-6 md:py-6 lg:px-8 lg:py-8"
+          className="min-w-0 flex-1 px-4 py-5 focus:outline-none md:px-6 md:py-6 lg:px-8 lg:py-7"
         >
-          <div className="mx-auto w-full max-w-6xl">
+          <div key={pathname} className="animate-enter mx-auto w-full max-w-[90rem]">
             <Outlet />
           </div>
         </main>

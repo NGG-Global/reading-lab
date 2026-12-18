@@ -123,13 +123,13 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
       <h3
         ref={headingRef}
         tabIndex={-1}
-        className="text-base font-semibold text-navy-900 focus:outline-none"
+        className="text-base font-semibold text-ink focus:outline-none"
       >
         {step === 'done' ? stepTitle : `שלב ${String(STEP_INDEX[step] + 1)} מתוך 4: ${stepTitle}`}
       </h3>
 
       {notice ? (
-        <p role="status" className="text-sm text-slate-700">
+        <p role="status" className="text-sm text-ink-2">
           {notice}
         </p>
       ) : null}

@@ -4,12 +4,12 @@ import { IMPORT_ROW_STATUS_LABELS } from '../../utils/labels';
 import { Badge, type BadgeTone } from '../ui/Badge';
 
 const PRESENTATION: Record<ImportRowStatus, { tone: BadgeTone; icon: LucideIcon }> = {
-  ready: { tone: 'teal', icon: CircleCheck },
-  review: { tone: 'amber', icon: TriangleAlert },
+  ready: { tone: 'success', icon: CircleCheck },
+  review: { tone: 'warning', icon: TriangleAlert },
   existing: { tone: 'neutral', icon: UserCheck },
-  duplicate: { tone: 'red', icon: CircleX },
-  conflict: { tone: 'red', icon: CircleX },
-  invalid: { tone: 'red', icon: CircleX },
+  duplicate: { tone: 'danger', icon: CircleX },
+  conflict: { tone: 'danger', icon: CircleX },
+  invalid: { tone: 'danger', icon: CircleX },
 };
 
 interface RowStatusBadgeProps {

@@ -25,7 +25,7 @@ export function CheckboxGroup<T extends string>({
 }: CheckboxGroupProps<T>) {
   return (
     <fieldset className="min-w-0">
-      <legend className={cn('text-sm font-medium text-navy-900', hideLegend && 'sr-only')}>
+      <legend className={cn('text-sm font-medium text-ink', hideLegend && 'sr-only')}>
         {legend}
       </legend>
       <div className={cn('flex flex-wrap gap-2', !hideLegend && 'mt-1.5')}>
@@ -35,10 +35,10 @@ export function CheckboxGroup<T extends string>({
             <label
               key={option.value}
               className={cn(
-                'inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-teal-600',
+                'inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent',
                 isChecked
-                  ? 'border-navy-800 bg-navy-50 font-medium text-navy-900'
-                  : 'border-line-strong bg-white text-slate-700 hover:bg-navy-50',
+                  ? 'border-accent bg-accent-soft font-medium text-accent-ink'
+                  : 'border-line-strong bg-surface text-ink-2 hover:bg-surface-hover',
               )}
             >
               <input
@@ -57,7 +57,7 @@ export function CheckboxGroup<T extends string>({
                 aria-hidden="true"
                 className={cn(
                   'flex size-4 items-center justify-center rounded-sm border',
-                  isChecked ? 'border-navy-800 bg-navy-800 text-white' : 'border-slate-400 bg-white',
+                  isChecked ? 'border-accent bg-accent text-white' : 'border-line-strong bg-surface',
                 )}
               >
                 {isChecked ? <Check size={12} strokeWidth={3} /> : null}

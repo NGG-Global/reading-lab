@@ -2,32 +2,49 @@ import type { ReactNode } from 'react';
 import { cn } from '../../utils/cn';
 
 interface CardProps {
-  title: string;
+  title: ReactNode;
   /** מזהה ייחודי לכותרת, לקישור נגיש בין הכותרת לאזור. */
   headingId: string;
   description?: ReactNode;
   actions?: ReactNode;
+  /** סמל קטן לצד הכותרת. */
+  icon?: ReactNode;
   className?: string;
+  bodyClassName?: string;
   children: ReactNode;
 }
 
-/** משטח תוכן לבן עם כותרת. */
-export function Card({ title, headingId, description, actions, className, children }: CardProps) {
+/** משטח תוכן: כותרת קומפקטית, קו הפרדה דק ותוכן. */
+export function Card({
+  title,
+  headingId,
+  description,
+  actions,
+  icon,
+  className,
+  bodyClassName,
+  children,
+}: CardProps) {
   return (
     <section
       aria-labelledby={headingId}
-      className={cn('rounded-lg border border-line bg-white', className)}
+      className={cn('flex flex-col rounded-xl border border-line bg-surface shadow-xs', className)}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 md:px-5 md:pt-5">
-        <div className="min-w-0">
-          <h2 id={headingId} className="text-base font-semibold text-navy-900">
-            {title}
-          </h2>
-          {description ? <p className="mt-0.5 text-sm text-slate-600">{description}</p> : null}
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 md:px-5">
+        <div className="flex min-w-0 items-start gap-2.5">
+          {icon ? <span className="mt-0.5 shrink-0 text-ink-3">{icon}</span> : null}
+          <div className="min-w-0">
+            <h2 id={headingId} className="text-[0.9375rem] leading-6 font-semibold text-ink">
+              {title}
+            </h2>
+            {description ? (
+              <p className="mt-0.5 text-[0.8125rem] leading-5 text-ink-3">{description}</p>
+            ) : null}
+          </div>
         </div>
         {actions}
-      </div>
-      <div className="p-4 md:p-5">{children}</div>
+      </header>
+      <div className={cn('flex-1 p-4 md:px-5 md:pb-5', bodyClassName)}>{children}</div>
     </section>
   );
 }

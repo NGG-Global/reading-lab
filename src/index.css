@@ -1,29 +1,133 @@
-@import '@fontsource/ibm-plex-sans-hebrew/400.css';
-@import '@fontsource/ibm-plex-sans-hebrew/500.css';
-@import '@fontsource/ibm-plex-sans-hebrew/600.css';
+/*
+ * Daniel Test – מערכת העיצוב.
+ * הגופנים נטענים מחבילות מקומיות בלבד; אין פנייה לשרת גופנים חיצוני.
+ */
+@import '@fontsource-variable/heebo';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
 @import 'tailwindcss';
 
+/* ── שכבה 1: ערכי יסוד ─────────────────────────────────────────────────────
+ * הסקאלות נגזרות מהלוגו: כחול-לילה ‎#08132F‏ וטורקיז ‎#01807C‏ / ‎#009891‏.
+ * ערכי טקסט על רקע בהיר עומדים בניגודיות AA ‏(4.5:1) לפחות.
+ */
 @theme {
-  /* הגופן נטען מתוך החבילה המקומית – ללא פנייה לשרת גופנים חיצוני. */
-  --font-sans: 'IBM Plex Sans Hebrew', 'Segoe UI', 'Arial Hebrew', Arial, sans-serif;
+  --font-sans: 'Heebo Variable', 'Heebo', 'Segoe UI', 'Arial Hebrew', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  /* כחול נייבי – הצבע הראשי של הממשק. */
-  --color-navy-50: #f2f5f9;
-  --color-navy-100: #e3e9f2;
-  --color-navy-200: #c8d3e3;
-  --color-navy-300: #9fb1cc;
-  --color-navy-400: #7089b0;
-  --color-navy-500: #4a6a98;
-  --color-navy-600: #33527f;
-  --color-navy-700: #254069;
-  --color-navy-800: #1b3154;
-  --color-navy-900: #13233f;
-  --color-navy-950: #0c172b;
+  --color-navy-50: #f3f5f9;
+  --color-navy-100: #e6eaf2;
+  --color-navy-200: #cbd3e2;
+  --color-navy-300: #a2afc7;
+  --color-navy-400: #7383a2;
+  --color-navy-500: #4e5f80;
+  --color-navy-600: #3a4a6a;
+  --color-navy-700: #2a3956;
+  --color-navy-800: #1a2742;
+  --color-navy-900: #0f1c38;
+  --color-navy-950: #08132f;
 
-  /* רקע העמוד וקווי הפרדה. */
-  --color-canvas: #f4f5f7;
-  --color-line: #e1e5eb;
-  --color-line-strong: #cbd2dc;
+  --color-teal-50: #eef8f7;
+  --color-teal-100: #d5efec;
+  --color-teal-200: #a9ddd8;
+  --color-teal-300: #6fc6be;
+  --color-teal-400: #2eada4;
+  --color-teal-500: #009891;
+  --color-teal-600: #01807c;
+  --color-teal-700: #046866;
+  --color-teal-800: #0a5352;
+  --color-teal-900: #0d4443;
+
+  /* צבעים סמנטיים: הגוון הבסיסי לסימנים ולמילוי, הגוון הכהה לטקסט. */
+  --color-success: #168466;
+  --color-success-ink: #0f6b52;
+  --color-success-soft: #e8f5f0;
+  --color-warning: #b76e13;
+  --color-warning-ink: #995a0b;
+  --color-warning-soft: #fdf4e7;
+  --color-warning-line: #efd2a6;
+  --color-danger: #c94752;
+  --color-danger-ink: #b43a45;
+  --color-danger-soft: #fbedee;
+  --color-danger-line: #f0c4c8;
+  --color-info: #3978c5;
+  --color-info-ink: #2f67ad;
+  --color-info-soft: #edf3fb;
+  --color-pending: #78869a;
+  --color-pending-ink: #647185;
+  --color-pending-soft: #f1f3f6;
+
+  /* רדיוסים: עדינים, לא "גלולות". */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  /* הצללות מינימליות – הפרדה נעשית בעיקר בקווים. */
+  --shadow-xs: 0 1px 1px rgb(8 19 47 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(8 19 47 / 0.06), 0 1px 1px rgb(8 19 47 / 0.03);
+  --shadow-overlay: 0 12px 32px -8px rgb(8 19 47 / 0.22), 0 2px 6px rgb(8 19 47 / 0.08);
+
+  /* תנועה: 150–250ms, האטה רכה. */
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out-soft: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* טיפוגרפיה: היררכיה מכוונת לממשק צפוף-נתונים. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-metric: 2rem;
+  --text-metric--line-height: 1;
+  --text-metric--letter-spacing: -0.02em;
+
+  --breakpoint-tab: 50rem; /* 800px – טאבלט לאורך */
+}
+
+/* ── שכבה 2: אסימונים סמנטיים ────────────────────────────────────────────────
+ * הרכיבים משתמשים בשמות התפקיד (surface, ink, line...) ולא בערכי היסוד,
+ * כך שמצב כהה עתידי יידרש רק להחליף את המשתנים שב-:root.
+ */
+:root {
+  --dt-canvas: #f5f7fa;
+  --dt-surface: #ffffff;
+  --dt-surface-sunken: #f8f9fb;
+  --dt-surface-hover: #f3f6f9;
+  --dt-line: #e3e8ee;
+  --dt-line-strong: #cdd5df;
+  --dt-ink: #101828;
+  --dt-ink-2: #4a566b;
+  --dt-ink-3: #636e82;
+  --dt-ink-brand: #08132f;
+  --dt-accent: #01807c;
+  --dt-accent-hover: #046866;
+  --dt-accent-soft: #e9f6f4;
+  --dt-accent-ink: #046866;
+  --dt-focus: #01807c;
+  --dt-scrim: rgb(8 19 47 / 0.32);
+  --dt-motif: #cbd3e2;
+  --dt-duration-fast: 150ms;
+  --dt-duration: 200ms;
+  --dt-duration-slow: 250ms;
+
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-canvas: var(--dt-canvas);
+  --color-surface: var(--dt-surface);
+  --color-surface-sunken: var(--dt-surface-sunken);
+  --color-surface-hover: var(--dt-surface-hover);
+  --color-line: var(--dt-line);
+  --color-line-strong: var(--dt-line-strong);
+  --color-ink: var(--dt-ink);
+  --color-ink-2: var(--dt-ink-2);
+  --color-ink-3: var(--dt-ink-3);
+  --color-ink-brand: var(--dt-ink-brand);
+  --color-accent: var(--dt-accent);
+  --color-accent-hover: var(--dt-accent-hover);
+  --color-accent-soft: var(--dt-accent-soft);
+  --color-accent-ink: var(--dt-accent-ink);
+  --color-motif: var(--dt-motif);
 }
 
 @layer base {
@@ -31,26 +135,40 @@
     font-family: var(--font-sans);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    font-feature-settings: 'kern';
   }
 
   body {
     min-height: 100dvh;
-    background-color: var(--color-canvas);
-    color: var(--color-slate-800);
-    font-size: 1rem;
+    background-color: var(--dt-canvas);
+    color: var(--dt-ink);
+    font-size: 0.9375rem;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
   }
 
-  /* מסגרת מיקוד אחידה לניווט במקלדת. */
   :focus-visible {
-    outline: 2px solid var(--color-teal-600);
+    outline: 2px solid var(--dt-focus);
     outline-offset: 2px;
   }
 
   button:not(:disabled),
-  [role='button']:not([aria-disabled='true']) {
+  [role='button']:not([aria-disabled='true']),
+  summary {
     cursor: pointer;
+  }
+
+  ::selection {
+    background-color: var(--color-teal-100);
+    color: var(--color-navy-950);
+  }
+
+  /* מספרים בטבלאות ובמדדים – ספרות ברוחב אחיד. */
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -61,5 +179,108 @@
     unicode-bidi: isolate;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+
+  /* רשת נקודות עדינה – מוטיב "מערכת הצירים" של המותג. דקורטיבי בלבד. */
+  .motif-grid {
+    background-image: radial-gradient(circle, var(--dt-motif) 1px, transparent 1.2px);
+    background-size: 16px 16px;
+  }
+
+  /* פס גלילה דק לאזורים הנגללים בתוך עצמם. */
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--dt-line-strong) transparent;
+  }
+}
+
+@layer utilities {
+  .animate-enter {
+    animation: dt-enter var(--dt-duration-slow) var(--ease-out-soft) both;
+  }
+
+  .animate-fade {
+    animation: dt-fade var(--dt-duration) var(--ease-out-soft) both;
+  }
+
+  /* מגירה הנפתחת מצד שמאל (סוף השורה ב-RTL). */
+  .animate-sheet-end {
+    animation: dt-sheet-end var(--dt-duration-slow) var(--ease-out-soft) both;
+  }
+
+  /* מגירה הנפתחת מצד ימין (תחילת השורה ב-RTL). */
+  .animate-sheet-start {
+    animation: dt-sheet-start var(--dt-duration-slow) var(--ease-out-soft) both;
+  }
+
+  .animate-grow-x {
+    transform-origin: right center;
+    animation: dt-grow-x 600ms var(--ease-out-soft) both;
+  }
+}
+
+@keyframes dt-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes dt-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dt-sheet-end {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+
+@keyframes dt-sheet-start {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes dt-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* מעבר בין נקודות קיבוע – מחוון הטעינה של המותג. */
+@keyframes dt-fixation {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes dt-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
   }
 }

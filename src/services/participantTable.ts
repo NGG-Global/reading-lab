@@ -74,6 +74,14 @@ export function findRelevantSession(sessions: readonly SessionView[]): SessionVi
   return latestBy(sessions, date);
 }
 
+/**
+ * המפגש האחרון שבו הילד/ה השתתף/ה בפועל (באופן מלא או חלקי).
+ * זהו המפגש שלפיו נקבעים הסטטוס המחקרי ושלבי העיבוד.
+ */
+export function findLatestAttendedSession(sessions: readonly SessionView[]): SessionView | null {
+  return latestBy(sessions.filter(attended), (view) => view.session.experimentDate);
+}
+
 function deriveResearchStatus(
   child: ChildParticipant,
   sessions: readonly SessionView[],
@@ -87,7 +95,7 @@ function deriveResearchStatus(
     return { researchStatus: 'awaiting_session', researchStatusReasons: [] };
   }
 
-  const latestAttended = latestBy(sessions.filter(attended), (v) => v.session.experimentDate);
+  const latestAttended = findLatestAttendedSession(sessions);
   if (!latestAttended) {
     if (sessions.some((view) => view.session.status === 'scheduled')) {
       return { researchStatus: 'session_scheduled', researchStatusReasons: [] };

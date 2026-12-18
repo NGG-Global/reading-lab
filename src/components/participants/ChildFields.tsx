@@ -128,12 +128,12 @@ export function ChildFields({ draft, errors, onChange }: ChildFieldsProps) {
       </div>
 
       <fieldset className="min-w-0">
-        <legend className="text-sm font-medium text-navy-900">חשיפה לשפות (לא חובה)</legend>
-        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+        <legend className="text-sm font-medium text-ink">חשיפה לשפות (לא חובה)</legend>
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-2">
           אפשר להשאיר את האחוז ריק כאשר הוא לא דווח. שדה ריק אינו נשמר כאפס.
         </p>
         {draft.languageExposure.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-600">לא דווח מידע על חשיפה לשפות.</p>
+          <p className="mt-2 text-sm text-ink-2">לא דווח מידע על חשיפה לשפות.</p>
         ) : (
           <ul className="mt-2 space-y-3">
             {draft.languageExposure.map((entry, index) => {
@@ -204,7 +204,7 @@ export function ChildFields({ draft, errors, onChange }: ChildFieldsProps) {
           </ul>
         )}
         {errors.languageExposure ? (
-          <p className="mt-2 text-sm text-red-700">{errorText(errors, 'languageExposure')}</p>
+          <p className="mt-2 text-sm text-danger-ink">{errorText(errors, 'languageExposure')}</p>
         ) : null}
         <Button
           className="mt-3"
