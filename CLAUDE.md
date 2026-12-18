@@ -9,11 +9,15 @@ Reading Lab (מעבדת קריאה משותפת) is a Hebrew-language research m
 application for a cognitive psychology team studying shared book reading and
 visual attention in young children, using Pupil Labs eye tracking.
 
-The project is developed incrementally and is still frontend-only: only
-synthetic data may be used (the built-in demonstration data or a synthetic file
-imported in the browser), it is clearly marked, and it is held in memory. The research data
-model is documented in `docs/data-model.md` – read it before changing anything
-under `src/models/` or `src/services/`.
+The project is developed incrementally. The application itself is still
+frontend-only: only synthetic data may be used (the built-in demonstration data
+or a synthetic file imported in the browser), it is clearly marked, and it is
+held in memory. The research data model is documented in `docs/data-model.md` –
+read it before changing anything under `src/models/` or `src/services/`.
+
+Supabase was selected as the backend. Its database is designed in `supabase/`
+and documented in `docs/database-schema.md` – read that before changing any SQL.
+The application is **not connected** to it yet.
 
 ## Tech stack
 
@@ -42,6 +46,8 @@ npm run test       # Vitest, single run
 npm run build      # type-check, then production build into dist/
 npm run validate:dist  # check that dist/ is safe to publish (run after build)
 npm run preview    # serve the production build at /reading-lab/, as on GitHub Pages
+npm run build:supabase-setup  # regenerate supabase/setup.sql from the migrations
+npm run test:db    # database tests on a disposable local PostgreSQL (not in CI)
 ```
 
 Lint, test, build and `validate:dist` must all pass before every commit.
@@ -64,8 +70,11 @@ src/
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
   tests/          All tests and test helpers (`fixtures.ts` builds test records).
-scripts/          Node scripts run in CI (build validation) and their tests.
-docs/             Project documentation (`data-model.md`).
+scripts/          Node scripts run in CI (build validation, setup.sql generator)
+                  and their tests; `test-database.sh` for local database tests.
+supabase/         Database: migrations, generated setup.sql, bootstrap example, tests.
+docs/             Project documentation (`data-model.md`, `database-schema.md`,
+                  `supabase-setup.md`).
 ```
 
 Dependency direction: `pages → components → hooks → services → repositories → models`.
@@ -180,6 +189,40 @@ backup"). The points below are binding.
 - `dataset.origin` is `synthetic` or `imported`; pages show
   `<DataOriginNotice>` accordingly.
 
+### Database (Supabase)
+
+Design, role model and open decisions: `docs/database-schema.md`. Manual setup
+(Hebrew): `docs/supabase-setup.md`. The points below are binding.
+
+- **Manual deployment only.** SQL is reviewed and then run by the team in the
+  Supabase SQL Editor. Never connect to a live database, never ask for or store
+  credentials, and never add a key, password, connection string or project URL
+  to the repository.
+- **Migrations are the source.** `supabase/setup.sql` is generated
+  (`npm run build:supabase-setup`); never edit it by hand. A test fails when it
+  is out of date. Once a migration has been run on a real project, do not edit
+  it – add a new numbered migration.
+- **Every table**: `study_id` (except `profiles`), Row Level Security enabled in
+  the migration that creates it, explicit grants, no privilege for `anon`, no
+  `DELETE` or `TRUNCATE` for any API role. Relationships between study-owned
+  tables are composite foreign keys that include `study_id`.
+- **Access comes from an active `study_members` row only.** Policies are written
+  for `authenticated`, call the helpers in the `private` schema, and carry
+  `USING` and `WITH CHECK`. Never write a policy that queries `study_members`
+  directly (recursion) or that is simply `true`.
+- **Functions** live in `private`, which is never exposed through the Data API,
+  with `set search_path = ''` and fully qualified names. `SECURITY DEFINER` only
+  where a client must not hold the privilege itself.
+- **The audit log is append-only** and stores column names, not values.
+- **No names or contact details** of participants or team members in any table;
+  no scoring rules; `NULL` for unknown values; observed data is not rejected for
+  deviating from the protocol.
+- **Every rule change needs a test** in `supabase/tests/rls-tests.sql`, run with
+  `npm run test:db`. Tests use synthetic fixtures and roll back.
+- The frontend must not be connected to Supabase, and the
+  Content-Security-Policy must not be relaxed, without the review noted under
+  Phase 7.
+
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/tasks`, `#/import-export`,
@@ -221,6 +264,8 @@ explicit decision by the research team, not a code change alone.
    fields; researchers are referenced by identifier, never by name. Files used
    to develop and test the import are synthetic as well, and are written as
    strings in TypeScript source.
+   The Supabase database design follows the same rule: its tables have no such
+   columns, and team members are referenced by a researcher code.
 3. **No persistence in the browser.** No `localStorage`, `sessionStorage`,
    `IndexedDB` or cookies. Data lives in memory and is gone on reload.
    Enforced by ESLint (`no-restricted-globals` / `no-restricted-properties`).
@@ -239,6 +284,12 @@ explicit decision by the research team, not a code change alone.
    commit secrets; `.env*` files are git-ignored.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
+9. **Database: synthetic data only.** The frontend-only restriction was revised
+   by the project owner for the planned Supabase integration; all other rules
+   stand. A Supabase project may hold synthetic data only (`studies.data_origin
+   = 'synthetic'`) until the security and ethics review has approved real data.
+   No database password, service-role key or other secret is ever committed,
+   pasted into a chat, or placed in frontend code.
 
 The UI always shows a demo-mode indicator in the header and a data-origin
 notice (`DataOriginNotice`) on every page that displays records: the
@@ -334,11 +385,15 @@ branch for review. Nothing is merged automatically.
 | 3     | Research data architecture: sessions, conditions, recordings, CDI-III    | Done    |
 | 4     | Participant management: table, filters, detail workspace, editing        | Done    |
 | 5     | Local import, validation and export (processed in the browser only)      | Done    |
-| 6     | Tasks: create, assign, update; links to participants and recordings      | Planned |
-| 7     | Secure backend: authentication, authorisation, audit trail, real data    | Planned |
-| 8     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
+| 6     | Database architecture on Supabase: schema, RLS, audit log, tests (SQL only) | Done |
+| 7     | Connecting the application: authentication, Supabase repository, real data | Planned |
+| 8     | Tasks: create, assign, update; links to participants and recordings      | Planned |
+| 9     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
 
-Phases 7 and 8 require a security and ethics review before any implementation.
+Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
+must still be verified on the Supabase project (see `docs/supabase-setup.md`).
+Phase 7 (before any real data is stored or the application is connected) and
+Phase 9 require a security and ethics review before implementation.
 
 ### Open questions for the research team
 
@@ -362,5 +417,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
 - The rules behind the overall research status in the participants table, the
   exclusion of archived records from the metrics, and the filter each dashboard
   metric opens are a first proposal.
+- The database decisions listed at the end of `docs/database-schema.md`
+  (administrator-only archiving, the permitted characters of a participant
+  code, researchers as study members, and others).
 
 The complete list is in `docs/data-model.md`.

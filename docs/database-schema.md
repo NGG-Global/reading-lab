@@ -1,0 +1,426 @@
+# Reading Lab – database schema (Supabase / PostgreSQL)
+
+This document describes the database designed in Phase 6. Setup instructions in
+Hebrew are in [`supabase-setup.md`](supabase-setup.md). The research model that
+the schema implements is described in [`data-model.md`](data-model.md).
+
+## Status
+
+- The schema, the security policies, the audit log and the tests exist as SQL
+  files in `supabase/`. They are run manually in the Supabase SQL Editor.
+- **The web application is not connected to the database.** It still runs on the
+  in-memory repository, and its Content-Security-Policy still blocks every
+  request to another origin. Connecting it is a later phase.
+- **Synthetic data only.** Every study is created with `data_origin =
+  'synthetic'`, and the API cannot change that value. Real research data requires
+  the security and ethics review named in `CLAUDE.md`.
+
+## Files
+
+| File | Purpose |
+| ---- | ------- |
+| `supabase/migrations/0001_initial_schema.sql` | Tables, constraints, row stamping, deny-by-default lock |
+| `supabase/migrations/0002_security_policies.sql` | Membership helpers, guard triggers, RLS policies, grants |
+| `supabase/migrations/0003_audit_and_indexes.sql` | Audit log, append-only protection, indexes |
+| `supabase/setup.sql` | The three migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
+| `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
+| `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
+| `scripts/test-database.sh` | Runs all of the above against a disposable local PostgreSQL (`npm run test:db`) |
+| `scripts/supabase-setup.test.mjs` | Static checks, part of `npm run test` |
+
+Run **either** `setup.sql` **or** the three migrations, never both.
+
+## Entity-relationship diagram
+
+```mermaid
+erDiagram
+    AUTH_USERS ||--|| PROFILES : "has"
+    PROFILES ||--o{ STUDY_MEMBERS : "is member through"
+    STUDIES ||--o{ STUDY_MEMBERS : "has"
+    STUDIES ||--o{ STORIES : "catalogue"
+    STUDIES ||--o{ PARTICIPANTS : "owns"
+    PARTICIPANTS ||--o{ SESSIONS : "child attends"
+    STUDY_MEMBERS |o--o{ SESSIONS : "ran"
+    SESSIONS ||--|{ EXPERIMENTAL_CONDITIONS : "three per session"
+    STORIES |o--o{ EXPERIMENTAL_CONDITIONS : "story presented"
+    SESSIONS ||--o{ RECORDINGS : "produced"
+    EXPERIMENTAL_CONDITIONS |o--o{ RECORDINGS : "zero or more"
+    PARTICIPANTS ||--o{ QUESTIONNAIRES : "about child"
+    SESSIONS |o--o{ QUESTIONNAIRES : "optional link"
+    STUDIES ||--o{ TASKS : "owns"
+    STUDY_MEMBERS |o--o{ TASKS : "assignee"
+    PARTICIPANTS |o--o{ TASKS : "optional link"
+    RECORDINGS |o--o{ TASKS : "optional link"
+    STUDIES ||--o{ AUDIT_LOG : "history (no foreign key)"
+```
+
+Every table below the study also carries `study_id`; the lines to `STUDIES` are
+drawn only where they add information.
+
+## Tables
+
+All primary keys are UUIDs (`gen_random_uuid()`). Vocabularies are `text`
+columns with `CHECK` constraints rather than enum types, because several of them
+are still provisional and a `CHECK` is simpler to revise.
+
+Bookkeeping columns, present on every table except `profiles` and `audit_log`:
+`created_at`, `created_by`, `updated_at`, `updated_by`, `version`.
+Archive columns (`archived_at`, `archived_by`) exist on `studies`,
+`participants`, `sessions`, `recordings`, `questionnaires` and `tasks`.
+
+### 1. `profiles`
+
+One row per authenticated user, created by a trigger on `auth.users`. Columns:
+`id` (the user's UID) and `created_at`. **No name and no e-mail address** – team
+members are referred to by `study_members.researcher_code`. A profile alone
+grants no access.
+
+### 2. `studies`
+
+`name` (unique, case-insensitive), `data_origin` (`synthetic` | `imported` |
+`study`, default `synthetic`). Studies are created from the SQL Editor only.
+
+### 3. `study_members`
+
+The only source of access rights.
+
+| Column | Notes |
+| ------ | ----- |
+| `study_id`, `user_id` | One membership per user and study |
+| `role` | `admin`, `researcher`, `viewer` |
+| `status` | `active`, `suspended` – a suspended member has no access |
+| `researcher_code` | Team code such as `RA-01`; unique per study; replaces a name in research records |
+
+### Story catalogue: `stories`
+
+`code` (stable identifier, e.g. `no_matter_what`), `title_he`, `title_en`.
+Added to the ten requested tables because story identity is a variable of its
+own, separate from the printed language, and the titles must not be repeated in
+every condition row.
+
+### 4. `participants`
+
+The child is the research participant. The accompanying caregiver is a role
+record of the same dyad without any identity.
+
+| Column | Notes |
+| ------ | ----- |
+| `role` | `child` or `caregiver` |
+| `participant_code` | **Text.** Stored exactly as entered: `007`, `012A` and `7` are three different codes. Required for a child, forbidden for a caregiver. Unique per study. Latin letters, digits, `-` and `_`, up to 32 characters |
+| `dyad_code` | One child and at most one caregiver per dyad |
+| `family_code` | Optional; shared by siblings and twins |
+| `sex` | `male`, `female`, `unknown` (child only) |
+| `language_exposure` | `jsonb` array of `{"language": "he", "percent": 70}`; `percent` may be `null`; no other keys are accepted |
+| `status` | `registered`, `active`, `completed`, `withdrawn` |
+| `registered_on` | Nullable; never inferred |
+
+There is no column for a name, birth date, telephone number, e-mail address,
+address or free-text note, and `language_exposure` is validated so that it
+cannot be used as one.
+
+### 5. `sessions`
+
+| Column | Notes |
+| ------ | ----- |
+| `participant_id` | Must be a **child** of the same study (composite foreign key) |
+| `sequence_number` | Unique per child |
+| `status` | `scheduled`, `completed`, `cancelled` – the appointment |
+| `participation` | `unknown`, `none`, `partial`, `full` – what actually happened |
+| `experiment_date` | Nullable |
+| `age_months` | `numeric(5,2)` – decimal precision, e.g. `33.40` |
+| `researcher_member_id` | The study member who ran the session; nullable |
+| `protocol_version`, `assigned_order` | Nullable |
+| `completion_reason`, `interruption_reasons` | Controlled vocabularies (text / `text[]`) |
+
+### 6. `experimental_conditions`
+
+Exactly one row per session and condition type (`fictional_script`, `hebrew`,
+`english`). The three rows are created **by the database** when a session is
+inserted, so an expected condition exists also when it was never presented and
+has no recording. Clients cannot add or remove condition rows; researchers
+update them.
+
+Separate variables: `story_id` (story identity), `printed_language`,
+`presentation_order` (1–3), `participation` (completion status),
+`spreads_presented` (`0` – none presented; `NULL` – unknown),
+`interruption_reason`. Observed values are stored as recorded, also when they
+deviate from the protocol: neither the presentation order nor the match between
+condition type and printed language is constrained.
+
+### 7. `recordings`
+
+A reference with statuses; no media is stored.
+
+| Column | Notes |
+| ------ | ----- |
+| `session_id` | Required |
+| `condition_id` | Optional; must be a condition **of the same session**. Several recordings may share one condition |
+| `pupil_cloud_recording_id` | Optional text |
+| `duration_seconds` | `numeric(9,3)`, nullable |
+| `availability` | `available`, `pending_transfer`, `missing`, `corrupted` |
+| `quality_review` | `not_reviewed`, `approved`, `requires_review`, `unusable` |
+| `mapping_status` | `not_started`, `in_progress`, `completed`, `failed`, `not_applicable` |
+| `aoi_status` | `not_started`, `in_progress`, `completed`, `not_applicable` |
+| `quality_flags` | `text[]` restricted to the known flags |
+
+The four statuses are independent columns; none is derived from another.
+
+### 8. `questionnaires`
+
+`questionnaire_type` (`CDI-III`), `questionnaire_version`, `status`
+(`not_sent`, `sent`, `completed`), `completed_on`, and three nullable raw
+scores (`vocabulary_score`, `grammatical_complexity_score`,
+`language_use_score`). The only rule on a score is that it is not negative.
+**No scoring rule, norm, percentile or maximum score exists in the database.**
+An optional `session_id` must be a session of the same child.
+
+### 9. `tasks`
+
+`title`, `category`, `status`, `due_on`, and optional links to an assignee
+(study member), a participant and a recording – each within the same study.
+
+### 10. `audit_log`
+
+See [Audit log](#audit-log).
+
+## Cross-study integrity
+
+Every study-owned table has `study_id`, and every relationship between such
+tables is a **composite foreign key that includes `study_id`**. A record can
+therefore never reference a record of another study, whoever writes it –
+including the SQL Editor and server-side code.
+
+| From | To | Key |
+| ---- | -- | --- |
+| `sessions` | `participants` | `(study_id, participant_id, participant_role = 'child')` |
+| `sessions` | `study_members` | `(study_id, researcher_member_id)` |
+| `experimental_conditions` | `sessions` | `(study_id, session_id)` |
+| `experimental_conditions` | `stories` | `(study_id, story_id)` |
+| `recordings` | `sessions` | `(study_id, session_id)` |
+| `recordings` | `experimental_conditions` | `(study_id, session_id, condition_id)` |
+| `questionnaires` | `participants` | `(study_id, participant_id, participant_role = 'child')` |
+| `questionnaires` | `sessions` | `(study_id, session_id, participant_id)` |
+| `tasks` | `study_members`, `participants`, `recordings` | `(study_id, …)` |
+
+In addition, structural columns cannot be changed after insert (`study_id` on
+every table; `participant_id` on sessions and questionnaires; `session_id` and
+`condition_type` on conditions; `session_id` on recordings; `user_id` on
+memberships; `role` on participants).
+
+No foreign key cascades on delete, except `profiles` → `auth.users`. A user who
+is a member of a study, or whose identifier is stamped on a record, cannot be
+deleted from Supabase Auth; suspend the membership instead.
+
+## Authorisation
+
+### Roles
+
+| Capability | viewer | researcher | admin |
+| ---------- | :----: | :--------: | :---: |
+| Read the records of the study | ✓ | ✓ | ✓ |
+| Create and update participants, sessions, recordings, questionnaires, tasks | – | ✓ | ✓ |
+| Update experimental conditions | – | ✓ | ✓ |
+| Archive and restore records | – | – | ✓ |
+| Maintain the story catalogue, rename or archive the study | – | – | ✓ |
+| Add members, change roles, suspend members (never their own) | – | – | ✓ |
+| Read the audit log of the study | – | – | ✓ |
+| Delete any record physically | – | – | – |
+| Create a study, change `data_origin` | – | – | – |
+
+A role belongs to one study. The same user may be a researcher in one study and
+a viewer in another.
+
+### How it is enforced
+
+1. **Grants.** `anon` has no privilege on any table. `authenticated` has
+   `SELECT`, and `INSERT`/`UPDATE` where the role model needs them. No role has
+   `DELETE` or `TRUNCATE` through the API, and nobody has a write privilege on
+   `audit_log`.
+2. **Row Level Security** is enabled on all eleven tables. Every policy is
+   written for the `authenticated` role, and every policy requires an **active
+   membership** of the study that owns the row. Update policies carry both
+   `USING` and `WITH CHECK`; insert policies carry `WITH CHECK`. There is no
+   `DELETE` policy.
+3. **Membership helpers** (`private.readable_study_ids()`,
+   `writable_study_ids()`, `admin_study_ids()`, `is_study_admin(uuid)`) read
+   `study_members` with the rights of their owner. The policies on
+   `study_members` call these helpers instead of querying the table themselves,
+   which is what prevents recursive policy evaluation. The helpers are
+   `SECURITY DEFINER`, live in the non-exposed `private` schema, have
+   `search_path = ''`, reference every object by its full name, and are
+   executable by `authenticated` only. They return identifiers of studies the
+   caller already belongs to. Policies call them as
+   `study_id = any ((select private.readable_study_ids())::uuid[])`, so the
+   helper is evaluated once per statement.
+4. **Guard triggers** cover rules that a policy cannot express, because a policy
+   cannot compare old and new values:
+   - `guard_archive` – only an administrator archives or restores; the archive
+     time and actor are set by the server.
+   - `guard_study_member` – repeats "administrators only, never your own
+     membership" as a second line behind the policies.
+   - `guard_study` – `data_origin` cannot be changed through the API.
+5. **Self-modification.** The membership policies exclude the caller's own row
+   (`user_id <> auth.uid()`). Since an administrator cannot demote themselves,
+   a study that has an administrator always keeps at least one.
+6. **Anonymous sign-in.** A user created through Supabase anonymous sign-in
+   carries the `authenticated` role. The helpers exclude a JWT with
+   `is_anonymous = true`, so such a user has no access even if a membership row
+   exists.
+7. **Archived study.** `writable_study_ids()` excludes archived studies, which
+   makes an archived study read-only.
+
+Role checks in the frontend, when it is connected, will only decide what the
+interface offers. They are not part of the security model.
+
+### The `service_role`
+
+The server-side role bypasses Row Level Security by design and must never reach
+a browser. No server-side component exists yet. Its table privileges are set
+explicitly all the same: read and write without `DELETE` and `TRUNCATE`, and
+read-only on the audit log. Physical deletion is possible only for the database
+owner in the SQL Editor.
+
+## Audit log
+
+`audit_log` records, for every insert, update, archive, restore and delete on
+the nine audited tables (`studies`, `study_members`, `stories`, `participants`,
+`sessions`, `experimental_conditions`, `recordings`, `questionnaires`, `tasks`):
+
+| Column | Content |
+| ------ | ------- |
+| `occurred_at` | Timestamp |
+| `actor_id` | The authenticated user; `NULL` for a change from the SQL Editor |
+| `actor_db_role` | Database role, e.g. `authenticated`, `postgres` |
+| `action` | `insert`, `update`, `archive`, `restore`, `delete` |
+| `entity_type`, `record_id` | Table name and record identifier |
+| `study_id`, `record_version` | Study and the version after the change |
+| `changed_columns` | **Names** of the changed columns – no values |
+| `details` | Only for memberships: the role and status before and after |
+
+Research values are not copied into the log. The one exception is the role and
+status of a membership, which a review of access rights needs.
+
+Protection:
+
+- Entries are written by a `SECURITY DEFINER` trigger; no client role has
+  `INSERT`, `UPDATE` or `DELETE` on the table.
+- Triggers reject `UPDATE`, `DELETE` and `TRUNCATE` for **every** role,
+  including the database owner. (The owner could still drop those triggers; that
+  is a deliberate administrative act, not something a client can do.)
+- Only administrators of a study can read its entries.
+- The table has no foreign keys, so an entry outlives the record it describes.
+
+## Row stamping and optimistic concurrency
+
+`private.stamp_row()` sets the bookkeeping columns on every insert and update.
+Values sent by a client for them are ignored: `created_by`/`updated_by` are the
+authenticated user, and `version` starts at 1 and grows by 1 with each update.
+
+A client saves with the version it read:
+
+```sql
+update public.participants
+set status = 'active'
+where id = :id and version = :version_read;
+```
+
+When another user saved first, the statement updates no row; the client reloads
+the record and reports the conflict. As a second line of defence, an update
+whose payload carries a `version` different from the stored one is rejected with
+`version_conflict` (SQLSTATE `P0001`).
+
+## Indexes
+
+Beyond primary keys and unique constraints: the membership lookup used by every
+policy (`study_members (user_id, study_id, role) where status = 'active'`), the
+referencing side of each foreign key, and the list and filter queries of the
+application – participants by study and family, sessions by date and status,
+recordings by session, condition, processing status and Pupil Cloud identifier,
+questionnaires by child and status, open tasks by due date, and the audit log by
+study and by record. `participants_normalized_code_idx` supports the search for
+codes that differ only by leading zeros or letter case; such codes are reported
+by the application and are **not** rejected by the database.
+
+## Mapping to the TypeScript model
+
+| TypeScript (`src/models/`) | Database |
+| -------------------------- | -------- |
+| `ChildParticipant.code` | `participants.participant_code` |
+| `dyadId`, `familyId` | `dyad_code`, `family_code` |
+| `archivedOn` (date) | `archived_at` (timestamp) + `archived_by` |
+| `languageExposure[]` | `language_exposure` (`jsonb`) |
+| `Session.childId`, `sequence` | `participant_id`, `sequence_number` |
+| `Session.researcherId` | `researcher_member_id` → `study_members.researcher_code` |
+| `ExperimentalCondition.type` | `condition_type` |
+| `ExperimentalCondition.storyId` (catalogue key) | `story_id` → `stories.code` |
+| `Recording.pupilCloudId` | `pupil_cloud_recording_id` |
+| `Recording.mapping`, `aoiAnnotation` | `mapping_status`, `aoi_status` |
+| `Questionnaire.childId`, `type`, `version` | `participant_id`, `questionnaire_type`, `questionnaire_version` |
+| `ResearchTask` | `tasks` (+ optional assignee, participant and recording links) |
+| `StudyDataset.origin` | `studies.data_origin` |
+
+The existing models already contained the research-specific condition
+relationships (three conditions per session, story identity separate from
+printed language, recordings linked to conditions), so no model change was
+needed before designing the database.
+
+## Tests
+
+`supabase/tests/rls-tests.sql` holds 166 tests in ten groups: installation
+checks, anonymous access, authenticated non-members, viewers, researchers,
+cross-study access, role escalation, audit log protection, invalid
+relationships and data integrity. Each test runs with the database role and JWT
+claims of an API request and is rolled back afterwards; the fixtures are
+synthetic and are rolled back at the end.
+
+```bash
+# disposable local PostgreSQL 16, superuser connection
+PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres npm run test:db
+```
+
+The script installs the migrations as a non-superuser owner, checks that
+`setup.sql` produces an identical schema, runs the tests on both installations,
+and exercises the bootstrap script.
+
+**What was executed.** All of the above ran and passed on a local PostgreSQL 16
+with a stand-in for the Supabase `auth` schema and API roles. Seven deliberate
+weakenings of the security rules (for example a `DELETE` grant, disabled RLS on
+one table, a removed guard trigger) each caused the corresponding tests to fail.
+
+**What was not executed.** Nothing was run on a Supabase project, and nothing
+was run on PostgreSQL 17, which new Supabase projects appear to use (the local
+server was 16.15). The stand-in reproduces the documented behaviour of Supabase
+– the definitions of `auth.uid()` and `auth.jwt()`, the API roles, the SQL
+Editor role and its membership of them – but it is not Supabase: the tests must
+be run once in the SQL Editor of the real project, as the setup guide describes,
+before the installation is relied upon.
+
+**Project defaults.** Supabase changed its platform default in 2026: depending
+on when and how a project was created, new tables in `public` are or are not
+granted to the API roles automatically, and some privileges (`TRUNCATE`,
+`REFERENCES`, `TRIGGER`) remain granted either way. The migrations therefore do
+not rely on any default: they revoke everything from `anon`, `authenticated` and
+`service_role` and grant back only what the role model needs. The local stand-in
+grants everything by default, which is the least favourable case.
+
+## Decisions to confirm with the research team
+
+1. **Archiving is reserved for administrators**, as the brief requires. The
+   current interface has no roles and offers archiving to everyone; it will have
+   to follow the role when it is connected.
+2. **Participant codes** accept Latin letters, digits, hyphen and underscore, up
+   to 32 characters. The current participant form is more permissive.
+3. **Codes that differ only by leading zeros or case** (`007` / `7`) are allowed
+   by the database and left to the application to report, in line with the rule
+   that observed data is not corrected or rejected silently.
+4. **The researcher of a session is a study member.** A person without an
+   account cannot be recorded as the researcher.
+5. **Members are added by user UID**, because profiles hold no name or e-mail
+   address. A more convenient invitation flow needs a server-side component.
+6. **Presentation order and Pupil Cloud identifiers are not unique**, so that a
+   documented deviation or a duplicate reference can be stored and reported.
+7. **Language exposure is a validated `jsonb` column**, not a child table.
+8. **A membership cannot be removed physically**, only suspended.
+9. **Tasks** are part of the schema; the task features of the interface are
+   still to be built.

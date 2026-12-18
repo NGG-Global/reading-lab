@@ -36,6 +36,10 @@ children with Pupil Labs eye tracking.
   counterbalancing orders.
 - A `StudyRepository` interface with an in-memory implementation, ready to be
   replaced by a secure backend.
+- A Supabase (PostgreSQL) database design in `supabase/`: schema, study-specific
+  roles enforced by Row Level Security, an append-only audit log and a test
+  suite. It is installed manually and **is not yet connected to the
+  application** – see [Database](#database-supabase).
 
 ## Research data model
 
@@ -123,6 +127,36 @@ npm run validate:dist   # checks that dist/ is safe to publish (run after build)
 ```
 
 `npm run test:watch` runs the tests in watch mode during development.
+
+## Database (Supabase)
+
+The planned backend is Supabase. Phase 6 delivers the database only; the
+application still runs on in-memory data and makes no network request.
+
+| File | Purpose |
+| ---- | ------- |
+| `supabase/setup.sql` | Complete schema for a new project, one transaction (generated from the migrations) |
+| `supabase/migrations/` | The same schema in three reviewed steps: tables, security policies, audit log and indexes |
+| `supabase/bootstrap-admin.example.sql` | Creates the first study ("Daniel Test") and its first administrator |
+| `supabase/tests/rls-tests.sql` | 166 security and integrity tests; rolls back everything it creates |
+
+- Setup instructions (Hebrew, written for work from a tablet):
+  [`docs/supabase-setup.md`](./docs/supabase-setup.md).
+- Schema, role model, audit log and open decisions:
+  [`docs/database-schema.md`](./docs/database-schema.md).
+
+The SQL is run by hand in the Supabase SQL Editor. Nothing in this repository
+connects to a database, and no key, password or connection string belongs in
+it. Use synthetic data only.
+
+```bash
+npm run build:supabase-setup   # regenerate supabase/setup.sql after editing a migration
+npm run test:db                # run migrations and tests on a disposable local PostgreSQL
+```
+
+`npm run test:db` needs a local PostgreSQL 16 superuser connection
+(`PGHOST`, `PGPORT`, `PGUSER`) to a server that holds nothing of value. It is
+not part of CI; the static checks in `scripts/supabase-setup.test.mjs` are.
 
 ## Production build
 
@@ -247,8 +281,9 @@ src/
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers
-scripts/          build validation run before every deployment
-docs/             project documentation (data model, data dictionary)
+scripts/          build validation, setup.sql generator, local database test runner
+supabase/         database migrations, setup.sql, bootstrap example and tests
+docs/             project documentation (data model, database schema, Supabase setup)
 .github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 
@@ -262,6 +297,8 @@ privacy restrictions and the phased development plan.
 - No analytics, external AI services, or third-party requests. Files selected
   for import are processed in the browser and are never uploaded.
 - No Pupil Labs API integration and no API tokens in this phase.
+- The database design holds no names or contact details of participants, and no
+  key, password or service-role key is stored in the repository.
 - No participant information in URLs or console output.
 
 These rules are enforced by lint rules, tests, the build's

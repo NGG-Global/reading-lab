@@ -1,0 +1,176 @@
+// Static checks of the database files. They run with the ordinary test suite and
+// need no database. Behaviour is tested by supabase/tests/rls-tests.sql
+// (scripts/test-database.sh runs it against a local PostgreSQL).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  buildSetupSql,
+  listMigrations,
+  MIGRATIONS_DIR,
+  SETUP_FILE,
+  stripTransaction,
+} from './build-supabase-setup.mjs';
+
+const supabaseDir = join(MIGRATIONS_DIR, '..');
+const read = (...parts) => readFileSync(join(supabaseDir, ...parts), 'utf8');
+
+const migrations = listMigrations().map((name) => ({ name, sql: read('migrations', name) }));
+const setupSql = readFileSync(SETUP_FILE, 'utf8');
+const bootstrapSql = read('bootstrap-admin.example.sql');
+const testsSql = read('tests', 'rls-tests.sql');
+
+/** SQL without comments, so that prose never satisfies or breaks a rule. */
+const code = (sql) => sql.replace(/--.*$/gm, '');
+
+const TABLES = [
+  'profiles',
+  'studies',
+  'study_members',
+  'participants',
+  'sessions',
+  'experimental_conditions',
+  'recordings',
+  'questionnaires',
+  'tasks',
+  'audit_log',
+  'stories',
+];
+
+describe('supabase/setup.sql', () => {
+  it('is the generated combination of the migrations', () => {
+    expect(setupSql).toBe(buildSetupSql());
+  });
+
+  it('contains the three migrations in order, in a single transaction', () => {
+    expect(migrations.map((migration) => migration.name)).toEqual([
+      '0001_initial_schema.sql',
+      '0002_security_policies.sql',
+      '0003_audit_and_indexes.sql',
+    ]);
+    const lines = code(setupSql).split('\n').map((line) => line.trim());
+    expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
+    expect(lines.filter((line) => line === 'commit;')).toHaveLength(1);
+    expect(lines.filter(Boolean).at(-1)).toBe('commit;');
+
+    const positions = migrations.map((migration) => setupSql.indexOf(`-- ## ${migration.name}`));
+    expect(positions.every((position) => position > 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+
+  it('rejects a migration without its own transaction', () => {
+    expect(() => stripTransaction('create table x ();', 'x.sql')).toThrow(/begin/);
+  });
+});
+
+describe('database security rules', () => {
+  const allCode = code(setupSql);
+
+  it('creates the ten requested tables and the story catalogue', () => {
+    const created = [...allCode.matchAll(/create table public\.(\w+)/g)].map((match) => match[1]);
+    expect(created.sort()).toEqual([...TABLES].sort());
+  });
+
+  it('enables Row Level Security on every table, in the migration that creates it', () => {
+    for (const { name, sql } of migrations) {
+      const created = [...code(sql).matchAll(/create table public\.(\w+)/g)].map((match) => match[1]);
+      for (const table of created) {
+        expect(code(sql), `${table} in ${name}`).toContain(
+          `alter table public.${table} enable row level security;`,
+        );
+      }
+    }
+  });
+
+  it('gives every SECURITY DEFINER function an empty search_path in the private schema', () => {
+    const functions = [...allCode.matchAll(/create function (\S+?)\(([\s\S]*?)\bas \$\$/g)];
+    expect(functions.length).toBeGreaterThan(10);
+    for (const [header, name] of functions) {
+      expect(name.startsWith('private.'), name).toBe(true);
+      expect(header, name).toContain("set search_path = ''");
+    }
+    const definers = functions.filter(([header]) => /security definer/.test(header));
+    expect(definers.length).toBeGreaterThan(0);
+  });
+
+  it('writes policies for the authenticated role only, with USING and WITH CHECK', () => {
+    const policies = [...allCode.matchAll(/create policy (\w+) on public\.\w+\s+for (\w+) to ([\w, ]+?)\s+(using|with check)([\s\S]*?);/g)];
+    expect(policies.length).toBeGreaterThanOrEqual(25);
+    for (const [statement, name, command, roles] of policies) {
+      expect(roles.trim(), name).toBe('authenticated');
+      expect(['select', 'insert', 'update'], name).toContain(command);
+      if (command === 'update') {
+        expect(statement, name).toMatch(/using \(/);
+        expect(statement, name).toMatch(/with check \(/);
+      }
+      if (command === 'insert') expect(statement, name).toMatch(/with check \(/);
+      // A policy that is simply "true" would grant access to every signed-in user.
+      expect(statement, name).not.toMatch(/(using|with check) \(\s*true\s*\)/);
+    }
+    expect(allCode.match(/create policy/g)).toHaveLength(policies.length);
+  });
+
+  it('grants nothing to anon or public, and no DELETE or TRUNCATE to anyone', () => {
+    const grants = [...allCode.matchAll(/\bgrant\b[\s\S]*?;/g)].map((match) => match[0]);
+    expect(grants.length).toBeGreaterThan(10);
+    for (const grant of grants) {
+      expect(grant).not.toMatch(/\bto\b[\s\S]*\b(anon|public)\b\s*;?/);
+      expect(grant).not.toMatch(/\b(delete|truncate|all)\b/);
+    }
+  });
+
+  it('gives clients no write privilege on the audit log', () => {
+    const auditGrants = [...allCode.matchAll(/\bgrant\b[^;]*public\.audit_log[^;]*;/g)].map((match) => match[0]);
+    expect(auditGrants).toEqual([
+      'grant select on table public.audit_log to authenticated;',
+      'grant select on table public.audit_log to service_role;',
+    ]);
+  });
+
+  it('holds no column for names or contact details', () => {
+    const columns = [...allCode.matchAll(/^\s{2}(\w+) (uuid|text|date|timestamptz|integer|smallint|numeric|jsonb|text\[\])/gm)].map(
+      (match) => match[1],
+    );
+    expect(columns.length).toBeGreaterThan(80);
+    const forbidden = /(^|_)(first_name|last_name|full_name|email|phone|address|birth|notes?|comment)(_|$)/;
+    expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
+    expect(columns).not.toContain('name_he');
+  });
+});
+
+describe('secrets and personal data', () => {
+  const files = { setupSql, bootstrapSql, testsSql, shim: read('tests', 'local', 'supabase-shim.sql') };
+
+  it('contains no keys, tokens, connection strings or passwords', () => {
+    for (const [name, sql] of Object.entries(files)) {
+      expect(sql, name).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/); // JWT
+      expect(sql, name).not.toMatch(/sb_(secret|publishable)_/);
+      expect(sql, name).not.toMatch(/postgres(ql)?:\/\//);
+      expect(code(sql), name).not.toMatch(/\bpassword\b/i);
+      expect(sql, name).not.toMatch(/\.supabase\.(co|com)\b/);
+    }
+  });
+
+  it('uses only reserved example addresses', () => {
+    for (const [name, sql] of Object.entries(files)) {
+      const addresses = sql.match(/[\w.+-]*@[\w-]+(\.[\w-]+)+/g) ?? [];
+      expect(addresses.filter((address) => !address.endsWith('@example.invalid')), name).toEqual([]);
+    }
+  });
+
+  it('keeps the bootstrap script on an explicit placeholder', () => {
+    expect(bootstrapSql).toContain("c_admin_user_id constant text := '<ADMIN_USER_UUID>';");
+    // No real identifier may be committed in the example.
+    expect(code(bootstrapSql)).not.toMatch(/'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'/i);
+    expect(code(bootstrapSql)).toMatch(/'Daniel Test'/);
+    expect(code(bootstrapSql)).toMatch(/'synthetic'/);
+  });
+
+  it('leaves no fixture behind: the test file commits nothing', () => {
+    const lines = code(testsSql).split('\n').map((line) => line.trim()).filter(Boolean);
+    expect(lines).not.toContain('commit;');
+    expect(lines.at(0)).toBe('begin;');
+    expect(lines.at(-1)).toBe('rollback;');
+    expect(code(testsSql)).toContain("raise exception using errcode = 'RL002'");
+  });
+});

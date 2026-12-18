@@ -1,0 +1,409 @@
+# הקמת מסד הנתונים ב-Supabase – מדריך התקנה
+
+המדריך מתאר, צעד אחר צעד, כיצד להקים את מסד הנתונים של Reading Lab בפרויקט
+Supabase חדש. כל הפעולות מתבצעות בדפדפן, ואפשר לבצע את כולן מטאבלט.
+
+תיאור המבנה, ההרשאות ויומן הביקורת (באנגלית): [`database-schema.md`](database-schema.md).
+
+## לפני שמתחילים
+
+1. **נתונים סינתטיים בלבד.** בשלב זה אין להזין למסד נתוני מחקר אמיתיים ואין
+   להזין פרטים מזהים של נבדקים. המחקר נוצר עם הסיווג `synthetic`, ואי אפשר לשנות
+   אותו דרך האפליקציה. הזנת נתונים אמיתיים מותנית בבדיקת אבטחה ואתיקה.
+2. **סיסמאות ומפתחות אינם עוזבים את מנהל הסיסמאות.** אין להדביק סיסמת מסד
+   נתונים, מפתח סודי (`sb_secret_…` או `service_role`) או מחרוזת חיבור בצ'אט,
+   בדוא"ל, ב-GitHub או בקוד. אף אחד מהשלבים במדריך אינו דורש להעביר אותם למישהו.
+3. **האפליקציה עדיין אינה מחוברת למסד.** האתר ממשיך לפעול עם נתוני הדגמה
+   בזיכרון הדפדפן. שלב זה מקים ובודק את המסד בלבד.
+4. **מי שיש לו גישה ל-SQL Editor עוקף את כל ההרשאות.** יש לצמצם את מספר בעלי
+   הגישה לארגון ב-Supabase ולהפעיל אימות דו-שלבי בחשבונות שלהם.
+
+### סדר הפעולות בקצרה
+
+| # | פעולה | קובץ |
+| - | ----- | ---- |
+| 1 | יצירת פרויקט Supabase חדש | – |
+| 2 | סגירת הרשמה עצמית והתחברות אנונימית | – |
+| 3 | הרצת סקריפט ההתקנה | `supabase/setup.sql` |
+| 4 | בדיקת ההתקנה | שאילתות בסעיף 4 |
+| 5 | בדיקת הגדרות ה-Data API | – |
+| 6 | יצירת המשתמש הראשון | – |
+| 7 | יצירת המחקר ומינוי המנהל הראשון | `supabase/bootstrap-admin.example.sql` |
+| 8 | הרצת בדיקות האבטחה | `supabase/tests/rls-tests.sql` |
+| 9 | בדיקת Security Advisor | – |
+
+יש להריץ את `setup.sql` **או** את שלושת קובצי ה-migrations – לעולם לא את שניהם.
+המדריך משתמש ב-`setup.sql`.
+
+> **הערה על שמות בממשק.** ממשק הניהול של Supabase מתעדכן לעיתים קרובות, וחלק
+> מהמסכים מופעלים בהדרגה. שמות התפריטים במדריך נבדקו מול התיעוד הרשמי וקוד המקור
+> של הממשק ב-18 בדצמבר 2026. אם שם שונה מעט ממה שמופיע על המסך, יש לחפש את
+> ההגדרה לפי תיאורה.
+
+### העתקת קובץ מ-GitHub בטאבלט
+
+1. פותחים את הקובץ במאגר ב-GitHub.
+2. לוחצים על כפתור ההעתקה שבראש תצוגת הקובץ (**Copy raw file**). הכפתור מעתיק
+   את הקובץ כולו; אין צורך לסמן טקסט ידנית.
+3. ב-Supabase פותחים את **SQL Editor**, יוצרים שאילתה חדשה, מדביקים ולוחצים **Run**.
+
+מומלץ לפתוח את GitHub ואת Supabase בשתי לשוניות.
+
+---
+
+## 1. יצירת פרויקט
+
+1. נכנסים ל-<https://supabase.com/dashboard> ובוחרים **New project**.
+2. שם הפרויקט: `Daniel Test`.
+3. **Database password** – יוצרים סיסמה באמצעות מחולל הסיסמאות ושומרים אותה
+   במנהל הסיסמאות של הארגון. אין בה צורך בהמשך המדריך.
+4. **Region** – לא ניתן לשנות את האזור לאחר יצירת הפרויקט. יש לבחור אותו לפי
+   מדיניות אבטחת המידע של המוסד, כאילו הפרויקט ישמש בעתיד לנתונים אמיתיים.
+5. אם מוצג בטופס החלק **Data access**:
+   - **Enable Data API** – מסומן.
+   - **Grant API access to new tables automatically** – **לא** מסומן.
+   - **Enable RLS on new tables automatically** – מסומן.
+
+   סקריפט ההתקנה מגדיר בעצמו את כל ההרשאות ומפעיל RLS בכל טבלה, כך שההתקנה
+   תקינה גם אם האפשרויות האלה נבחרו אחרת או אינן מוצגות. הבדיקה בסעיף 4 מאמתת זאת.
+6. ממתינים עד שהפרויקט מוכן.
+
+## 2. סגירת הרשמה עצמית והתחברות אנונימית
+
+את השלב הזה מבצעים **לפני** יצירת המשתמשים. ההרשאות במסד אינן תלויות בו – משתמש
+שנרשם בעצמו אינו רואה דבר – אך אין סיבה לאפשר יצירת חשבונות לא מבוקרת.
+
+1. **Authentication** ← **Sign In / Providers**, החלק **User Signups**.
+2. מכבים את **Allow new users to sign up**.
+3. מוודאים ש-**Allow anonymous sign-ins** כבוי. (לפי התיעוד נדרשת הפעלה יזומה,
+   אך יש לבדוק את המתג בפועל.)
+4. שומרים.
+
+מעתה משתמשים נוצרים רק על ידי מנהל הפרויקט, דרך מסך המשתמשים.
+
+## 3. הרצת סקריפט ההתקנה
+
+1. מעתיקים את `supabase/setup.sql` (ראו "העתקת קובץ מ-GitHub בטאבלט").
+2. **SQL Editor** ← שאילתה חדשה ← הדבקה ← **Run**.
+3. התוצאה הצפויה: `Success. No rows returned`.
+
+דברים שכדאי לדעת:
+
+- הקובץ הוא טרנזקציה אחת. אם מתקבלת שגיאה, **דבר לא הותקן** ואפשר לתקן ולהריץ
+  שוב. את הודעת השגיאה אפשר להעביר למפתח – היא אינה מכילה נתונים.
+- הרצה שנייה לאחר התקנה מוצלחת נכשלת בהודעה `already exists` ואינה משנה דבר.
+- העורך עשוי להציג לפני ההרצה חלון **Potential issue detected**. אפשר לאשר
+  (**Run query**): הקובץ יוצר טבלאות, הרשאות וטריגרים בפרויקט חדש ואינו מוחק
+  דבר. אם החלון מציע **Run and enable RLS** או **Run without RLS**, שתי
+  האפשרויות תקינות – הקובץ מפעיל RLS בכל טבלה בעצמו, והבדיקה בסעיף 4 מאמתת זאת.
+- הקובץ אינו מכיל נתונים, משתמשים, סיסמאות או מפתחות.
+
+## 4. בדיקת ההתקנה
+
+### 4.1 בדיקה מסכמת
+
+מריצים ב-SQL Editor:
+
+```sql
+select
+  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r') as tables,
+  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity) as tables_with_rls,
+  (select count(*) from pg_policies where schemaname = 'public') as policies,
+  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r'
+      and has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate')) as tables_open_to_anon,
+  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r'
+      and (has_table_privilege('authenticated', c.oid, 'delete, truncate')
+        or has_table_privilege('service_role', c.oid, 'delete, truncate'))) as tables_with_delete,
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private') as private_functions,
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private' and has_function_privilege('anon', p.oid, 'execute')) as functions_open_to_anon,
+  (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and not t.tgisinternal and t.tgname like '%\_audit') as audit_triggers,
+  (select count(*) from pg_trigger t
+    where t.tgrelid = 'auth.users'::regclass
+      and t.tgname = 'reading_lab_on_auth_user_created') as profile_trigger;
+```
+
+התוצאה הצפויה – שורה אחת:
+
+| עמודה | ערך צפוי | משמעות |
+| ----- | :------: | ------ |
+| `tables` | 11 | כל הטבלאות נוצרו |
+| `tables_with_rls` | 11 | Row Level Security פעיל בכל טבלה |
+| `policies` | 27 | כל כללי הגישה נוצרו |
+| `tables_open_to_anon` | 0 | אין גישה אנונימית לאף טבלה |
+| `tables_with_delete` | 0 | אין הרשאת מחיקה פיזית דרך ה-API |
+| `private_functions` | 14 | פונקציות העזר נוצרו |
+| `functions_open_to_anon` | 0 | משתמש אנונימי אינו יכול להפעיל אותן |
+| `audit_triggers` | 9 | יומן הביקורת מחובר לכל הטבלאות המבוקרות |
+| `profile_trigger` | 1 | פרופיל נוצר אוטומטית לכל משתמש חדש |
+
+אם ערך שונה מהצפוי, עוצרים כאן ואין ממשיכים לשלבים הבאים. (הערכים 11 ו-27
+מתייחסים לפרויקט חדש שאין בו טבלאות אחרות בסכמה `public`.)
+
+### 4.2 פירוט לפי טבלה (רשות)
+
+```sql
+select c.relname as table_name,
+       c.relrowsecurity as rls,
+       (select count(*) from pg_policies p
+         where p.schemaname = 'public' and p.tablename = c.relname) as policies,
+       concat_ws(', ',
+         case when has_table_privilege('authenticated', c.oid, 'select') then 'select' end,
+         case when has_table_privilege('authenticated', c.oid, 'insert') then 'insert' end,
+         case when has_table_privilege('authenticated', c.oid, 'update') then 'update' end,
+         case when has_table_privilege('authenticated', c.oid, 'delete') then 'DELETE' end
+       ) as authenticated_may,
+       has_table_privilege('anon', c.oid, 'select, insert, update, delete') as anon_has_access
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relkind = 'r'
+order by c.relname;
+```
+
+התוצאה הצפויה:
+
+| table_name | rls | policies | authenticated_may | anon_has_access |
+| ---------- | :-: | :------: | ----------------- | :-------------: |
+| audit_log | true | 1 | select | false |
+| experimental_conditions | true | 2 | select, update | false |
+| participants | true | 3 | select, insert, update | false |
+| profiles | true | 1 | select | false |
+| questionnaires | true | 3 | select, insert, update | false |
+| recordings | true | 3 | select, insert, update | false |
+| sessions | true | 3 | select, insert, update | false |
+| stories | true | 3 | select, insert, update | false |
+| studies | true | 2 | select, update | false |
+| study_members | true | 3 | select, insert, update | false |
+| tasks | true | 3 | select, insert, update | false |
+
+המילה `DELETE` אינה אמורה להופיע באף שורה.
+
+### 4.3 פונקציות העזר (רשות)
+
+```sql
+select p.proname as function,
+       p.prosecdef as security_definer,
+       p.proconfig as settings,
+       has_function_privilege('authenticated', p.oid, 'execute') as authenticated_may_execute
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'private'
+order by 1;
+```
+
+צפויות 14 שורות. בכולן העמודה `settings` מכילה `search_path=""`. הערך
+`authenticated_may_execute` הוא `true` בחמש פונקציות בלבד: `admin_study_ids`,
+`is_study_admin`, `is_valid_language_exposure`, `readable_study_ids`,
+`writable_study_ids`.
+
+## 5. בדיקת הגדרות ה-Data API
+
+הסכמה `private` מכילה את פונקציות העזר, ואסור לחשוף אותה דרך ה-API.
+
+1. **Integrations** ← **Data API** ← **Settings**. (בגרסאות קודמות של הממשק ההגדרה
+   הופיעה תחת Project Settings ← API.)
+2. תחת **Exposed schemas** מוודאים שהסכמה `private` **אינה** ברשימה. אין להוסיף
+   אותה גם בעתיד.
+3. אם מוצג המתג **Automatically expose new tables**, משאירים אותו כבוי.
+4. אין לשנות מהמסך הזה את הגישה לטבלאות של Reading Lab (**Exposed tables**):
+   ההרשאות נקבעות בסקריפט ההתקנה. אם שונתה הגדרה בטעות, מריצים שוב את הבדיקה
+   בסעיף 4.1; הערכים `tables_open_to_anon` ו-`tables_with_delete` חייבים להישאר 0.
+
+## 6. יצירת המשתמש הראשון
+
+1. **Authentication** ← **Users** ← **Add user** ← **Create new user**.
+2. מזינים את כתובת הדוא"ל של מי שישמש מנהל המחקר, וסיסמה חזקה ממנהל הסיסמאות.
+3. מוודאים ש-**Auto confirm user?** מסומן ולוחצים **Create user**.
+4. ברשימת המשתמשים מעתיקים את ה-**User UID** של המשתמש (מזהה בצורת
+   `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`). הוא נדרש בשלב הבא.
+
+כתובת הדוא"ל נשמרת במערכת האימות של Supabase בלבד. בטבלאות המחקר אין שמות
+ואין כתובות; חברי הצוות מזוהים בהן בקוד חוקר (למשל `RA-01`).
+
+בדיקה – לכל משתמש נוצר פרופיל:
+
+```sql
+select
+  (select count(*) from auth.users) as users,
+  (select count(*) from public.profiles) as profiles;
+```
+
+שני המספרים צריכים להיות זהים.
+
+## 7. יצירת המחקר ומינוי המנהל הראשון
+
+1. מעתיקים את `supabase/bootstrap-admin.example.sql` ומדביקים ב-SQL Editor.
+2. מחליפים את `<ADMIN_USER_UUID>` – מופיע בשורת קוד אחת – ב-User UID שהועתק
+   בשלב 6. המירכאות נשארות:
+
+   ```sql
+   c_admin_user_id constant text := '<ADMIN_USER_UUID>';
+   ```
+
+3. לוחצים **Run**.
+
+התוצאה הצפויה – שורה אחת:
+
+| study | data_origin | role | status | researcher_code | stories |
+| ----- | ----------- | ---- | ------ | --------------- | :-----: |
+| Daniel Test | synthetic | admin | active | AD-01 | 2 |
+
+הסקריפט יוצר את המחקר "Daniel Test", מוסיף את שני הספרים לקטלוג הסיפורים
+וממנה את המשתמש למנהל הראשון. הוא אינו יוצר משתמשים ואינו משנה תפקידים: אם
+למחקר כבר יש חברים, הוא נעצר.
+
+| הודעה | משמעות |
+| ----- | ------ |
+| `Replace the placeholder <ADMIN_USER_UUID> …` | ה-UID לא הוחלף, או שאינו בצורה תקינה |
+| `No user with this UID exists …` | ה-UID אינו שייך למשתמש קיים; חוזרים לשלב 6 |
+| `The study "Daniel Test" already has members …` | המחקר כבר הוקם; אין צורך להריץ שוב |
+
+**אין לשמור ב-GitHub עותק של הקובץ עם UID אמיתי.**
+
+## 8. הרצת בדיקות האבטחה
+
+הקובץ `supabase/tests/rls-tests.sql` מריץ 166 בדיקות: חסימת גישה אנונימית,
+חסימת משתמש מחובר שאינו חבר במחקר, חסימת כתיבה לצופה, הרשאות החוקר, הפרדה בין
+מחקרים, מניעת שינוי תפקיד עצמי, הגנת יומן הביקורת וקשרים לא תקינים בין רשומות.
+
+הבדיקות יוצרות משתמשים ורשומות בדויים, ומבטלות את כולם בסיומן. הן אינן משנות
+נתונים קיימים ואינן משאירות דבר במסד.
+
+1. מעתיקים את הקובץ, מדביקים ב-SQL Editor ולוחצים **Run**.
+2. אם מוצג החלון **Potential issue detected** (הקובץ מכיל פקודות `delete`,
+   `truncate` ו-`update` ללא תנאי – אלה פעולות שהבדיקות מוודאות שהן **נחסמות**),
+   מאשרים ב-**Run query**. הקובץ כולו הוא טרנזקציה שמסתיימת ב-`rollback`.
+3. בודקים את השורה הראשונה בתוצאה:
+
+   | area | test | result |
+   | ---- | ---- | ------ |
+   | SUMMARY | 166 tests: 166 passed, 0 failed, 0 not run. Fixtures were rolled back. | PASS |
+
+4. שורות שנכשלו מוצגות מיד אחרי שורת הסיכום. **כל השורות צריכות להיות `PASS`.**
+   העורך עשוי להציג רק את השורות הראשונות של התוצאה; שורת הסיכום והכישלונות
+   מופיעים תמיד בראשה.
+
+אם מופיעה שורת `FAIL` או `SKIP`: עוצרים, אין מזינים נתונים, ומעבירים למפתח את
+השורות שנכשלו (העמודות `test`, `expected`, `actual`). הן אינן מכילות נתונים.
+`SKIP` פירושו שבדיקה לא הורצה, ולא שעברה.
+
+בדיקה שלא נשאר דבר במסד:
+
+```sql
+select
+  (select count(*) from auth.users where email like 'rls-test-%') as test_users,
+  (select count(*) from public.studies where name like 'rls-test-%') as test_studies;
+```
+
+שני המספרים צריכים להיות `0`.
+
+> בדיקות אלה הורצו בהצלחה על PostgreSQL 16 מקומי עם תחליף לרכיבי Supabase. הן
+> **לא** הורצו על פרויקט Supabase אמיתי, ולא על PostgreSQL 17 – הגרסה שבה, ככל
+> הידוע, נוצרים פרויקטים חדשים. ההרצה בשלב זה היא האימות בפועל של ההתקנה. את
+> גרסת המסד אפשר לראות בהרצת `select version();`.
+
+## 9. Security Advisor
+
+1. **Advisors** ← **Security Advisor**, ומרעננים את הבדיקה. (בחלק מהחשבונות
+   הפריט בתפריט הצד נקרא **Issues**.)
+2. לא אמורות להופיע שגיאות על טבלאות ללא RLS או על פונקציות ללא `search_path`
+   קבוע. אם מופיעה התראה הנוגעת לטבלאות או לפונקציות של Reading Lab, מעבירים
+   אותה למפתח לפני שממשיכים.
+
+---
+
+## לאחר ההתקנה
+
+### הוספת חברי צוות
+
+עד שהאפליקציה תחובר למסד, חברי צוות מתווספים מה-SQL Editor:
+
+1. יוצרים את המשתמש כמו בשלב 6 ומעתיקים את ה-User UID שלו.
+2. מריצים, לאחר החלפת שלושת הערכים:
+
+   ```sql
+   insert into public.study_members (study_id, user_id, role, researcher_code)
+   select s.id, '<USER_UUID>'::uuid, 'researcher', 'RA-01'
+   from public.studies as s
+   where s.name = 'Daniel Test';
+   ```
+
+   התפקיד (`role`) הוא `admin`, `researcher` או `viewer`. קוד החוקר ייחודי בתוך
+   המחקר ואינו שם.
+
+השעיית חבר צוות (הגישה נחסמת מיד, הרשומות שיצר נשמרות):
+
+```sql
+update public.study_members as m
+set status = 'suspended'
+from public.studies as s
+where s.id = m.study_id
+  and s.name = 'Daniel Test'
+  and m.user_id = '<USER_UUID>'::uuid;
+```
+
+חברות אינה נמחקת, אלא מושעית. כל שינוי כזה נרשם ביומן הביקורת.
+
+### צפייה ביומן הביקורת
+
+```sql
+select occurred_at, actor_id, actor_db_role, action, entity_type, record_id, changed_columns
+from public.audit_log
+order by occurred_at desc
+limit 50;
+```
+
+היומן מציג מי שינה, מתי, איזו רשומה ואילו עמודות – ללא ערכי הנתונים עצמם.
+לא ניתן לעדכן או למחוק רשומות ביומן.
+
+### מה אסור לעשות
+
+- להזין נתוני מחקר אמיתיים או פרטים מזהים של נבדקים.
+- להשתמש במפתח הסודי (`sb_secret_…`, או המפתח הישן `service_role`) בדפדפן,
+  באפליקציה או בקוד שנשמר ב-GitHub. המפתח עוקף את כל כללי הגישה. המפתחות מוצגים
+  תחת **Settings** ← **API Keys**; בשלב זה אין צורך באף אחד מהם.
+- להוסיף את הסכמה `private` ל-Exposed schemas.
+- לכבות Row Level Security בטבלה, או להוסיף policy מממשק הטבלאות ללא בדיקה.
+- למחוק רשומות מחקר מה-SQL Editor. רשומות מועברות לארכיון.
+- לערוך את `setup.sql` או migration שכבר הורץ. שינוי במבנה נעשה ב-migration חדש.
+
+### תקלות נפוצות
+
+| תופעה | הסבר ופעולה |
+| ----- | ----------- |
+| `already exists` בהרצת `setup.sql` | ההתקנה כבר בוצעה. אין להריץ שוב; ממשיכים לסעיף 4 |
+| `relation "public.studies" does not exist` | `setup.sql` לא הורץ או נכשל. חוזרים לסעיף 3 |
+| שגיאה בעת יצירת משתמש (`Database error`) | בודקים את `profile_trigger` בסעיף 4.1 ומעבירים את ההודעה למפתח |
+| שורת הסיכום בבדיקות מציגה `The tests could not run` | ההודעה כוללת את הסיבה; לרוב ההתקנה לא הושלמה |
+| בבדיקות מופיע `SKIP` | התפקיד שמריץ את ה-SQL Editor אינו יכול לפעול בשם תפקידי ה-API; מעבירים את השורות למפתח |
+
+### מה לא נכלל בשלב זה
+
+- חיבור האפליקציה למסד, מסך התחברות וניהול משתמשים מתוך האפליקציה.
+- הזנת נתונים אמיתיים – מותנית בבדיקת אבטחה ואתיקה.
+- גיבויים, שחזור ומדיניות שמירת נתונים – יש להגדירם לפני שימוש בנתונים אמיתיים.
+- חיבור ל-Pupil Cloud.
+
+## מקורות
+
+ההנחיות נבדקו מול התיעוד הרשמי של Supabase (18 בדצמבר 2026):
+
+- Row Level Security: <https://supabase.com/docs/guides/database/postgres/row-level-security>
+- אבטחת ה-Data API והרשאות ברירת המחדל: <https://supabase.com/docs/guides/api/securing-your-api>
+- שינוי ברירת המחדל של חשיפת טבלאות (אפריל 2026):
+  <https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically>
+- בדיקת Row Level Security: <https://supabase.com/docs/guides/database/postgres/testing-row-level-security>
+- טריגר על `auth.users`: <https://supabase.com/docs/guides/auth/managing-user-data>
+- התחברות אנונימית והרשאות: <https://supabase.com/docs/guides/auth/auth-anonymous/access-control>
+- מפתחות API: <https://supabase.com/docs/guides/getting-started/api-keys>
+- הגדרות אימות: <https://supabase.com/docs/guides/auth/general-configuration>
+- Advisors: <https://supabase.com/docs/guides/observability/advisors>
+
+שמות הכפתורים במסך יצירת המשתמש, בטופס יצירת הפרויקט ובחלון האזהרה של ה-SQL Editor
+אינם מתועדים; הם נלקחו מקוד המקור הפתוח של הממשק (`supabase/supabase`) ועשויים
+להשתנות.

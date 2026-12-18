@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Runs the database migrations and tests against a DISPOSABLE LOCAL PostgreSQL.
+#
+#   PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres npm run test:db
+#
+# The connection must be a superuser of a local server that holds nothing of
+# value: the script creates roles and two scratch databases, and drops the
+# scratch databases when it starts and when it ends. It never connects to
+# Supabase and needs no credentials of any hosted project.
+#
+# What it verifies
+#   1. Migrations 0001-0003 apply cleanly, as a non-superuser owner role.
+#   2. After 0001 alone the API roles have no access (no window between files).
+#   3. supabase/setup.sql produces exactly the same schema as the migrations.
+#   4. supabase/tests/rls-tests.sql passes on both installations.
+#   5. A user created by the auth service role receives a profile.
+#   6. supabase/bootstrap-admin.example.sql: placeholder refusal, first
+#      administrator, idempotence, refusal of a second run for another user.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+OWNER=reading_lab_test_owner
+DB_MIGRATIONS=reading_lab_test_migrations
+DB_SETUP=reading_lab_test_setup
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+super() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
+# Statements run as the non-superuser owner, as the Supabase SQL Editor does.
+as_owner() { local db="$1"; shift; super -d "$db" -c "set session authorization $OWNER" "$@"; }
+fail() { echo "FAILED: $1" >&2; exit 1; }
+
+case "${PGHOST:-}" in
+  ''|localhost|127.0.0.1|::1|/*) ;;
+  *) fail "PGHOST must be a local server (localhost, 127.0.0.1 or a socket directory)." ;;
+esac
+
+echo "== Preparing roles and scratch databases"
+super -d postgres <<SQL
+do \$\$
+declare
+  v_role text;
+begin
+  if exists (select 1 from pg_roles where rolname in ('supabase_admin', 'authenticator')) then
+    raise exception 'This looks like a Supabase server. Refusing to continue.';
+  end if;
+  foreach v_role in array array['anon', 'authenticated', 'service_role', 'supabase_auth_admin'] loop
+    if not exists (select 1 from pg_roles where rolname = v_role) then
+      execute format('create role %I nologin', v_role);
+    end if;
+  end loop;
+  if not exists (select 1 from pg_roles where rolname = '$OWNER') then
+    create role $OWNER nologin nosuperuser bypassrls;
+  end if;
+end;
+\$\$;
+alter role service_role bypassrls;
+grant anon, authenticated, service_role to $OWNER;
+drop database if exists $DB_MIGRATIONS;
+drop database if exists $DB_SETUP;
+create database $DB_MIGRATIONS owner $OWNER;
+create database $DB_SETUP owner $OWNER;
+SQL
+
+for db in "$DB_MIGRATIONS" "$DB_SETUP"; do
+  super -d "$db" -f supabase/tests/local/supabase-shim.sql
+done
+
+echo "== 1. Applying migrations 0001-0003"
+as_owner "$DB_MIGRATIONS" -f supabase/migrations/0001_initial_schema.sql
+
+echo "== 2. Access of the API roles after 0001 alone"
+open_after_0001="$(super -d "$DB_MIGRATIONS" -At -c "
+  select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace, unnest(array['anon', 'authenticated']) as r
+  where n.nspname = 'public' and c.relkind = 'r'
+    and (not c.relrowsecurity or has_table_privilege(r, c.oid, 'select, insert, update, delete, truncate'))")"
+[ "$open_after_0001" = "0" ] || fail "tables are reachable by an API role after migration 0001"
+
+as_owner "$DB_MIGRATIONS" -f supabase/migrations/0002_security_policies.sql
+as_owner "$DB_MIGRATIONS" -f supabase/migrations/0003_audit_and_indexes.sql
+
+echo "== 3. setup.sql against the migrations"
+as_owner "$DB_SETUP" -f supabase/setup.sql
+pg_dump --schema-only --no-comments -d "$DB_MIGRATIONS" | grep -v '^\\\(un\)\?restrict ' > "$WORK/migrations.sql"
+pg_dump --schema-only --no-comments -d "$DB_SETUP" | grep -v '^\\\(un\)\?restrict ' > "$WORK/setup.sql"
+diff -q "$WORK/migrations.sql" "$WORK/setup.sql" > /dev/null || fail "setup.sql and the migrations produce different schemas"
+echo "   identical schemas ($(grep -c '' "$WORK/setup.sql") lines of schema dump)"
+
+echo "== 4. Security and integrity tests"
+for db in "$DB_MIGRATIONS" "$DB_SETUP"; do
+  as_owner "$db" -At -F ' | ' -f supabase/tests/rls-tests.sql > "$WORK/results-$db.txt"
+  summary="$(grep '^0 | SUMMARY' "$WORK/results-$db.txt" || true)"
+  echo "   $db: ${summary:-no summary row}"
+  if [ -z "$summary" ] || grep -qv ' | PASS$' "$WORK/results-$db.txt"; then
+    grep -v ' | PASS$' "$WORK/results-$db.txt" >&2 || true
+    fail "database tests did not pass on $db"
+  fi
+  left="$(super -d "$db" -At -c "select (select count(*) from auth.users) + (select count(*) from public.studies) + (select count(*) from public.audit_log)")"
+  [ "$left" = "0" ] || fail "the tests left rows behind in $db"
+done
+
+echo "== 5. Profile creation for a user created by the auth service role"
+super -d "$DB_SETUP" -c "set role supabase_auth_admin" \
+  -c "insert into auth.users (id, email) values ('11111111-1111-4111-8111-111111111111', 'first-admin@example.invalid'), ('22222222-2222-4222-8222-222222222222', 'second-user@example.invalid')"
+profiles="$(super -d "$DB_SETUP" -At -c "select count(*) from public.profiles")"
+[ "$profiles" = "2" ] || fail "profiles were not created for new users"
+
+echo "== 6. Bootstrap of the first administrator"
+if as_owner "$DB_SETUP" -f supabase/bootstrap-admin.example.sql > /dev/null 2> "$WORK/bootstrap-placeholder.txt"; then
+  fail "the bootstrap script ran with its placeholder unreplaced"
+fi
+grep -q 'ADMIN_USER_UUID' "$WORK/bootstrap-placeholder.txt" || fail "the placeholder refusal does not name the placeholder"
+
+sed 's/<ADMIN_USER_UUID>/11111111-1111-4111-8111-111111111111/' supabase/bootstrap-admin.example.sql > "$WORK/bootstrap-first.sql"
+sed 's/<ADMIN_USER_UUID>/22222222-2222-4222-8222-222222222222/' supabase/bootstrap-admin.example.sql > "$WORK/bootstrap-second.sql"
+sed 's/<ADMIN_USER_UUID>/33333333-3333-4333-8333-333333333333/' supabase/bootstrap-admin.example.sql > "$WORK/bootstrap-unknown.sql"
+
+if as_owner "$DB_SETUP" -f "$WORK/bootstrap-unknown.sql" > /dev/null 2>&1; then
+  fail "the bootstrap script accepted a user that does not exist"
+fi
+as_owner "$DB_SETUP" -f "$WORK/bootstrap-first.sql" > /dev/null
+as_owner "$DB_SETUP" -f "$WORK/bootstrap-first.sql" > /dev/null 2>&1 || fail "a repeated bootstrap run for the same user failed"
+if as_owner "$DB_SETUP" -f "$WORK/bootstrap-second.sql" > /dev/null 2>&1; then
+  fail "the bootstrap script granted a second user access to an existing study"
+fi
+state="$(super -d "$DB_SETUP" -At -c "
+  select (select count(*) from public.studies where name = 'Daniel Test' and data_origin = 'synthetic')
+      || '/' || (select count(*) from public.study_members where role = 'admin' and status = 'active'
+                   and user_id = '11111111-1111-4111-8111-111111111111')
+      || '/' || (select count(*) from public.study_members)
+      || '/' || (select count(*) from public.stories)")"
+[ "$state" = "1/1/1/2" ] || fail "unexpected state after the bootstrap: $state (expected 1/1/1/2)"
+echo "   study, single administrator and story catalogue created; repeated and foreign runs handled"
+
+# The tests must also pass on a database that already holds a study.
+as_owner "$DB_SETUP" -At -F ' | ' -f supabase/tests/rls-tests.sql > "$WORK/results-after-bootstrap.txt"
+grep -qv ' | PASS$' "$WORK/results-after-bootstrap.txt" && fail "database tests failed on a database with existing data"
+echo "   $(grep '^0 | SUMMARY' "$WORK/results-after-bootstrap.txt") (with existing data)"
+
+super -d postgres -c "drop database $DB_MIGRATIONS" -c "drop database $DB_SETUP"
+echo "All database checks passed."
