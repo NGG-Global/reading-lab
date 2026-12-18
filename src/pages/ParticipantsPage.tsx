@@ -11,8 +11,12 @@ import {
   filterParticipantRows,
   type ParticipantRoleFilter,
 } from '../services/participantOverview';
-import { formatDate, formatNumber } from '../utils/format';
-import { PARTICIPANT_ROLE_LABELS, PARTICIPANT_STATUS_LABELS } from '../utils/labels';
+import { formatAgeMonths, formatDate, formatNumber, MISSING_VALUE } from '../utils/format';
+import {
+  PARTICIPANT_ROLE_LABELS,
+  PARTICIPANT_STATUS_LABELS,
+  SEX_LABELS,
+} from '../utils/labels';
 
 const ROLE_FILTER_OPTIONS = [
   { value: 'all', label: 'הכול' },
@@ -27,6 +31,15 @@ const STATUS_TONES: Record<ParticipantStatus, BadgeTone> = {
   withdrawn: 'red',
 };
 
+/** ערך שאינו קיים או שלא תועד: מוצג כקו מפריד, עם תיאור לקוראי מסך. */
+function Missing({ label }: { label: string }) {
+  return (
+    <span className="text-slate-500" aria-label={label}>
+      {MISSING_VALUE}
+    </span>
+  );
+}
+
 const HEADER_CELL = 'px-3 py-2.5 text-start font-semibold whitespace-nowrap';
 const BODY_CELL = 'px-3 py-2 whitespace-nowrap';
 
@@ -34,6 +47,8 @@ function ParticipantsContent({ dataset }: { dataset: StudyDataset }) {
   const [roleFilter, setRoleFilter] = useState<ParticipantRoleFilter>('all');
   const rows = useMemo(() => buildParticipantRows(dataset), [dataset]);
   const visibleRows = useMemo(() => filterParticipantRows(rows, roleFilter), [rows, roleFilter]);
+
+  const childCount = rows.filter((row) => row.role === 'child').length;
 
   return (
     <>
@@ -47,7 +62,8 @@ function ParticipantsContent({ dataset }: { dataset: StudyDataset }) {
           onChange={setRoleFilter}
         />
         <p className="text-sm text-slate-600" aria-live="polite">
-          מוצגים {formatNumber(visibleRows.length)} מתוך {formatNumber(rows.length)} נבדקים
+          מוצגות {formatNumber(visibleRows.length)} מתוך {formatNumber(rows.length)} רשומות ·{' '}
+          {formatNumber(childCount)} ילדים רשומים
         </p>
       </div>
 
@@ -57,20 +73,26 @@ function ParticipantsContent({ dataset }: { dataset: StudyDataset }) {
         tabIndex={0}
         className="overflow-x-auto rounded-lg border border-line bg-white"
       >
-        <table className="w-full min-w-[44rem] border-collapse text-sm">
+        <table className="w-full min-w-[56rem] border-collapse text-sm">
           <thead className="border-b border-line-strong bg-navy-50 text-navy-900">
             <tr>
               <th scope="col" className={HEADER_CELL}>
-                קוד נבדק
+                מזהה פנימי
               </th>
               <th scope="col" className={HEADER_CELL}>
-                קוד צמד
+                קוד נבדק
               </th>
               <th scope="col" className={HEADER_CELL}>
                 תפקיד
               </th>
               <th scope="col" className={HEADER_CELL}>
-                גיל (חודשים)
+                משפחה
+              </th>
+              <th scope="col" className={HEADER_CELL}>
+                מין
+              </th>
+              <th scope="col" className={HEADER_CELL}>
+                גיל במפגש האחרון (חודשים)
               </th>
               <th scope="col" className={HEADER_CELL}>
                 סטטוס
@@ -89,17 +111,25 @@ function ParticipantsContent({ dataset }: { dataset: StudyDataset }) {
                 <th scope="row" className={`${BODY_CELL} text-start font-medium text-navy-900`}>
                   <LtrText>{row.id}</LtrText>
                 </th>
-                <td className={`${BODY_CELL} text-slate-700`}>
-                  <LtrText>{row.dyadId}</LtrText>
+                <td className={`${BODY_CELL} font-medium text-navy-900`}>
+                  {row.code === null ? <Missing label="לא רלוונטי" /> : <LtrText>{row.code}</LtrText>}
                 </td>
                 <td className={BODY_CELL}>{PARTICIPANT_ROLE_LABELS[row.role]}</td>
-                <td className={`${BODY_CELL} tabular-nums`}>
-                  {row.ageMonths === null ? (
-                    <span className="text-slate-500" aria-label="לא רלוונטי">
-                      –
-                    </span>
+                <td className={`${BODY_CELL} text-slate-700`}>
+                  {row.familyId === null ? (
+                    <Missing label="לא הוגדר מזהה משפחה" />
                   ) : (
-                    formatNumber(row.ageMonths)
+                    <LtrText>{row.familyId}</LtrText>
+                  )}
+                </td>
+                <td className={BODY_CELL}>
+                  {row.sex === null ? <Missing label="לא רלוונטי" /> : SEX_LABELS[row.sex]}
+                </td>
+                <td className={`${BODY_CELL} tabular-nums`}>
+                  {row.latestAgeMonths === null ? (
+                    <Missing label={row.role === 'child' ? 'לא תועד' : 'לא רלוונטי'} />
+                  ) : (
+                    <LtrText>{formatAgeMonths(row.latestAgeMonths)}</LtrText>
                   )}
                 </td>
                 <td className={BODY_CELL}>
@@ -126,8 +156,8 @@ export function ParticipantsPage() {
   return (
     <div className="space-y-5 md:space-y-6">
       <PageIntro>
-        רשימת הנבדקים הרשומים במחקר. הנבדקים מזוהים באמצעות קוד מחקר בלבד, ללא פרטים מזהים. הוספה
-        ועריכה של נבדקים ייכללו בשלב הפיתוח הבא.
+        רשימת הילדים הרשומים במחקר וההורים המלווים אותם. הילדים הם נבדקי המחקר ומזוהים באמצעות קוד
+        נבדק בלבד, ללא פרטים מזהים. הוספה ועריכה של נבדקים ייכללו בשלב הפיתוח הבא.
       </PageIntro>
       <DataStatusGate emptyLead="רשימת הנבדקים תוצג כאן לאחר טעינת נתונים.">
         {(dataset) => <ParticipantsContent dataset={dataset} />}

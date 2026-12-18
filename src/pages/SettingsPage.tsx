@@ -4,6 +4,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { LtrText } from '../components/ui/LtrText';
 import { useStudyData } from '../hooks/useStudyData';
+import { listChildren } from '../services/participants';
 import { formatNumber } from '../utils/format';
 
 const PRIVACY_PRINCIPLES = [
@@ -30,7 +31,7 @@ export function SettingsPage() {
           {status === 'loading'
             ? 'בודק את מצב הנתונים…'
             : dataset
-              ? `נטענו ${formatNumber(dataset.participants.length)} נבדקים, ${formatNumber(dataset.sessions.length)} מפגשים ו־${formatNumber(dataset.recordings.length)} הקלטות.`
+              ? `נטענו ${formatNumber(listChildren(dataset.participants).length)} ילדים, ${formatNumber(dataset.sessions.length)} מפגשים ו־${formatNumber(dataset.recordings.length)} קובצי הקלטה.`
               : 'לא נטענו נתונים.'}
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
@@ -61,6 +62,23 @@ export function SettingsPage() {
         ) : null}
       </Card>
 
+      {dataset ? (
+        <Card
+          headingId="stories-heading"
+          title="ספרי המחקר"
+          description="זהות הסיפור ושפת ההדפסה נשמרות כמשתנים נפרדים. שם התצוגה באנגלית ניתן לשינוי."
+        >
+          <ul className="divide-y divide-line text-sm">
+            {dataset.stories.map((story) => (
+              <li key={story.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+                <span className="font-medium text-navy-900">{story.titleHe}</span>
+                <LtrText>{story.titleEn}</LtrText>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <Card headingId="privacy-heading" title="פרטיות ואבטחת מידע">
         <ul className="list-disc space-y-1.5 ps-5 text-sm leading-relaxed text-slate-700 marker:text-teal-600">
           {PRIVACY_PRINCIPLES.map((principle) => (
@@ -81,7 +99,7 @@ export function SettingsPage() {
           </dd>
           <dt className="text-slate-600">שלב פיתוח</dt>
           <dd className="font-medium text-navy-900">
-            שלב 1 – מבנה המערכת, ניווט וסקירה כללית עם נתוני הדגמה
+            שלב 3 – מודל הנתונים המחקרי: מפגשים, תנאי ניסוי, הקלטות ושאלונים
           </dd>
         </dl>
       </Card>

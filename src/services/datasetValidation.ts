@@ -1,0 +1,240 @@
+import type {
+  DataEntity,
+  DataIssue,
+  DataIssueCode,
+  LanguageExposure,
+  StudyDataset,
+} from '../models';
+import { isIsoDate } from '../utils/dates';
+import { isChild, listChildren } from './participants';
+import { summarizeParticipation } from './sessionConditions';
+import { CONDITION_TYPES } from './studyProtocol';
+
+const PERCENT_TOLERANCE = 0.5;
+
+function isNonNegativeNumber(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
+}
+
+/** מנרמל קוד נבדק לצורך השוואה בלבד: ללא אפסים מובילים וללא הבחנה בין אותיות גדולות לקטנות. */
+export function normalizeParticipantCode(code: string): string {
+  return code
+    .trim()
+    .toUpperCase()
+    .replace(/^0+(?=.)/, '');
+}
+
+function findDuplicates(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) duplicates.add(value);
+    seen.add(value);
+  }
+  return [...duplicates];
+}
+
+function validateLanguageExposure(exposure: readonly LanguageExposure[]): string[] {
+  const problems: string[] = [];
+  if (findDuplicates(exposure.map((entry) => entry.language)).length > 0) {
+    problems.push('languageExposure.language');
+  }
+  const known = exposure
+    .map((entry) => entry.percent)
+    .filter((percent): percent is number => percent !== null);
+  if (known.some((percent) => !Number.isFinite(percent) || percent < 0 || percent > 100)) {
+    problems.push('languageExposure.percent');
+    return problems;
+  }
+  const total = known.reduce((sum, percent) => sum + percent, 0);
+  const allKnown = known.length === exposure.length && exposure.length > 0;
+  if (total > 100 + PERCENT_TOLERANCE || (allKnown && Math.abs(total - 100) > PERCENT_TOLERANCE)) {
+    problems.push('languageExposure.total');
+  }
+  return problems;
+}
+
+/**
+ * בודק את מבנה הנתונים ואת עקביותם ומחזיר רשימת בעיות.
+ *
+ * הבדיקה מדווחת בלבד: היא אינה משנה, מתקנת או דוחה רשומות. ערך חסר (`null`)
+ * אינו בעיה – רק ערך שגוי, מזהה כפול או הפניה שבורה.
+ */
+export function validateDataset(dataset: StudyDataset): DataIssue[] {
+  const issues: DataIssue[] = [];
+  const report = (
+    code: DataIssueCode,
+    entity: DataEntity,
+    id: string,
+    detail: string | null = null,
+  ) => {
+    issues.push({ code, entity, id, detail });
+  };
+
+  // מזהים כפולים בכל אחת מהישויות.
+  const collections: readonly (readonly [DataEntity, readonly { id: string }[]])[] = [
+    ['story', dataset.stories],
+    ['participant', dataset.participants],
+    ['session', dataset.sessions],
+    ['condition', dataset.conditions],
+    ['recording', dataset.recordings],
+    ['questionnaire', dataset.questionnaires],
+    ['task', dataset.tasks],
+  ];
+  for (const [entity, records] of collections) {
+    for (const id of findDuplicates(records.map((record) => record.id))) {
+      report('duplicate_id', entity, id);
+    }
+  }
+
+  // קודי נבדק: זהים לחלוטין, או זהים עד כדי אפסים מובילים ואותיות גדולות/קטנות.
+  const children = listChildren(dataset.participants);
+  const exactDuplicates = new Set(findDuplicates(children.map((child) => child.code)));
+  for (const code of exactDuplicates) {
+    report('duplicate_participant_code', 'participant', code, 'code');
+  }
+  const byNormalizedCode = new Map<string, Set<string>>();
+  for (const child of children) {
+    const key = normalizeParticipantCode(child.code);
+    byNormalizedCode.set(key, (byNormalizedCode.get(key) ?? new Set()).add(child.code));
+  }
+  for (const codes of byNormalizedCode.values()) {
+    if (codes.size > 1) {
+      for (const code of codes) {
+        report('ambiguous_participant_code', 'participant', code, 'code');
+      }
+    }
+  }
+
+  for (const participant of dataset.participants) {
+    if (!isIsoDate(participant.registeredOn)) {
+      report('invalid_value', 'participant', participant.id, 'registeredOn');
+    }
+    if (isChild(participant)) {
+      if (participant.code.trim() === '') {
+        report('invalid_value', 'participant', participant.id, 'code');
+      }
+      for (const detail of validateLanguageExposure(participant.languageExposure)) {
+        report('invalid_value', 'participant', participant.id, detail);
+      }
+    }
+  }
+
+  const participantsById = new Map(dataset.participants.map((p) => [p.id, p]));
+  const sessionsById = new Map(dataset.sessions.map((session) => [session.id, session]));
+  const conditionsById = new Map(dataset.conditions.map((c) => [c.id, c]));
+
+  const checkChildReference = (entity: DataEntity, id: string, childId: string) => {
+    const participant = participantsById.get(childId);
+    if (!participant) {
+      report('missing_reference', entity, id, 'childId');
+    } else if (!isChild(participant)) {
+      report('caregiver_referenced_as_child', entity, id, 'childId');
+    }
+  };
+
+  for (const session of dataset.sessions) {
+    checkChildReference('session', session.id, session.childId);
+    if (!isIsoDate(session.experimentDate)) {
+      report('invalid_value', 'session', session.id, 'experimentDate');
+    }
+    if (
+      session.ageMonths !== null &&
+      !(Number.isFinite(session.ageMonths) && session.ageMonths > 0)
+    ) {
+      report('invalid_value', 'session', session.id, 'ageMonths');
+    }
+    if (
+      session.status !== 'completed' &&
+      (session.participation === 'full' || session.participation === 'partial')
+    ) {
+      report('inconsistent_status', 'session', session.id, 'participation');
+    }
+
+    const ownConditions = dataset.conditions.filter(
+      (condition) => condition.sessionId === session.id,
+    );
+    const types = ownConditions.map((condition) => condition.type);
+    // מידת ההשתתפות במפגש צריכה להתיישב עם שלושת התנאים, כאשר שניהם תועדו.
+    const derived = summarizeParticipation(ownConditions);
+    if (
+      session.status === 'completed' &&
+      ownConditions.length === CONDITION_TYPES.length &&
+      session.participation !== 'unknown' &&
+      derived !== 'unknown' &&
+      derived !== session.participation
+    ) {
+      report('inconsistent_status', 'session', session.id, 'participation');
+    }
+    for (const type of CONDITION_TYPES) {
+      const count = types.filter((candidate) => candidate === type).length;
+      if (count === 0) report('missing_condition_record', 'session', session.id, type);
+      if (count > 1) report('duplicate_condition_record', 'session', session.id, type);
+    }
+  }
+
+  for (const condition of dataset.conditions) {
+    if (!sessionsById.has(condition.sessionId)) {
+      report('missing_reference', 'condition', condition.id, 'sessionId');
+    }
+    if (
+      condition.presentationOrder !== null &&
+      !(Number.isInteger(condition.presentationOrder) &&
+        condition.presentationOrder >= 1 &&
+        condition.presentationOrder <= CONDITION_TYPES.length)
+    ) {
+      report('invalid_value', 'condition', condition.id, 'presentationOrder');
+    }
+    if (
+      condition.spreadsPresented !== null &&
+      !(Number.isInteger(condition.spreadsPresented) && condition.spreadsPresented >= 0)
+    ) {
+      report('invalid_value', 'condition', condition.id, 'spreadsPresented');
+    }
+  }
+
+  for (const recording of dataset.recordings) {
+    if (!sessionsById.has(recording.sessionId)) {
+      report('missing_reference', 'recording', recording.id, 'sessionId');
+    }
+    if (recording.conditionId !== null) {
+      const condition = conditionsById.get(recording.conditionId);
+      if (!condition) {
+        report('missing_reference', 'recording', recording.id, 'conditionId');
+      } else if (condition.sessionId !== recording.sessionId) {
+        report('recording_condition_mismatch', 'recording', recording.id, 'conditionId');
+      }
+    }
+    if (recording.durationSeconds !== null && !isNonNegativeNumber(recording.durationSeconds)) {
+      report('invalid_value', 'recording', recording.id, 'durationSeconds');
+    }
+  }
+
+  for (const questionnaire of dataset.questionnaires) {
+    checkChildReference('questionnaire', questionnaire.id, questionnaire.childId);
+    if (questionnaire.sessionId !== null) {
+      const session = sessionsById.get(questionnaire.sessionId);
+      if (!session) {
+        report('missing_reference', 'questionnaire', questionnaire.id, 'sessionId');
+      } else if (session.childId !== questionnaire.childId) {
+        report('questionnaire_session_mismatch', 'questionnaire', questionnaire.id, 'sessionId');
+      }
+    }
+    if ((questionnaire.status === 'completed') !== (questionnaire.completedOn !== null)) {
+      report('inconsistent_status', 'questionnaire', questionnaire.id, 'completedOn');
+    }
+    const scores = [
+      ['vocabularyScore', questionnaire.vocabularyScore],
+      ['grammaticalComplexityScore', questionnaire.grammaticalComplexityScore],
+      ['languageUseScore', questionnaire.languageUseScore],
+    ] as const;
+    for (const [field, score] of scores) {
+      // אפס הוא ציון תקין; רק ערך שלילי או שאינו מספר נחשב שגוי. אין בדיקה של ציון מרבי.
+      if (score !== null && !isNonNegativeNumber(score)) {
+        report('invalid_value', 'questionnaire', questionnaire.id, field);
+      }
+    }
+  }
+
+  return issues;
+}

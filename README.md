@@ -4,7 +4,7 @@ A Hebrew-language (RTL) research management web application for a cognitive
 psychology team studying shared book reading and visual attention in young
 children with Pupil Labs eye tracking.
 
-> **Demo mode.** This is Phase 1 of an incremental project. The application is
+> **Demo mode.** The project is developed in phases. The application is
 > frontend-only and runs entirely on synthetic, clearly marked demonstration
 > data. It contains no real participant information and connects to no external
 > service.
@@ -15,10 +15,35 @@ children with Pupil Labs eye tracking.
   drawer on small screens.
 - Five sections: סקירה כללית, נבדקים, משימות, ייבוא וייצוא, הגדרות.
 - Overview dashboard with six study metrics, a weekly sessions chart (with a
-  table view) and a breakdown of recordings by processing stage.
+  table view), a breakdown of recordings by processing stage and a data-quality
+  summary (protocol deviations, missing recordings, record consistency).
 - Read-only participant and task lists.
+- A research data model for the study: children and caregivers, sessions,
+  the three experimental conditions, recordings, CDI-III questionnaires and
+  counterbalancing orders.
 - A `StudyRepository` interface with an in-memory implementation, ready to be
   replaced by a secure backend.
+
+## Research data model
+
+The model is documented in [`docs/data-model.md`](docs/data-model.md), which
+includes an entity relationship diagram and a Hebrew data dictionary. In short:
+
+- The **child** is the research participant. Caregivers are companion records
+  and are never counted as children. Twins and siblings share a family
+  identifier.
+- A **session** records the appointment status separately from the child's
+  actual participation, with structured completion and interruption reasons.
+- Every session has **three experimental conditions** (fictional script,
+  Hebrew, English), recorded even when a condition was not presented. Story
+  identity and printed language are separate variables.
+- A condition can have **several recordings**. Each recording tracks file
+  availability, quality review, mapping and AOI annotation independently.
+- **CDI-III** scores are stored as raw values. The application defines no
+  scoring rules, norms or maximum scores.
+- Unavailable values are stored as `null`, never as zero.
+- Protocol deviations and data inconsistencies are **reported, not corrected**:
+  observed data is stored exactly as recorded.
 
 ## Requirements
 
@@ -178,6 +203,7 @@ src/
   utils/          formatting, dates, labels
   tests/          tests and test helpers
 scripts/          build validation run before every deployment
+docs/             project documentation (data model, data dictionary)
 .github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 

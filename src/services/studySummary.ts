@@ -1,5 +1,6 @@
 import type {
   IsoDate,
+  ParticipationStatus,
   Recording,
   RecordingStage,
   RecordingStageCount,
@@ -9,59 +10,91 @@ import type {
   WeeklySessionCount,
 } from '../models';
 import { addDays, startOfWeek } from '../utils/dates';
-import { toPercent } from '../utils/format';
+import { toPercentOrNull } from '../utils/format';
+import { getFamilyKey, listChildren } from './participants';
 
-/** מחשב את מדדי הסיכום של עמוד הסקירה הכללית מתוך תמונת מצב של הנתונים. */
+function wasAttended(session: Session): boolean {
+  return (
+    session.status === 'completed' &&
+    (session.participation === 'full' || session.participation === 'partial')
+  );
+}
+
+/**
+ * מחשב את מדדי הסיכום של עמוד הסקירה הכללית מתוך תמונת מצב של הנתונים.
+ * ילדים, מפגשים והקלטות נספרים בנפרד; הורים מלווים אינם נספרים.
+ */
 export function computeStudySummary(dataset: StudyDataset): StudySummary {
-  const { participants, sessions, recordings, questionnaires } = dataset;
-
-  const children = participants.filter((participant) => participant.role === 'child');
-  const caregivers = participants.filter((participant) => participant.role === 'caregiver');
+  const { sessions, recordings, questionnaires } = dataset;
+  const children = listChildren(dataset.participants);
+  const childIds = new Set(children.map((child) => child.id));
 
   const completedSessions = sessions.filter((session) => session.status === 'completed');
-  const dyadsWithCompletedSession = new Set(completedSessions.map((session) => session.dyadId));
+  const attendedChildIds = new Set(sessions.filter(wasAttended).map((session) => session.childId));
 
-  // ילד/ה שפרש/ה מהמחקר אינו/ה נספר/ת כמשתתף/ת, גם אם השלים/ה מפגש.
-  const participatingChildren = children.filter(
-    (child) => child.status !== 'withdrawn' && dyadsWithCompletedSession.has(child.dyadId),
+  // מפגש שהתקיים אינו מעיד על השתתפות: ילד/ה שסירב/ה למשקפיים אינו/ה נספר/ת כמשתתף/ת.
+  const participating = children.filter(
+    (child) => child.status !== 'withdrawn' && attendedChildIds.has(child.id),
   ).length;
 
+  const participation: Record<ParticipationStatus, number> = {
+    unknown: 0,
+    none: 0,
+    partial: 0,
+    full: 0,
+  };
+  for (const session of completedSessions) {
+    participation[session.participation] += 1;
+  }
+
   const cdiQuestionnaires = questionnaires.filter(
-    (questionnaire) => questionnaire.type === 'CDI-III',
+    (questionnaire) => questionnaire.type === 'CDI-III' && childIds.has(questionnaire.childId),
+  );
+  const childrenWithQuestionnaire = new Set(cdiQuestionnaires.map((q) => q.childId));
+  const childrenWithCompletedQuestionnaire = new Set(
+    cdiQuestionnaires.filter((q) => q.status === 'completed').map((q) => q.childId),
   );
 
-  const approved = recordings.filter((recording) => recording.qualityReview === 'approved');
-  const mapped = approved.filter((recording) => recording.mapping === 'completed').length;
+  // איכות ההקלטה ומצב המיפוי נבחנים רק בהקלטות שהקובץ שלהן זמין.
+  const available = recordings.filter((recording) => recording.availability === 'available');
+  const approved = available.filter((recording) => recording.qualityReview === 'approved');
+  const eligible = approved.filter((recording) => recording.mapping !== 'not_applicable');
+  const mapped = eligible.filter((recording) => recording.mapping === 'completed').length;
 
   return {
-    participants: {
-      registered: participants.length,
-      children: children.length,
-      caregivers: caregivers.length,
+    children: {
+      registered: children.length,
+      participating,
+      withdrawn: children.filter((child) => child.status === 'withdrawn').length,
+      families: new Set(children.map(getFamilyKey)).size,
     },
-    participatingChildren,
     sessions: {
+      total: sessions.length,
       completed: completedSessions.length,
       scheduled: sessions.filter((session) => session.status === 'scheduled').length,
       cancelled: sessions.filter((session) => session.status === 'cancelled').length,
+      participation,
     },
     cdi: {
-      completed: cdiQuestionnaires.filter((questionnaire) => questionnaire.status === 'completed')
-        .length,
-      total: cdiQuestionnaires.length,
+      completed: childrenWithCompletedQuestionnaire.size,
+      expected: children.length,
+      missing: children.filter((child) => !childrenWithQuestionnaire.has(child.id)).length,
     },
     recordings: {
       total: recordings.length,
-      pendingReview: recordings.filter((recording) => recording.qualityReview === 'pending').length,
+      notReviewed: available.filter((r) => r.qualityReview === 'not_reviewed').length,
+      requiresReview: available.filter((r) => r.qualityReview === 'requires_review').length,
       approved: approved.length,
-      rejected: recordings.filter((recording) => recording.qualityReview === 'rejected').length,
+      unusable: available.filter((r) => r.qualityReview === 'unusable').length,
+      unavailable: recordings.length - available.length,
     },
     mapping: {
       completed: mapped,
-      inProgress: approved.filter((recording) => recording.mapping === 'in_progress').length,
-      notStarted: approved.filter((recording) => recording.mapping === 'not_started').length,
-      eligible: approved.length,
-      percent: toPercent(mapped, approved.length),
+      inProgress: eligible.filter((recording) => recording.mapping === 'in_progress').length,
+      notStarted: eligible.filter((recording) => recording.mapping === 'not_started').length,
+      failed: eligible.filter((recording) => recording.mapping === 'failed').length,
+      eligible: eligible.length,
+      percent: toPercentOrNull(mapped, eligible.length),
     },
   };
 }
@@ -83,7 +116,7 @@ export function computeWeeklySessions(
 
   for (const session of sessions) {
     if (session.status !== 'completed') continue;
-    const weekStart = startOfWeek(session.scheduledOn);
+    const weekStart = startOfWeek(session.experimentDate);
     const current = counts.get(weekStart);
     if (current !== undefined) {
       counts.set(weekStart, current + 1);
@@ -94,16 +127,33 @@ export function computeWeeklySessions(
 }
 
 const RECORDING_STAGE_ORDER: readonly RecordingStage[] = [
+  'unavailable',
   'pending_review',
+  'requires_review',
   'awaiting_mapping',
   'mapping_in_progress',
   'mapped',
-  'rejected',
+  'mapping_failed',
+  'mapping_not_applicable',
+  'unusable',
 ];
 
+/**
+ * שלב העיבוד של הקלטה. זמינות הקובץ, בקרת האיכות והמיפוי הם שלושה משתנים
+ * נפרדים: הקלטה שאושרה בבקרת האיכות עשויה להיכשל במיפוי, ולהפך אין משמעות.
+ */
 export function getRecordingStage(recording: Recording): RecordingStage {
-  if (recording.qualityReview === 'pending') return 'pending_review';
-  if (recording.qualityReview === 'rejected') return 'rejected';
+  if (recording.availability !== 'available') return 'unavailable';
+  switch (recording.qualityReview) {
+    case 'not_reviewed':
+      return 'pending_review';
+    case 'requires_review':
+      return 'requires_review';
+    case 'unusable':
+      return 'unusable';
+    case 'approved':
+      break;
+  }
   switch (recording.mapping) {
     case 'not_started':
       return 'awaiting_mapping';
@@ -111,6 +161,10 @@ export function getRecordingStage(recording: Recording): RecordingStage {
       return 'mapping_in_progress';
     case 'completed':
       return 'mapped';
+    case 'failed':
+      return 'mapping_failed';
+    case 'not_applicable':
+      return 'mapping_not_applicable';
   }
 }
 

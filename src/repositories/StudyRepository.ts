@@ -1,9 +1,11 @@
 import type {
+  ExperimentalCondition,
   Participant,
   Questionnaire,
   Recording,
   ResearchTask,
   Session,
+  Story,
   StudyDataset,
 } from '../models';
 
@@ -22,13 +24,22 @@ export interface StudyRepository {
   /** מחזיר תמונת מצב מלאה, או `null` כאשר אין נתונים. */
   getDataset(): Promise<StudyDataset | null>;
 
+  /** קטלוג ספרי הסיפור של המחקר. */
+  listStories(): Promise<Story[]>;
+  /** ילדים והורים מלווים. הילדים בלבד הם נבדקי המחקר. */
   listParticipants(): Promise<Participant[]>;
   listSessions(): Promise<Session[]>;
+  /** תנאי הניסוי של כל המפגשים, כולל תנאים צפויים שלא הוצגו. */
+  listConditions(): Promise<ExperimentalCondition[]>;
   listRecordings(): Promise<Recording[]>;
   listQuestionnaires(): Promise<Questionnaire[]>;
   listTasks(): Promise<ResearchTask[]>;
 
-  /** מחליף את כלל הנתונים בתמונת המצב שהתקבלה. */
+  /**
+   * מחליף את כלל הנתונים בתמונת המצב שהתקבלה.
+   * הנתונים נשמרים כפי שהתקבלו: בדיקות תקינות וחריגות פרוטוקול מדווחות
+   * בשכבת השירותים ואינן גורמות לדחייה או לשינוי של רשומות.
+   */
   replaceDataset(dataset: StudyDataset): Promise<void>;
 
   /** מוחק את כלל הנתונים. */

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import indexHtml from '../../index.html?raw';
 import type { StudyRepository } from '../repositories';
-import { generateDemoDataset } from '../services/demoData';
+import { DEMO_DYAD_COUNT, generateDemoDataset } from '../services/demoData';
 import { computeStudySummary } from '../services/studySummary';
 import { renderApp } from './renderApp';
 import { setViewportWidth } from './viewport';
@@ -151,15 +151,44 @@ describe('dashboard', () => {
     const valueOf = (label: string): string | null | undefined =>
       within(metrics).getByText(label).closest('div')?.querySelector('dd')?.textContent;
 
-    expect(valueOf('נבדקים רשומים')).toBe(String(summary.participants.registered));
-    expect(valueOf('ילדים משתתפים')).toBe(String(summary.participatingChildren));
+    expect(valueOf('נבדקים רשומים')).toBe(String(summary.children.registered));
+    expect(valueOf('ילדים משתתפים')).toBe(String(summary.children.participating));
     expect(valueOf('מפגשים שהושלמו')).toBe(String(summary.sessions.completed));
-    expect(valueOf('הקלטות ממתינות לבקרת איכות')).toBe(String(summary.recordings.pendingReview));
-    expect(valueOf('התקדמות המיפוי')).toBe(`${summary.mapping.percent}%`);
+    expect(valueOf('הקלטות ממתינות לבקרת איכות')).toBe(
+      String(summary.recordings.notReviewed + summary.recordings.requiresReview),
+    );
+    expect(valueOf('התקדמות המיפוי')).toBe(`${String(summary.mapping.percent)}%`);
     expect(within(metrics).getByRole('progressbar', { name: 'התקדמות המיפוי' })).toHaveAttribute(
       'aria-valuenow',
       String(summary.mapping.percent),
     );
+  });
+
+  it('counts children, not caregivers, as registered participants', async () => {
+    renderApp({ dataset });
+    const metrics = await screen.findByRole('region', { name: 'מדדי המחקר' });
+    const registered = within(metrics).getByText('נבדקים רשומים').closest('div');
+    expect(registered?.querySelector('dd')?.textContent).toBe(String(DEMO_DYAD_COUNT));
+    expect(registered).toHaveTextContent(`ילדים מ־${String(DEMO_DYAD_COUNT - 1)} משפחות`);
+    expect(dataset.participants).toHaveLength(DEMO_DYAD_COUNT * 2);
+  });
+
+  it('shows a missing value, not zero, when no recording is eligible for mapping', async () => {
+    renderApp({ dataset: { ...dataset, recordings: [] } });
+    const metrics = await screen.findByRole('region', { name: 'מדדי המחקר' });
+    const mapping = within(metrics).getByText('התקדמות המיפוי').closest('div');
+    expect(mapping?.querySelector('dd')?.textContent).toBe('–');
+    expect(mapping).toHaveTextContent('אין עדיין הקלטות מאושרות למיפוי');
+    expect(within(metrics).queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('reports protocol deviations and missing recordings without hiding the data', async () => {
+    renderApp({ dataset });
+    const card = await screen.findByRole('region', { name: 'בקרת נתונים' });
+    expect(within(card).getByText('סדר ההצגה שונה מהסדר שהוקצה')).toBeInTheDocument();
+    expect(within(card).getByText('הספר בכתב המומצא לא הוצג ראשון')).toBeInTheDocument();
+    expect(within(card).getByText('תנאים שהוצגו ואין להם קובץ הקלטה זמין')).toBeInTheDocument();
+    expect(within(card).getByText('לא נמצאו בעיות.')).toBeInTheDocument();
   });
 
   it('offers a table view of the weekly sessions chart', async () => {
@@ -183,8 +212,10 @@ describe('dashboard', () => {
   it('reports a failure to load demonstration data', async () => {
     const repository: StudyRepository = {
       getDataset: () => Promise.resolve(null),
+      listStories: () => Promise.resolve([]),
       listParticipants: () => Promise.resolve([]),
       listSessions: () => Promise.resolve([]),
+      listConditions: () => Promise.resolve([]),
       listRecordings: () => Promise.resolve([]),
       listQuestionnaires: () => Promise.resolve([]),
       listTasks: () => Promise.resolve([]),
@@ -200,8 +231,10 @@ describe('dashboard', () => {
   it('shows an error message when the data cannot be read', async () => {
     const repository: StudyRepository = {
       getDataset: () => Promise.reject(new Error('unavailable')),
+      listStories: () => Promise.resolve([]),
       listParticipants: () => Promise.resolve([]),
       listSessions: () => Promise.resolve([]),
+      listConditions: () => Promise.resolve([]),
       listRecordings: () => Promise.resolve([]),
       listQuestionnaires: () => Promise.resolve([]),
       listTasks: () => Promise.resolve([]),
@@ -215,18 +248,31 @@ describe('dashboard', () => {
 });
 
 describe('participants page', () => {
-  it('lists participants by study code, left-to-right, and filters by role', async () => {
+  it('lists participants by internal identifier and research code, and filters by role', async () => {
     const { user } = renderApp({ route: '/participants', dataset });
     const region = await screen.findByRole('region', { name: 'טבלת הנבדקים' });
     const bodyRows = () => within(region).getAllByRole('row').slice(1);
 
     expect(bodyRows()).toHaveLength(dataset.participants.length);
-    const firstCode = within(region).getByText('RL-C-001');
-    expect(firstCode).toHaveAttribute('dir', 'ltr');
+    const firstId = within(region).getByText('RL-C-001');
+    expect(firstId).toHaveAttribute('dir', 'ltr');
 
     await user.click(screen.getByRole('button', { name: 'ילדים' }));
     expect(bodyRows()).toHaveLength(dataset.participants.length / 2);
     expect(within(region).queryByText('RL-P-001')).not.toBeInTheDocument();
+    expect(screen.getByText(/40 ילדים רשומים/)).toBeInTheDocument();
+  });
+
+  it('shows participant codes exactly as stored, with leading zeros and letter suffixes', async () => {
+    renderApp({ route: '/participants', dataset });
+    const region = await screen.findByRole('region', { name: 'טבלת הנבדקים' });
+
+    const twinRow = within(region).getByText('007A').closest('tr');
+    expect(within(region).getByText('007A')).toHaveAttribute('dir', 'ltr');
+    expect(within(region).getByText('007B')).toBeInTheDocument();
+    expect(twinRow).toHaveTextContent('RL-F-001');
+    expect(twinRow).toHaveTextContent('33.5');
+    expect(within(region).getByText('001')).toBeInTheDocument();
   });
 
   it('shows the empty state when no data is loaded', async () => {
@@ -254,7 +300,9 @@ describe('settings page', () => {
     expect(screen.getByRole('button', { name: 'ניקוי נתוני ההדגמה' })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: 'טעינת נתוני הדגמה' }));
-    expect(await screen.findByText(/נטענו 80 נבדקים/)).toBeInTheDocument();
+    expect(await screen.findByText(/נטענו 40 ילדים/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'ספרי המחקר' })).toBeInTheDocument();
+    expect(screen.getByText('No Matter What')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'ניקוי נתוני ההדגמה' }));
     expect(await screen.findByText('לא נטענו נתונים.')).toBeInTheDocument();

@@ -44,9 +44,13 @@ interface MetricsPanelProps {
   summary: StudySummary;
 }
 
-/** ששת מדדי המחקר המרכזיים, בלוח אחד המחולק בקווי הפרדה דקים. */
+/**
+ * ששת מדדי המחקר המרכזיים, בלוח אחד המחולק בקווי הפרדה דקים.
+ * ילדים, מפגשים והקלטות נספרים בנפרד; הורים מלווים אינם נספרים.
+ */
 export function MetricsPanel({ summary }: MetricsPanelProps) {
-  const { participants, sessions, cdi, recordings, mapping } = summary;
+  const { children, sessions, cdi, recordings, mapping } = summary;
+  const awaitingReview = recordings.notReviewed + recordings.requiresReview;
 
   return (
     <section
@@ -57,17 +61,13 @@ export function MetricsPanel({ summary }: MetricsPanelProps) {
         מדדי המחקר
       </h2>
       <dl className="grid grid-cols-2 gap-px bg-line lg:grid-cols-3">
-        <Metric icon={Users} label="נבדקים רשומים" value={formatNumber(participants.registered)}>
-          ילדים: {formatNumber(participants.children)}, הורים מלווים:{' '}
-          {formatNumber(participants.caregivers)}
+        <Metric icon={Users} label="נבדקים רשומים" value={formatNumber(children.registered)}>
+          ילדים מ־{formatNumber(children.families)} משפחות
+          {children.withdrawn > 0 ? `, מהם פרשו ${formatNumber(children.withdrawn)}` : null}
         </Metric>
 
-        <Metric
-          icon={Baby}
-          label="ילדים משתתפים"
-          value={formatNumber(summary.participatingChildren)}
-        >
-          השלימו מפגש אחד לפחות, מתוך {formatNumber(participants.children)} רשומים
+        <Metric icon={Baby} label="ילדים משתתפים" value={formatNumber(children.participating)}>
+          השתתפו במפגש אחד לפחות, מתוך {formatNumber(children.registered)} רשומים
         </Metric>
 
         <Metric
@@ -75,7 +75,9 @@ export function MetricsPanel({ summary }: MetricsPanelProps) {
           label="מפגשים שהושלמו"
           value={formatNumber(sessions.completed)}
         >
-          מפגשים מתוכננים: {formatNumber(sessions.scheduled)}
+          בהשתתפות מלאה: {formatNumber(sessions.participation.full)}, חלקית:{' '}
+          {formatNumber(sessions.participation.partial)}. מתוכננים:{' '}
+          {formatNumber(sessions.scheduled)}
         </Metric>
 
         <Metric
@@ -87,26 +89,34 @@ export function MetricsPanel({ summary }: MetricsPanelProps) {
           }
           value={formatNumber(cdi.completed)}
         >
-          מתוך {formatNumber(cdi.total)} שאלונים
+          מתוך {formatNumber(cdi.expected)} ילדים רשומים
+          {cdi.missing > 0 ? `, ל־${formatNumber(cdi.missing)} אין רשומת שאלון` : null}
         </Metric>
 
         <Metric
           icon={Hourglass}
           label="הקלטות ממתינות לבקרת איכות"
-          value={formatNumber(recordings.pendingReview)}
+          value={formatNumber(awaitingReview)}
         >
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            מתוך {formatNumber(recordings.total)} הקלטות
-            {recordings.pendingReview > 0 ? <Badge tone="amber">לטיפול</Badge> : null}
+            טרם נבדקו: {formatNumber(recordings.notReviewed)}, דורשות בדיקה נוספת:{' '}
+            {formatNumber(recordings.requiresReview)}
+            {awaitingReview > 0 ? <Badge tone="amber">לטיפול</Badge> : null}
           </span>
         </Metric>
 
         <Metric icon={MapIcon} label="התקדמות המיפוי" value={formatPercent(mapping.percent)}>
-          <Meter percent={mapping.percent} label="התקדמות המיפוי" />
-          <span className="mt-2 block">
-            מופו {formatNumber(mapping.completed)} מתוך {formatNumber(mapping.eligible)} הקלטות
-            מאושרות
-          </span>
+          {mapping.percent === null ? (
+            'אין עדיין הקלטות מאושרות למיפוי'
+          ) : (
+            <>
+              <Meter percent={mapping.percent} label="התקדמות המיפוי" />
+              <span className="mt-2 block">
+                מופו {formatNumber(mapping.completed)} מתוך {formatNumber(mapping.eligible)} הקלטות
+                מאושרות
+              </span>
+            </>
+          )}
         </Metric>
       </dl>
     </section>

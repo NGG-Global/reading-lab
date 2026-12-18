@@ -9,9 +9,10 @@ Reading Lab (מעבדת קריאה משותפת) is a Hebrew-language research m
 application for a cognitive psychology team studying shared book reading and
 visual attention in young children, using Pupil Labs eye tracking.
 
-The project is developed incrementally. **Phase 1 (current)** is a frontend-only
-shell: layout, navigation, an overview dashboard and read-only lists, all running
-on clearly marked synthetic data held in memory.
+The project is developed incrementally and is still frontend-only: every record
+is synthetic, clearly marked as such, and held in memory. The research data
+model is documented in `docs/data-model.md` – read it before changing anything
+under `src/models/` or `src/services/`.
 
 ## Tech stack
 
@@ -58,12 +59,46 @@ src/
     dashboard/      Overview widgets and charts.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
-  tests/          All tests and test helpers.
+  tests/          All tests and test helpers (`fixtures.ts` builds test records).
 scripts/          Node scripts run in CI (build validation) and their tests.
+docs/             Project documentation (`data-model.md`).
 ```
 
 Dependency direction: `pages → components → hooks → services → repositories → models`.
 Lower layers never import from higher ones. `utils` may be used anywhere.
+
+### Research data model
+
+Full description, ER diagram and Hebrew data dictionary: `docs/data-model.md`.
+The rules below are binding.
+
+- **The child is the research participant.** `Participant` is a discriminated
+  union (`ChildParticipant | CaregiverParticipant`). A caregiver is a companion
+  record of a dyad and is never counted as a child. Use `listChildren()` /
+  `isChild()` from `services/participants.ts`; do not count `participants`.
+- **Identifiers.** `id` is the internal identifier; a child's `code` is the
+  research participant code, always a string. Never parse, pad or trim it:
+  leading zeros and letter suffixes (`007`, `012A`) are significant.
+- **An appointment is not participation.** `Session.status` (scheduled /
+  completed / cancelled) and `Session.participation` (unknown / none / partial /
+  full) are separate. A completed session may have no participation.
+- **Three conditions per session.** Every session has one
+  `ExperimentalCondition` per type (`fictional_script`, `hebrew`, `english`),
+  including conditions that were not presented. A condition may have several
+  recordings, or none.
+- **Story identity and printed language are separate variables.** Story display
+  names live only in the story catalogue (`services/studyProtocol.ts`).
+- **Recordings carry four independent statuses:** `availability`,
+  `qualityReview`, `mapping`, `aoiAnnotation`. Do not derive one from another.
+- **Null is not zero.** Unavailable values are `null` in models, `null` in
+  calculations and "–" (`MISSING_VALUE`) on screen. Never default a missing
+  number to `0`.
+- **CDI-III scores are raw values as entered.** No scoring rules, norms,
+  percentiles or maximum scores exist in the code. Do not add any without a
+  written specification from the research team.
+- **Observed data is never corrected silently.** `detectProtocolDeviations`
+  and `validateDataset` report findings; they do not modify, reject or drop
+  records, and neither does the repository.
 
 ### Data access
 
@@ -115,8 +150,9 @@ explicit decision by the research team, not a code change alone.
 1. **No real participant information and no real research data** anywhere:
    source, tests, fixtures, screenshots, commit messages, issues.
 2. **All mock participants are fictional.** They are generated algorithmically in
-   `src/services/demoData.ts` and identified by study codes only (`RL-C-014`).
-   The `Participant` model deliberately has no name, contact or address fields.
+   `src/services/demoData.ts` and identified by codes only. The participant
+   models deliberately have no name, birth date, contact, address or free-text
+   fields; researchers are referenced by identifier, never by name.
 3. **No persistence in the browser.** No `localStorage`, `sessionStorage`,
    `IndexedDB` or cookies. Data lives in memory and is gone on reload.
    Enforced by ESLint (`no-restricted-globals` / `no-restricted-properties`).
@@ -192,7 +228,9 @@ has been designed and approved.
 
 - Tests live in `src/tests/` and run with `npm run test`.
 - Services and utilities get unit tests with hand-written fixtures whose expected
-  values are obvious.
+  values are obvious. Build records with the helpers in `src/tests/fixtures.ts`.
+- The demo generator must always produce a dataset with no validation issues;
+  scripted edge cases are listed in `DEMO_SCENARIOS` and each has a test.
 - UI behaviour is tested through `renderApp()` (`src/tests/renderApp.tsx`), which
   renders the full app over an in-memory repository. Use
   `setViewportWidth()` to exercise responsive behaviour.
@@ -210,22 +248,30 @@ branch for review. Nothing is merged automatically.
 | Phase | Scope                                                                    | Status  |
 | ----- | ------------------------------------------------------------------------ | ------- |
 | 1     | App shell, navigation, dashboard, read-only lists, synthetic data        | Done    |
-| 2     | Participant management: detail view, add/edit forms, validation, search  | Planned |
-| 3     | Sessions and recordings: scheduling, quality-review workflow, mapping    | Planned |
-| 4     | Tasks: create, assign, update; links to participants and recordings      | Planned |
-| 5     | Import and export (processed in the browser only)                        | Planned |
-| 6     | Secure backend: authentication, authorisation, audit trail, real data    | Planned |
-| 7     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
+| 2     | GitHub Pages deployment, build validation                                | Done    |
+| 3     | Research data architecture: sessions, conditions, recordings, CDI-III    | Done    |
+| 4     | Participant management: table, filters, detail workspace, editing        | Planned |
+| 5     | Local import, validation and export (processed in the browser only)      | Planned |
+| 6     | Tasks: create, assign, update; links to participants and recordings      | Planned |
+| 7     | Secure backend: authentication, authorisation, audit trail, real data    | Planned |
+| 8     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
 
-Phases 6 and 7 require a security and ethics review before any implementation.
+Phases 7 and 8 require a security and ethics review before any implementation.
 
 ### Open questions for the research team
 
 These were decided provisionally in Phase 1 and should be confirmed:
 
-- **"Registered participants"** counts individuals (children and accompanying
-  caregivers). **"Participating children"** counts children who completed at
-  least one session and have not withdrawn.
-- **Mapping progress** is measured against recordings approved in quality review.
-- One recording per completed session, one CDI-III questionnaire per child.
-- The demo age range (30–37 months) and all demo distributions are arbitrary.
+- **"Registered participants"** counts children only. **"Participating
+  children"** counts children who have not withdrawn and took part, fully or
+  partially, in at least one session.
+- **Mapping progress** is measured against available recordings approved in
+  quality review, excluding recordings marked `not_applicable`.
+- One CDI-III questionnaire is expected per child.
+- The English display name of the second storybook, the story identity of the
+  fictional-script book, and the vocabularies of interruption reasons and
+  quality flags are provisional.
+- The demo age range and all demo distributions, spread counts and
+  questionnaire scores are arbitrary.
+
+The complete list is in `docs/data-model.md`.

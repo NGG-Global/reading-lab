@@ -1,9 +1,11 @@
 import type {
+  ExperimentalCondition,
   Participant,
   Questionnaire,
   Recording,
   ResearchTask,
   Session,
+  Story,
   StudyDataset,
 } from '../models';
 import type { StudyRepository, Unsubscribe } from './StudyRepository';
@@ -27,12 +29,20 @@ export class InMemoryStudyRepository implements StudyRepository {
     return Promise.resolve(this.dataset ? structuredClone(this.dataset) : null);
   }
 
+  listStories(): Promise<Story[]> {
+    return Promise.resolve(structuredClone(this.dataset?.stories ?? []));
+  }
+
   listParticipants(): Promise<Participant[]> {
     return Promise.resolve(structuredClone(this.dataset?.participants ?? []));
   }
 
   listSessions(): Promise<Session[]> {
     return Promise.resolve(structuredClone(this.dataset?.sessions ?? []));
+  }
+
+  listConditions(): Promise<ExperimentalCondition[]> {
+    return Promise.resolve(structuredClone(this.dataset?.conditions ?? []));
   }
 
   listRecordings(): Promise<Recording[]> {

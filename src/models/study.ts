@@ -1,5 +1,7 @@
-import type { DataOrigin, IsoDate } from './common';
+import type { DataOrigin, IsoDate, ParticipationStatus } from './common';
+import type { ExperimentalCondition } from './condition';
 import type { Participant } from './participant';
+import type { ConditionType, Story } from './protocol';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
@@ -10,64 +12,132 @@ export interface StudyDataset {
   origin: DataOrigin;
   /** התאריך שביחס אליו נוצרו או עודכנו הנתונים. */
   asOf: IsoDate;
+  /** קטלוג ספרי הסיפור. שמות התצוגה ניתנים לשינוי כאן בלבד. */
+  stories: Story[];
   participants: Participant[];
   sessions: Session[];
+  conditions: ExperimentalCondition[];
   recordings: Recording[];
   questionnaires: Questionnaire[];
   tasks: ResearchTask[];
 }
 
-/** מדדי הסיכום המוצגים בעמוד הסקירה הכללית. */
+/**
+ * מדדי הסיכום של עמוד הסקירה הכללית.
+ * ילדים, מפגשים והקלטות נספרים בנפרד; הורים מלווים אינם נספרים כלל.
+ */
 export interface StudySummary {
-  participants: {
-    /** כלל הנבדקים הרשומים – ילדים והורים מלווים. */
+  children: {
     registered: number;
-    children: number;
-    caregivers: number;
+    /** ילדים שלא פרשו והשתתפו (באופן מלא או חלקי) במפגש אחד לפחות. */
+    participating: number;
+    withdrawn: number;
+    /** מספר המשפחות: ילדים בעלי `familyId` משותף נספרים כמשפחה אחת. */
+    families: number;
   };
-  /** ילדים שהשלימו מפגש אחד לפחות. */
-  participatingChildren: number;
   sessions: {
+    total: number;
     completed: number;
     scheduled: number;
     cancelled: number;
+    /** התפלגות מידת ההשתתפות במפגשים שהתקיימו. */
+    participation: Record<ParticipationStatus, number>;
   };
   cdi: {
     completed: number;
-    total: number;
+    /** מספר הילדים הרשומים – שאלון אחד צפוי לכל ילד/ה. */
+    expected: number;
+    /** ילדים שאין עבורם רשומת שאלון כלל. */
+    missing: number;
   };
   recordings: {
     total: number;
-    pendingReview: number;
+    notReviewed: number;
+    requiresReview: number;
     approved: number;
-    rejected: number;
+    unusable: number;
+    /** הקלטות שהקובץ שלהן אינו זמין (חסר, פגום או טרם הועבר). */
+    unavailable: number;
   };
   mapping: {
-    /** הקלטות מאושרות שמיפוין הושלם. */
     completed: number;
     inProgress: number;
     notStarted: number;
-    /** הקלטות שאושרו בבקרת האיכות – הבסיס לחישוב ההתקדמות. */
+    failed: number;
+    /** הקלטות זמינות שאושרו בבקרת האיכות ושהמיפוי רלוונטי להן. */
     eligible: number;
-    /** אחוז שלם בין 0 ל-100. */
-    percent: number;
+    /** אחוז שלם בין 0 ל-100. `null` כאשר אין הקלטות שהמיפוי רלוונטי להן. */
+    percent: number | null;
   };
 }
 
-/** מספר המפגשים שהושלמו בשבוע נתון (שבוע מתחיל ביום ראשון). */
+/** מספר המפגשים שהתקיימו בשבוע נתון (שבוע מתחיל ביום ראשון). */
 export interface WeeklySessionCount {
   weekStart: IsoDate;
   count: number;
 }
 
 export type RecordingStage =
+  | 'unavailable'
   | 'pending_review'
+  | 'requires_review'
+  | 'unusable'
   | 'awaiting_mapping'
   | 'mapping_in_progress'
   | 'mapped'
-  | 'rejected';
+  | 'mapping_failed'
+  | 'mapping_not_applicable';
 
 export interface RecordingStageCount {
   stage: RecordingStage;
   count: number;
+}
+
+/** חריגה מפרוטוקול הניסוי שזוהתה בנתונים שנצפו. הנתונים עצמם אינם משתנים. */
+export type ProtocolDeviationCode =
+  | 'fictional_script_not_first'
+  | 'fictional_script_skipped'
+  | 'printed_language_mismatch'
+  | 'unknown_story'
+  | 'story_repeated'
+  | 'duplicate_presentation_order'
+  | 'order_differs_from_assignment';
+
+export interface ProtocolDeviation {
+  code: ProtocolDeviationCode;
+  sessionId: string;
+  /** התנאי שבו זוהתה החריגה, כאשר היא נוגעת לתנאי מסוים. */
+  conditionType: ConditionType | null;
+}
+
+/** בעיה במבנה הנתונים או בעקביותם. */
+export type DataIssueCode =
+  | 'duplicate_id'
+  | 'duplicate_participant_code'
+  | 'ambiguous_participant_code'
+  | 'missing_reference'
+  | 'caregiver_referenced_as_child'
+  | 'missing_condition_record'
+  | 'duplicate_condition_record'
+  | 'recording_condition_mismatch'
+  | 'questionnaire_session_mismatch'
+  | 'invalid_value'
+  | 'inconsistent_status';
+
+export type DataEntity =
+  | 'story'
+  | 'participant'
+  | 'session'
+  | 'condition'
+  | 'recording'
+  | 'questionnaire'
+  | 'task';
+
+export interface DataIssue {
+  code: DataIssueCode;
+  entity: DataEntity;
+  /** מזהה הרשומה שבה זוהתה הבעיה. */
+  id: string;
+  /** השדה או הערך הרלוונטי, כמזהה טכני (לא טקסט חופשי). */
+  detail: string | null;
 }

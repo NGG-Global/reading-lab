@@ -1,6 +1,7 @@
 import { Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { DataStatusGate } from '../components/DataStatusGate';
+import { DataQualityCard } from '../components/dashboard/DataQualityCard';
 import { MetricsPanel } from '../components/dashboard/MetricsPanel';
 import { RecordingStagesCard } from '../components/dashboard/RecordingStagesCard';
 import { WeeklySessionsCard } from '../components/dashboard/WeeklySessionsCard';
@@ -10,6 +11,7 @@ import { Button } from '../components/ui/Button';
 import { LtrText } from '../components/ui/LtrText';
 import { useStudyData } from '../hooks/useStudyData';
 import type { StudyDataset } from '../models';
+import { computeDataQualityReport } from '../services/dataQuality';
 import {
   computeRecordingStages,
   computeStudySummary,
@@ -26,6 +28,7 @@ function DashboardContent({ dataset }: { dataset: StudyDataset }) {
     [dataset.sessions, dataset.asOf],
   );
   const stages = useMemo(() => computeRecordingStages(dataset.recordings), [dataset.recordings]);
+  const dataQuality = useMemo(() => computeDataQualityReport(dataset), [dataset]);
 
   return (
     <>
@@ -61,6 +64,8 @@ function DashboardContent({ dataset }: { dataset: StudyDataset }) {
         <WeeklySessionsCard weeks={weeks} className="min-w-0 lg:col-span-3" />
         <RecordingStagesCard stages={stages} className="min-w-0 lg:col-span-2" />
       </div>
+
+      <DataQualityCard report={dataQuality} />
     </>
   );
 }
