@@ -1,7 +1,10 @@
 # Research analysis specification
 
 **Status.** Requirements recorded at the request of the research team during
-Phase 10A. **Nothing in this document is implemented.** It is binding for the
+Phase 10A. **Implemented so far (Phase 11, synthetic data only):** the raw H3
+page-turn coding and the derivation of `hebrew_consistent` on screen (section
+4). **Everything else in this document is not implemented**, including H3
+eligibility and every export. It is binding for the
 design of every later phase that touches fixations, annotations, derived
 metrics, eligibility or analysis exports. Where it needs a decision that has
 not been made, it says so (section 9); those gaps must be closed in writing
@@ -119,6 +122,25 @@ The researcher manually codes, in the video of the **fictional-script book**
   middle), the convention gets a new version, and every exported row states the
   convention version it was derived with. Earlier codings are never rewritten.
 
+**Implementation (Phase 11).** `PageTurnCoding` (`src/models/pageTurn.ts`),
+table `page_turn_codings` (migration 0008); see `docs/data-model.md`
+("Page-turn coding"). Points where the implementation makes the table above
+concrete:
+
+- `not_reviewed` is **not stored**: it is the state of a condition without an
+  active coding. The stored directions are the other five.
+- `first_turn_time_ms` is stored with the `recordingId` it was measured in; a
+  time without a recording, or a time for `no_turn`, is refused.
+- `coding_version` is set to `1` at creation and never changes. Convention 1 is
+  the table above. `hebrew_consistent` is derived on screen by
+  `deriveHebrewConsistent` and never stored; an unknown version derives
+  nothing.
+- A second coder adds a second coding. Several active codings of one condition
+  are shown side by side; none is chosen, and no agreement statistic is
+  computed (question 7).
+- Not implemented: eligibility (question 6), the H3 export, any count or share
+  of directions.
+
 ## 5. Data and provenance requirements
 
 - **Units:** durations in milliseconds (`_ms`), ages in months (`_months`),
@@ -179,6 +201,7 @@ number on screen and in a file can never differ.
    reference image versions.
 2. Spread segmentation and approval per recording.
 3. Page-turn coding for H3 (raw direction, provenance, convention version).
+   Done in Phase 11, without eligibility and export.
 4. Derived metrics as pure functions with hand-checked fixtures.
 5. Eligibility rules and decisions per hypothesis.
 6. Exports and data dictionary.

@@ -80,6 +80,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['recording', dataset.recordings],
     ['questionnaire', dataset.questionnaires],
     ['task', dataset.tasks],
+    ['page_turn_coding', dataset.pageTurnCodings],
   ];
   for (const [entity, records] of collections) {
     for (const id of findDuplicates(records.map((record) => record.id))) {
@@ -237,6 +238,44 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
       if (score !== null && !isNonNegativeNumber(score)) {
         report('invalid_value', 'questionnaire', questionnaire.id, field);
       }
+    }
+  }
+
+  const recordingsById = new Map(dataset.recordings.map((recording) => [recording.id, recording]));
+  for (const coding of dataset.pageTurnCodings) {
+    const condition = conditionsById.get(coding.conditionId);
+    if (!condition) {
+      report('missing_reference', 'page_turn_coding', coding.id, 'conditionId');
+    } else if (condition.type !== 'fictional_script') {
+      report('page_turn_condition_mismatch', 'page_turn_coding', coding.id, 'conditionId');
+    }
+    if (coding.recordingId !== null) {
+      const recording = recordingsById.get(coding.recordingId);
+      if (!recording) {
+        report('missing_reference', 'page_turn_coding', coding.id, 'recordingId');
+      } else if (recording.conditionId !== coding.conditionId) {
+        // למשל הקלטה שסווגה מחדש לאחר הקידוד. הקידוד אינו משתנה; הממצא מדווח.
+        report('page_turn_recording_mismatch', 'page_turn_coding', coding.id, 'recordingId');
+      }
+    }
+    if (coding.firstTurnTimeMs !== null) {
+      if (!(Number.isInteger(coding.firstTurnTimeMs) && coding.firstTurnTimeMs >= 0)) {
+        report('invalid_value', 'page_turn_coding', coding.id, 'firstTurnTimeMs');
+      } else if (coding.recordingId === null || coding.direction === 'no_turn') {
+        report('inconsistent_status', 'page_turn_coding', coding.id, 'firstTurnTimeMs');
+      }
+    }
+    if (coding.coderId.trim() === '') {
+      report('invalid_value', 'page_turn_coding', coding.id, 'coderId');
+    }
+    if (coding.codingVersion.trim() === '') {
+      report('invalid_value', 'page_turn_coding', coding.id, 'codingVersion');
+    }
+    if (!isIsoDate(coding.codedOn)) {
+      report('invalid_value', 'page_turn_coding', coding.id, 'codedOn');
+    }
+    if (coding.archivedOn !== null && !isIsoDate(coding.archivedOn)) {
+      report('invalid_value', 'page_turn_coding', coding.id, 'archivedOn');
     }
   }
 

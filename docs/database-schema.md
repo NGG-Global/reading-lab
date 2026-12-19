@@ -35,6 +35,11 @@ the schema implements is described in [`data-model.md`](data-model.md).
   and save references through `save_study_changes` with the caller's JWT; they
   add no table, policy, grant or function to the database. Synchronisation
   refuses a study whose `data_origin` is not `study`.
+- **Phase 11 adds raw page-turn coding (H3)** (migration 0008; see
+  [below](#page-turn-coding-migration-0008)): one table, its policies, grants,
+  triggers and audit, and two entity branches in `save_study_changes`. No
+  existing row is changed. Built and tested on synthetic data only; it has not
+  been run on the Supabase project.
 - **Synthetic data only.** Every study is created with `data_origin =
   'synthetic'`, and the API cannot change that value. Real research data requires
   the security and ethics review named in `CLAUDE.md`.
@@ -51,7 +56,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0006_unique_pupil_recording_ids.sql` | Unique non-null Pupil Cloud recording identifier per study (non-archived references, case-insensitive) |
 | `supabase/preflight/0006_duplicate_pupil_recording_ids.sql` | Read-only query that lists the identifiers that would block 0006. Not a migration and not part of `setup.sql` |
 | `supabase/migrations/0007_recording_start_and_classification.sql` | `recordings.recorded_at`; `save_study_changes` writes `recorded_at` on create and the condition (manual classification) on every recording update |
-| `supabase/setup.sql` | The seven migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0008_page_turn_coding.sql` | `page_turn_codings` (raw H3 coding), its RLS policies, grants, guard and audit triggers; `save_study_changes` with the `page_turn_coding` entity |
+| `supabase/setup.sql` | The eight migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -61,7 +67,7 @@ the schema implements is described in [`data-model.md`](data-model.md).
 Run **either** `setup.sql` **or** the migrations in order, never both. A project
 that already ran 0001–0003 needs 0004, 0005 and 0006; one that already ran
 0001–0004 needs 0005 and 0006; one that already ran 0001–0005 needs only 0006,
-after the preflight query.
+after the preflight query. A project that ran 0001–0007 needs only 0008.
 
 ## Entity-relationship diagram
 
@@ -84,6 +90,9 @@ erDiagram
     STUDY_MEMBERS |o--o{ TASKS : "assignee"
     PARTICIPANTS |o--o{ TASKS : "optional link"
     RECORDINGS |o--o{ TASKS : "optional link"
+    EXPERIMENTAL_CONDITIONS ||--o{ PAGE_TURN_CODINGS : "fictional script only"
+    RECORDINGS |o--o{ PAGE_TURN_CODINGS : "optional, same session"
+    STUDY_MEMBERS ||--o{ PAGE_TURN_CODINGS : "coder"
     STUDIES ||--o{ AUDIT_LOG : "history (no foreign key)"
 ```
 
@@ -99,7 +108,8 @@ are still provisional and a `CHECK` is simpler to revise.
 Bookkeeping columns, present on every table except `profiles` and `audit_log`:
 `created_at`, `created_by`, `updated_at`, `updated_by`, `version`.
 Archive columns (`archived_at`, `archived_by`) exist on `studies`,
-`participants`, `sessions`, `recordings`, `questionnaires` and `tasks`.
+`participants`, `sessions`, `recordings`, `questionnaires`, `tasks` and
+`page_turn_codings`.
 
 ### 1. `profiles`
 
@@ -218,6 +228,14 @@ An optional `session_id` must be a session of the same child.
 
 See [Audit log](#audit-log).
 
+### 11. `page_turn_codings` (migration 0008)
+
+The raw coding of hypothesis H3: `condition_id`, optional `recording_id`,
+`direction` (`left_to_right`, `right_to_left`, `no_turn`, `assisted`,
+`unclear`), `presented_open_at_middle` (`yes`, `no`, `unknown`),
+`first_turn_time_ms` (nullable, ≥ 0), `coder_member_id`, `coding_version`,
+`coded_on`. See [below](#page-turn-coding-migration-0008).
+
 ## Cross-study integrity
 
 Every study-owned table has `study_id`, and every relationship between such
@@ -236,11 +254,13 @@ including the SQL Editor and server-side code.
 | `questionnaires` | `participants` | `(study_id, participant_id, participant_role = 'child')` |
 | `questionnaires` | `sessions` | `(study_id, session_id, participant_id)` |
 | `tasks` | `study_members`, `participants`, `recordings` | `(study_id, …)` |
+| `page_turn_codings` | `experimental_conditions`, `recordings`, `study_members` | `(study_id, …)` |
 
 In addition, structural columns cannot be changed after insert (`study_id` on
 every table; `participant_id` on sessions and questionnaires; `session_id` and
 `condition_type` on conditions; `session_id` on recordings; `user_id` on
-memberships; `role` on participants).
+memberships; `role` on participants; `condition_id` and `coding_version` on
+page-turn codings).
 
 No foreign key cascades on delete, except `profiles` → `auth.users`. A user who
 is a member of a study, or whose identifier is stamped on a record, cannot be
@@ -253,7 +273,7 @@ deleted from Supabase Auth; suspend the membership instead.
 | Capability | viewer | researcher | admin |
 | ---------- | :----: | :--------: | :---: |
 | Read the records of the study | ✓ | ✓ | ✓ |
-| Create and update participants, sessions, recordings, questionnaires, tasks | – | ✓ | ✓ |
+| Create and update participants, sessions, recordings, questionnaires, tasks, page-turn codings | – | ✓ | ✓ |
 | Update experimental conditions | – | ✓ | ✓ |
 | Archive and restore records | – | – | ✓ |
 | Maintain the story catalogue, rename or archive the study | – | – | ✓ |
@@ -271,7 +291,7 @@ a viewer in another.
    `SELECT`, and `INSERT`/`UPDATE` where the role model needs them. No role has
    `DELETE` or `TRUNCATE` through the API, and nobody has a write privilege on
    `audit_log`.
-2. **Row Level Security** is enabled on all eleven tables. Every policy is
+2. **Row Level Security** is enabled on all twelve tables. Every policy is
    written for the `authenticated` role, and every policy requires an **active
    membership** of the study that owns the row. Update policies carry both
    `USING` and `WITH CHECK`; insert policies carry `WITH CHECK`. There is no
@@ -469,6 +489,36 @@ create unique index recordings_pupil_cloud_recording_unique
   selects `recorded_at`.
 - Tests: `rls-tests.sql` 1100–1112.
 
+## Page-turn coding (migration 0008)
+
+- **One table, `page_turn_codings`.** One row per coding of the
+  fictional-script condition; a second coder adds a second row. It stores the
+  raw observation only: no `not_reviewed` value (a condition without an active
+  coding is not reviewed), no `hebrew_consistent` column (derived by the
+  application from the coding version), no eligibility, score or free text.
+- **Checks:** the five directions and three open-at-middle values; a time is
+  not negative, requires a recording and is absent for `no_turn`; the coding
+  version is 1–20 letters, digits, `.`, `_` or `-`.
+- **Guard trigger** (`private.guard_page_turn_coding`, `SECURITY INVOKER`,
+  `search_path = ''`): the condition must be of type `fictional_script` and the
+  recording, when given, in the same session. Otherwise `23514`. Composite
+  foreign keys keep the condition, recording and coder in the same study.
+- **Protected columns:** `id`, `study_id`, `condition_id` and `coding_version`
+  cannot change after insert (`42501`). Archiving and restoring use the
+  existing archive guard: administrators only.
+- **Access:** RLS enabled in the same migration; policies for `authenticated`
+  through the `private` helpers (read: members; insert and update: researchers
+  and administrators). `SELECT`, `INSERT`, `UPDATE` only; no `DELETE`,
+  `TRUNCATE` or privilege for `anon`. Every change is written to `audit_log`
+  as column names.
+- **`save_study_changes`** gains the entity `page_turn_coding`: `create` writes
+  every column above; `update` writes all but the condition and the coding
+  version, and **must** state `archived` (`22023` otherwise), as participant
+  updates do. The function stays `SECURITY INVOKER` with the same grants.
+- **Deployment:** not run on the Supabase project. Run 0008 before publishing a
+  Phase 11 frontend in a configured build, which reads `page_turn_codings`.
+- Tests: `rls-tests.sql` 1200–1223.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -493,6 +543,8 @@ The read path is implemented in `src/repositories/supabaseRows.ts`
 | `Recording.mapping`, `aoiAnnotation` | `mapping_status`, `aoi_status` |
 | `Questionnaire.childId`, `type`, `version` | `participant_id`, `questionnaire_type`, `questionnaire_version` |
 | `ResearchTask` | `tasks` (+ optional assignee, participant and recording links) |
+| `PageTurnCoding.coderId` | `coder_member_id` → `study_members.researcher_code` |
+| `PageTurnCoding.firstTurnTimeMs`, `presentedOpenAtMiddle` | `first_turn_time_ms`, `presented_open_at_middle` |
 | `StudyDataset.origin` | `studies.data_origin` |
 | internal `id` of every record | the row's `uuid` |
 
@@ -502,9 +554,10 @@ Rules applied when reading (Phase 7):
   a code, the membership `id`, so the link is not lost.
 - `ExperimentalCondition.storyId` is the story's catalogue `code`, not its row id.
   A condition that refers to a story that was not returned fails the load.
-- The application model knows archiving for participants only. Archived sessions
-  (with their conditions and recordings), recordings, questionnaires and tasks are
-  not loaded; archived participants are loaded with `archivedOn` as before.
+- The application model knows archiving for participants and page-turn codings.
+  Archived sessions (with their conditions, recordings and codings), recordings,
+  questionnaires and tasks are not loaded; archived participants and codings are
+  loaded with `archivedOn`.
 - `numeric` values may arrive as numbers or numeric strings; `null` stays `null`.
 - A value outside the known vocabularies makes the load fail with a generic error;
   it is never corrected or dropped.
@@ -516,7 +569,7 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 223 tests in eleven groups: installation
+`supabase/tests/rls-tests.sql` holds 249 tests in twelve groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
@@ -524,7 +577,7 @@ relationships, data integrity and saving changes through
 identifiers, version conflicts, rollback of a failing call, condition
 initialisation, archive rules, server-managed columns, the extended quality
 flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
-manual classification). Each test runs with the database role and JWT
+manual classification) and page-turn coding. Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 
@@ -587,3 +640,7 @@ grants everything by default, which is the least favourable case.
    child and a recording). Archiving tasks is not offered yet.
 10. **One CDI-III questionnaire per child** is expected, but the database does
     not enforce it.
+11. **Page-turn coding** (0008): only the fictional-script condition is coded;
+    several codings per condition are allowed and none is chosen by the
+    database; reclassifying a coded recording is not blocked (the application
+    reports it); archiving a coding is reserved for administrators.

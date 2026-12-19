@@ -58,6 +58,15 @@ also lets the CSV import complete missing information of existing participants
 by exact code, with an explicit choice for every conflicting value (see
 "Import, export and backup" below and `docs/data-model.md`).
 
+Phase 11 adds the raw page-turn coding of hypothesis H3: a "קידוד דפדוף" tab in
+the participant card, the model `PageTurnCoding`, migration 0008
+(`page_turn_codings`) and backup version 4. It stores what a coder observed in
+the fictional-script book and derives `hebrew_consistent` on screen only;
+eligibility and exports are not built. It was developed on synthetic data and
+mocks only, and migration 0008 has not been run on the Supabase project. Read
+`docs/data-model.md` ("Page-turn coding") and section 4 of
+`docs/research-analysis-specification.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -192,6 +201,16 @@ The rules below are binding.
   duration, order or anything else. A condition may have several recordings.
 - **`recordedAt` is kept as reported** (RFC 3339 with offset). Local dates and
   times are derived in `Asia/Jerusalem` through `utils/researchTime.ts` only.
+- **Page-turn coding stores the raw observation only** (`services/pageTurnCoding.ts`).
+  A coding belongs to the fictional-script condition, optionally names a
+  recording of the same session, and keeps its `codingVersion` for good.
+  `not_reviewed` is never stored (it is the absence of an active coding), and
+  `hebrew_consistent` is never stored: `deriveHebrewConsistent` computes it from
+  the direction and the convention of the coding version. Several active
+  codings of one condition are shown as `multiple`; never choose, merge or vote
+  between them. Codings are archived, never deleted. No eligibility, export,
+  count or share of directions without a written decision (open questions 6
+  and 7 of the specification).
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -385,8 +404,8 @@ backup"). The points below are binding.
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 3 (`recordedAt`); versions 2 and 1 are still accepted and
-  read with `recordedAt: null`.
+  current version is 4 (`pageTurnCodings`); versions 3, 2 and 1 are still
+  accepted and read without codings (2 and 1 also with `recordedAt: null`).
 - **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
   `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
 - `dataset.origin` is `synthetic` or `imported`; pages show
@@ -717,8 +736,10 @@ The visual system is defined as tokens in `src/index.css`:
 
 ## Research analysis (future phases)
 
-Full specification: `docs/research-analysis-specification.md`. Nothing of it is
-implemented; Phase 10A only documents it. The points below are binding for
+Full specification: `docs/research-analysis-specification.md`. Phase 10A
+documented it; Phase 11 implemented the raw H3 page-turn coding and the on-screen
+derivation of `hebrew_consistent` only. Nothing else of it is implemented. The
+points below are binding for
 every phase that touches fixations, annotations, derived metrics, eligibility
 or analysis exports.
 
@@ -835,6 +856,16 @@ or analysis exports.
   manual classification in `recordingTable.test.ts` and
   `recordingsPage.test.tsx`; migration 0007 in `rls-tests.sql` (1100–1112).
   Fixtures use synthetic UUIDs and codes only.
+- Page-turn coding (Phase 11): derivation by coding version, coding states,
+  event times, form validation, dataset findings, archive filtering and the
+  in-memory save in `pageTurnCoding.test.ts`; the demo codings (two coders, no
+  turn) in `demoData.test.ts`; backup version 4 in `importExport.test.ts`; the
+  read and write path of `page_turn_codings` in `supabaseRepositories.test.ts`
+  and `supabaseWrites.test.ts`; the tab (states, validation, several codings,
+  archiving, viewer, researcher, administrator, conflict) in
+  `pageTurnCodingTab.test.tsx`; migration 0008 in `rls-tests.sql` (1200–1223).
+  `FakeStudyRepository` refuses a change of the archive state of a participant
+  or coding by a non-administrator, as `guard_archive` does.
 
 ### Developing without real data
 
@@ -884,6 +915,7 @@ branch for review. Nothing is merged automatically.
 | 9B    | Recordings workspace, integrations page, sync preview (no live connection) | In review |
 | 9C    | Pupil Cloud API discovery, server-side connection test, migration 0006   | In review |
 | 10A   | Recording discovery, metadata synchronisation, onboarding wizard, manual classification, migration 0007, CSV completion of existing participants | In review |
+| 11    | H3 page-turn coding (raw coding, versioned derivation), migration 0008, backup version 4 | In review |
 | 10B   | Video review of recordings                                              | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
@@ -901,10 +933,14 @@ connection test and migration 0006; neither has been deployed or run on the
 Supabase project (`docs/supabase-setup.md`, section 13;
 `docs/pupil-edge-functions-setup.md`). The project owner reported that the
 connection test has since succeeded against the real project. Phase 10A added
-discovery, synchronisation and migration 0007; none of it has been deployed or
-run on the Supabase project (`docs/pupil-recording-sync-setup.md`). Importing
-real recordings requires the study to be reclassified `study`, which requires
-the same review.
+discovery, synchronisation and migration 0007 (`docs/pupil-recording-sync-setup.md`);
+the project owner reported running migration 0007 on the Supabase project.
+Importing real recordings requires the study to be reclassified `study`, which
+requires the same review. Phase 11 added page-turn coding and migration 0008,
+built on synthetic data and mocks only; 0008 has not been run on the Supabase
+project (`docs/supabase-setup.md`, section 15) and must run before a configured
+Phase 11 build is used, because that build reads `page_turn_codings`. The
+current `rls-tests.sql` assumes all eight migrations.
 
 **Review status (19 December 2026, corrected).** The security and ethics
 review has **not** been confirmed. An earlier note in this file, written the
@@ -978,6 +1014,11 @@ These were decided provisionally in Phase 1 and should be confirmed:
 - CSV completion (Phase 10A): sex `unknown` treated as empty, age and books
   completed only for a child with exactly one session, and the questionnaire
   rule (see `docs/data-model.md`, open question 27).
+- Page-turn coding (Phase 11): convention version 1 (left to right = 1), coding
+  the fictional-script condition only, several active codings left undecided,
+  millisecond event times from the start of the recording, the signed-in
+  researcher as the default coder, and no eligibility rule (see
+  `docs/data-model.md`, open question 28).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

@@ -9,6 +9,9 @@ import type {
   IsoDate,
   MappingStatus,
   MembershipStatus,
+  OpenAtMiddle,
+  PageTurnCoding,
+  PageTurnDirection,
   Participant,
   ParticipantStatus,
   ParticipationStatus,
@@ -143,6 +146,14 @@ const taskCategory = vocabulary<TaskCategory>({
   mapping: true,
 });
 const taskStatus = vocabulary<TaskStatus>({ open: true, in_progress: true, done: true });
+const pageTurnDirection = vocabulary<PageTurnDirection>({
+  left_to_right: true,
+  right_to_left: true,
+  no_turn: true,
+  assisted: true,
+  unclear: true,
+});
+const openAtMiddle = vocabulary<OpenAtMiddle>({ yes: true, no: true, unknown: true });
 
 const id = z.string().min(1);
 const version = z.number().int().positive();
@@ -197,6 +208,8 @@ export const COLUMNS = {
     'id, participant_id, session_id, questionnaire_type, questionnaire_version, status, completed_on, vocabulary_score, grammatical_complexity_score, language_use_score, archived_at, version',
   tasks:
     'id, title, category, status, due_on, assignee_member_id, participant_id, recording_id, archived_at, version',
+  pageTurnCodings:
+    'id, condition_id, recording_id, direction, presented_open_at_middle, first_turn_time_ms, coder_member_id, coding_version, coded_on, archived_at, version',
 } as const;
 
 /** הטבלאות שהאפליקציה כותבת אליהן, והעמודות שנקראות מכל אחת. */
@@ -207,6 +220,7 @@ export const WRITABLE_TABLES = {
   recordings: COLUMNS.recordings,
   questionnaires: COLUMNS.questionnaires,
   tasks: COLUMNS.tasks,
+  page_turn_codings: COLUMNS.pageTurnCodings,
 } as const;
 
 export type WritableTable = keyof typeof WRITABLE_TABLES;
@@ -219,6 +233,7 @@ export const ENTITY_TABLES = {
   recording: 'recordings',
   questionnaire: 'questionnaires',
   task: 'tasks',
+  pageTurnCoding: 'page_turn_codings',
 } as const satisfies Record<WriteEntity, WritableTable>;
 
 /** עמודות יומן הביקורת שהאפליקציה קוראת (ללא `details`). */
@@ -388,6 +403,20 @@ const taskRow = z.object({
   version,
 });
 
+const pageTurnCodingRow = z.object({
+  id,
+  condition_id: id,
+  recording_id: z.string().nullable(),
+  direction: pageTurnDirection,
+  presented_open_at_middle: openAtMiddle,
+  first_turn_time_ms: z.number().int().nonnegative().nullable(),
+  coder_member_id: id,
+  coding_version: z.string().min(1),
+  coded_on: isoDate,
+  archived_at: archivedOn,
+  version,
+});
+
 /** בודק את השורות מול הסכמה. כישלון – `AccessError('unexpected')`, ללא ציטוט ערכים. */
 export function parseRows<T extends z.ZodType>(schema: T, data: unknown, table: string): z.output<T>[] {
   const result = z.array(schema).safeParse(data);
@@ -408,6 +437,7 @@ export interface StudyRows {
   recordings: unknown;
   questionnaires: unknown;
   tasks: unknown;
+  pageTurnCodings: unknown;
 }
 
 function mapParticipant(row: z.output<typeof participantRow>): Participant {
@@ -464,8 +494,10 @@ export interface MappedStudy {
  * - `storyId` הוא קוד הסיפור בקטלוג (`stories.code`), לא מזהה השורה.
  * - `researcherId` ו-`assigneeId` הם קוד החוקר/ת (`study_members.researcher_code`); לחבר
  *   צוות ללא קוד – מזהה החברות, כדי שהקישור לא יאבד.
- * - מודל האפליקציה מכיר ארכיון של נבדקים בלבד. מפגשים, הקלטות, שאלונים ומשימות
- *   שהועברו לארכיון במסד אינם נטענים (וגם התנאים וההקלטות של מפגש בארכיון).
+ * - מודל האפליקציה מכיר ארכיון של נבדקים ושל קידודי דפדוף. מפגשים, הקלטות, שאלונים
+ *   ומשימות שהועברו לארכיון במסד אינם נטענים (וגם התנאים, ההקלטות וקידודי הדפדוף של
+ *   מפגש בארכיון). קידוד בארכיון נטען עם `archivedOn`: הוא נשאר עדות לקידוד שבוטל.
+ * - `coderId` של קידוד דפדוף הוא קוד החוקר/ת, כמו `researcherId`.
  * - `versions` – הגרסה של כל רשומה שנטענה, לבקרת עריכה מקבילה.
  */
 export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
@@ -587,6 +619,24 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       recordingId: row.recording_id,
     }));
 
+  const conditionIds = new Set(conditions.map((condition) => condition.id));
+  const codingRows = parseRows(pageTurnCodingRow, rows.pageTurnCodings, 'page_turn_codings');
+  codingRows.forEach(track);
+  const pageTurnCodings: PageTurnCoding[] = codingRows
+    .filter((coding) => conditionIds.has(coding.condition_id))
+    .map((row) => ({
+      id: row.id,
+      conditionId: row.condition_id,
+      recordingId: row.recording_id,
+      direction: row.direction,
+      presentedOpenAtMiddle: row.presented_open_at_middle,
+      firstTurnTimeMs: row.first_turn_time_ms,
+      coderId: toResearcherCode(row.coder_member_id) ?? row.coder_member_id,
+      codingVersion: row.coding_version,
+      codedOn: row.coded_on,
+      archivedOn: row.archived_at,
+    }));
+
   const memberIdsByCode = new Map<string, string>();
   for (const member of memberRows) {
     if (member.researcher_code !== null) memberIdsByCode.set(member.researcher_code, member.id);
@@ -603,6 +653,7 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       recordings,
       questionnaires,
       tasks,
+      pageTurnCodings,
     },
     versions,
     researcherCodes: memberRows

@@ -295,14 +295,21 @@ describe('adding a participant', () => {
 });
 
 describe('editing a participant', () => {
-  it('offers the five workspace tabs', async () => {
+  it('offers the six workspace tabs', async () => {
     const { user } = await openParticipantsPage();
     const panel = await openDetails(user, '001');
     expect(
       within(panel)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['פרטים כלליים', 'מהלך הניסוי', 'הקלטות', 'שאלון CDI-III', 'עיבוד נתונים']);
+    ).toEqual([
+      'פרטים כלליים',
+      'מהלך הניסוי',
+      'הקלטות',
+      'שאלון CDI-III',
+      'עיבוד נתונים',
+      'קידוד דפדוף',
+    ]);
     expect(within(panel).getByRole('tab', { name: 'פרטים כלליים' })).toHaveAttribute(
       'aria-selected',
       'true',

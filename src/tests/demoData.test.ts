@@ -9,6 +9,7 @@ import {
   generateDemoDataset,
   loadDemoData,
 } from '../services/demoData';
+import { summarizePageTurnCoding } from '../services/pageTurnCoding';
 import { findSiblings, listChildren } from '../services/participants';
 import {
   buildSessionConditionOverview,
@@ -74,10 +75,11 @@ describe('generateDemoDataset', () => {
       ...dataset.recordings,
       ...dataset.questionnaires,
       ...dataset.tasks,
+      ...dataset.pageTurnCodings,
     ].map((record) => record.id);
     expect(new Set(allIds).size).toBe(allIds.length);
     for (const id of allIds) {
-      expect(id).toMatch(/^RL-[CPSXRQT]-\d{3,4}$/);
+      expect(id).toMatch(/^RL-(?:[CPSXRQT]|PT)-\d{3,4}$/);
     }
   });
 
@@ -457,5 +459,74 @@ describe('loadDemoData', () => {
     const repository = new InMemoryStudyRepository();
     await loadDemoData(repository, { referenceDate: AS_OF });
     await expect(repository.getDataset()).resolves.toEqual(dataset);
+  });
+});
+
+describe('synthetic page-turn codings (H3)', () => {
+  function fictionalConditionOf(index: number) {
+    const [session] = sessionsOf(index);
+    if (!session) throw new Error(`no session for child ${String(index)}`);
+    const condition = conditionsOf(session).find((candidate) => candidate.type === 'fictional_script');
+    if (!condition) throw new Error(`no fictional-script condition for child ${String(index)}`);
+    return condition;
+  }
+
+  it('codes only fictional-script conditions of completed sessions at least three days old', () => {
+    expect(dataset.pageTurnCodings.length).toBeGreaterThan(5);
+    for (const coding of dataset.pageTurnCodings) {
+      const condition = dataset.conditions.find((candidate) => candidate.id === coding.conditionId);
+      const session = dataset.sessions.find((candidate) => candidate.id === condition?.sessionId);
+      expect(condition?.type).toBe('fictional_script');
+      expect(session?.status).toBe('completed');
+      expect(session?.experimentDate !== null && session?.experimentDate !== undefined).toBe(true);
+      expect(coding.codedOn >= (session?.experimentDate ?? '')).toBe(true);
+      expect(coding.codedOn <= AS_OF).toBe(true);
+      expect(coding.codingVersion).toBe('1');
+    }
+  });
+
+  it('leaves some eligible conditions uncoded, so "not reviewed" appears in the demo', () => {
+    const coded = new Set(dataset.pageTurnCodings.map((coding) => coding.conditionId));
+    const uncoded = dataset.conditions.filter(
+      (condition) =>
+        condition.type === 'fictional_script' &&
+        condition.participation === 'full' &&
+        !coded.has(condition.id),
+    );
+    expect(uncoded.length).toBeGreaterThan(0);
+  });
+
+  it('measures every event time from a recording of the coded condition', () => {
+    for (const coding of dataset.pageTurnCodings) {
+      if (coding.firstTurnTimeMs === null) continue;
+      const recording = dataset.recordings.find((candidate) => candidate.id === coding.recordingId);
+      expect(recording?.conditionId).toBe(coding.conditionId);
+      expect(coding.direction).not.toBe('no_turn');
+      expect(coding.firstTurnTimeMs).toBeLessThan((recording?.durationSeconds ?? 0) * 1000);
+    }
+  });
+
+  it('includes a condition coded by two researchers, which stays undecided', () => {
+    const state = summarizePageTurnCoding(
+      dataset.pageTurnCodings,
+      fictionalConditionOf(DEMO_SCENARIOS.pageTurnTwoCoders).id,
+    );
+    expect(state.status).toBe('multiple');
+    expect(state.status === 'multiple' && state.codings.map((coding) => coding.coderId)).toEqual([
+      'RA-01',
+      'RA-02',
+    ]);
+  });
+
+  it('includes a condition without any page turn, with no event time', () => {
+    const state = summarizePageTurnCoding(
+      dataset.pageTurnCodings,
+      fictionalConditionOf(DEMO_SCENARIOS.pageTurnNoTurn).id,
+    );
+    expect(state).toMatchObject({
+      status: 'coded',
+      coding: { direction: 'no_turn', firstTurnTimeMs: null },
+      derived: { value: null, conventionVersion: '1' },
+    });
   });
 });

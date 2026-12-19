@@ -9,10 +9,11 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * גרסת מבנה הגיבוי. יש להעלות אותה בכל שינוי שאינו תואם לאחור במודל הנתונים.
  * גרסה 2: משימות כוללות קישור לחוקר/ת, לנבדק/ת ולהקלטה.
  * גרסה 3: להקלטה מועד התחלה מקורי (`recordedAt`).
- * קבצים בגרסאות 1 ו-2 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, והקלטות שתי
- * הגרסאות ללא מועד התחלה (`null`) – דבר אינו מנוחש.
+ * גרסה 4: קידודי הדפדוף הראשון (`pageTurnCodings`, השערה H3).
+ * קבצים בגרסאות 1–3 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
+ * ללא מועד התחלה (`null`), וללא קידודי דפדוף – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 3;
+export const BACKUP_SCHEMA_VERSION = 4;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -176,52 +177,84 @@ const taskBase = {
   dueOn: z.nullable(isoDate),
 };
 
+const linkedTaskSchema = z.strictObject({
+  ...taskBase,
+  assigneeId: z.nullable(shortText),
+  participantId: z.nullable(id),
+  recordingId: z.nullable(id),
+});
+
+const pageTurnCodingSchema = z.strictObject({
+  id,
+  conditionId: id,
+  recordingId: z.nullable(id),
+  direction: z.enum(['left_to_right', 'right_to_left', 'no_turn', 'assisted', 'unclear']),
+  presentedOpenAtMiddle: z.enum(['yes', 'no', 'unknown']),
+  firstTurnTimeMs: z.nullable(z.number().int().nonnegative()),
+  coderId: id,
+  codingVersion: z.string().min(1).max(20),
+  codedOn: isoDate,
+  archivedOn: z.nullable(isoDate),
+});
+
+/** גרסאות 1–3 אינן כוללות קידודי דפדוף: בשחזור הרשימה ריקה. */
+function withoutCodings<T extends object>(dataset: T): T & { pageTurnCodings: [] } {
+  return { ...dataset, pageTurnCodings: [] };
+}
+
 const datasetSchema = z.strictObject({
   ...datasetFields,
   recordings: z.array(recordingSchema),
-  tasks: z.array(
-    z.strictObject({
-      ...taskBase,
-      assigneeId: z.nullable(shortText),
-      participantId: z.nullable(id),
-      recordingId: z.nullable(id),
-    }),
-  ),
+  tasks: z.array(linkedTaskSchema),
+  pageTurnCodings: z.array(pageTurnCodingSchema),
 }) satisfies z.ZodType<StudyDataset>;
 
+/** גרסה 3: ללא קידודי דפדוף. */
+const datasetSchemaV3 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchema),
+    tasks: z.array(linkedTaskSchema),
+  })
+  .transform(withoutCodings) satisfies z.ZodType<StudyDataset, unknown>;
+
 /** גרסה 2: הקלטות ללא מועד התחלה. */
-const datasetSchemaV2 = z.strictObject({
-  ...datasetFields,
-  recordings: z.array(legacyRecordingSchema),
-  tasks: z.array(
-    z.strictObject({
-      ...taskBase,
-      assigneeId: z.nullable(shortText),
-      participantId: z.nullable(id),
-      recordingId: z.nullable(id),
-    }),
-  ),
-}) satisfies z.ZodType<StudyDataset, unknown>;
+const datasetSchemaV2 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(legacyRecordingSchema),
+    tasks: z.array(linkedTaskSchema),
+  })
+  .transform(withoutCodings) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 1: משימות ללא קישורים. בשחזור הקישורים ריקים (`null`) – לא מנוחשים. */
-const datasetSchemaV1 = z.strictObject({
-  ...datasetFields,
-  recordings: z.array(legacyRecordingSchema),
-  tasks: z.array(
-    z.strictObject(taskBase).transform((task) => ({
-      ...task,
-      assigneeId: null,
-      participantId: null,
-      recordingId: null,
-    })),
-  ),
-}) satisfies z.ZodType<StudyDataset, unknown>;
+const datasetSchemaV1 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(legacyRecordingSchema),
+    tasks: z.array(
+      z.strictObject(taskBase).transform((task) => ({
+        ...task,
+        assigneeId: null,
+        participantId: null,
+        recordingId: null,
+      })),
+    ),
+  })
+  .transform(withoutCodings) satisfies z.ZodType<StudyDataset, unknown>;
 
 const backupSchema = z.strictObject({
   format: z.literal(BACKUP_FORMAT),
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV3 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(3),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV3,
 });
 
 const backupSchemaV2 = z.strictObject({
@@ -306,11 +339,13 @@ export function parseBackup(text: string): BackupParseResult {
   const schema =
     parsed.schemaVersion === BACKUP_SCHEMA_VERSION
       ? backupSchema
-      : parsed.schemaVersion === 2
-        ? backupSchemaV2
-        : parsed.schemaVersion === 1
-          ? backupSchemaV1
-          : null;
+      : parsed.schemaVersion === 3
+        ? backupSchemaV3
+        : parsed.schemaVersion === 2
+          ? backupSchemaV2
+          : parsed.schemaVersion === 1
+            ? backupSchemaV1
+            : null;
   if (schema === null) return reject('unsupported_version');
 
   const result = schema.safeParse(parsed);

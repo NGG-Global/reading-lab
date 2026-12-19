@@ -24,5 +24,6 @@ export function applyDatasetChanges(dataset: StudyDataset, changes: DatasetChang
     ),
     questionnaires: upsert(dataset.questionnaires, changes.questionnaires),
     tasks: upsert(dataset.tasks, changes.tasks),
+    pageTurnCodings: upsert(dataset.pageTurnCodings, changes.pageTurnCodings),
   };
 }

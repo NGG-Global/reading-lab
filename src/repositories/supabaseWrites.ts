@@ -1,5 +1,6 @@
 import type {
   ExperimentalCondition,
+  PageTurnCoding,
   Participant,
   Questionnaire,
   Recording,
@@ -17,9 +18,15 @@ import { WriteError } from './WriteError';
  * archived_*) אינן נשלחות כלל.
  */
 
+/**
+ * שם הישות כפי שהפונקציה במסד מכירה אותו. קידוד דפדוף נקרא במסד `page_turn_coding`
+ * (מיגרציה 0008); שאר השמות זהים לשמות במודל.
+ */
+export type RpcEntity = Exclude<WriteOperation['entity'], 'pageTurnCoding'> | 'page_turn_coding';
+
 /** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
 export interface RpcOperation {
-  entity: WriteOperation['entity'];
+  entity: RpcEntity;
   kind: 'create' | 'update' | 'archive' | 'initialize';
   id?: string;
   version?: number;
@@ -40,6 +47,7 @@ export interface RpcChangeSet {
     recordings: string[];
     questionnaires: string[];
     tasks: string[];
+    pageTurnCodings: string[];
   };
 }
 
@@ -171,6 +179,20 @@ export function buildRpcChangeSet(
     recording_id: optionalRef(record.recordingId),
   });
 
+  // התנאי וגרסת הקידוד נקבעים ביצירה בלבד; המסד מגן עליהם מפני שינוי.
+  const pageTurnCodingValues = (record: PageTurnCoding) => {
+    const coder = researcher(record.coderId);
+    if (coder === null) throw new WriteError('unknown_reference', null, 'A coding without a coder');
+    return {
+      recording_id: optionalRef(record.recordingId),
+      direction: record.direction,
+      presented_open_at_middle: record.presentedOpenAtMiddle,
+      first_turn_time_ms: record.firstTurnTimeMs,
+      coder_member_id: coder,
+      coded_on: record.codedOn,
+    };
+  };
+
   const affected: RpcChangeSet['affected'] = {
     participants: [],
     sessions: [],
@@ -179,6 +201,7 @@ export function buildRpcChangeSet(
     recordings: [],
     questionnaires: [],
     tasks: [],
+    pageTurnCodings: [],
   };
 
   const rpcOperations = operations.map((operation): RpcOperation => {
@@ -262,6 +285,17 @@ export function buildRpcChangeSet(
       case 'task': {
         affected.tasks.push(target.id);
         return { entity: 'task', ...target, values: taskValues(operation.record) };
+      }
+      case 'pageTurnCoding': {
+        const values: Record<string, unknown> = pageTurnCodingValues(operation.record);
+        if (isCreate) {
+          values.condition_id = ref(operation.record.conditionId);
+          values.coding_version = operation.record.codingVersion;
+        } else {
+          values.archived = operation.record.archivedOn !== null;
+        }
+        affected.pageTurnCodings.push(target.id);
+        return { entity: 'page_turn_coding', ...target, values };
       }
     }
   });

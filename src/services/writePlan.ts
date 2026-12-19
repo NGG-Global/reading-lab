@@ -14,6 +14,7 @@ const ENTITY_LISTS = [
   ['recording', 'recordings'],
   ['questionnaire', 'questionnaires'],
   ['task', 'tasks'],
+  ['pageTurnCoding', 'pageTurnCodings'],
 ] as const satisfies readonly (readonly [WriteEntity, keyof DatasetChanges])[];
 
 /**

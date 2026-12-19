@@ -8,6 +8,9 @@ import type {
   IsoDate,
   LanguageExposure,
   MappingStatus,
+  OpenAtMiddle,
+  PageTurnCoding,
+  PageTurnDirection,
   Participant,
   ParticipantStatus,
   ParticipationStatus,
@@ -83,7 +86,16 @@ export const DEMO_SCENARIOS = {
   questionnaireScoresNotEntered: 23,
   corruptedRecordingAndFailedMapping: 24,
   noShow: 26,
+  /**
+   * קידודי דפדוף (H3), שמוחלים על מפגש שהושלם של ילד/ה שכבר מופיע/ה כאן: שני
+   * מקודדים לאותו תנאי (ללא הכרעה), ותנאי שבו לא היה דפדוף.
+   */
+  pageTurnTwoCoders: 16,
+  pageTurnNoTurn: 17,
 } as const;
+
+/** חלק המפגשים שהושלמו שיש להם קידוד דפדוף בנתוני ההדגמה. שרירותי. */
+const DEMO_PAGE_TURN_CODED_SHARE = 0.7;
 
 export interface DemoDatasetOptions {
   /** התאריך שביחס אליו נוצרים הנתונים. ברירת המחדל: היום. */
@@ -756,6 +768,99 @@ const TASK_TEMPLATES: readonly {
   { title: 'עדכון נוהל המיפוי לספרי המחקר', category: 'mapping', status: 'done', dueInDays: -12 },
 ];
 
+/* ---------- קידוד הדפדוף הראשון (H3) ---------- */
+
+const TURN_DIRECTIONS: readonly PageTurnDirection[] = ['left_to_right', 'right_to_left', 'assisted'];
+
+/**
+ * קידודי דפדוף סינתטיים. הכיוונים, המועדים ושיעור הקידוד שרירותיים לחלוטין ואינם
+ * משקפים תוצאות. נוצרים במחולל אקראי נפרד, כך ששאר ערכי ההדגמה אינם משתנים.
+ */
+function draftPageTurnCodings(
+  dataset: Pick<StudyDataset, 'sessions' | 'conditions' | 'recordings'>,
+  referenceDate: IsoDate,
+  random: SeededRandom,
+): PageTurnCoding[] {
+  const codings: PageTurnCoding[] = [];
+  const twoCodersChild = code('C', DEMO_SCENARIOS.pageTurnTwoCoders, 3);
+  const noTurnChild = code('C', DEMO_SCENARIOS.pageTurnNoTurn, 3);
+
+  for (const session of dataset.sessions) {
+    const date = session.experimentDate;
+    if (session.status !== 'completed' || date === null) continue;
+    // הקידוד נעשה אחרי המפגש: מפגשים מהימים האחרונים טרם קודדו.
+    if (diffInDays(date, referenceDate) < 3) continue;
+    const condition = dataset.conditions.find(
+      (candidate) => candidate.sessionId === session.id && candidate.type === 'fictional_script',
+    );
+    if (condition?.participation !== 'full' && condition?.participation !== 'partial') continue;
+    const recording = dataset.recordings.find(
+      (candidate) => candidate.conditionId === condition.id && candidate.availability === 'available',
+    );
+    const maxTimeMs =
+      recording?.durationSeconds === null || recording === undefined
+        ? 90_000
+        : Math.min(90_000, recording.durationSeconds * 1000 - 1000);
+
+    const add = (
+      direction: PageTurnDirection,
+      firstTurnTimeMs: number | null,
+      coderId: string,
+      daysAfter: number,
+      presentedOpenAtMiddle: OpenAtMiddle = 'yes',
+    ) => {
+      const codedOn = addDays(date, daysAfter);
+      codings.push({
+        id: code('PT', codings.length + 1, 3),
+        conditionId: condition.id,
+        recordingId: recording?.id ?? null,
+        direction,
+        presentedOpenAtMiddle,
+        firstTurnTimeMs: recording ? firstTurnTimeMs : null,
+        coderId,
+        codingVersion: '1',
+        codedOn: codedOn > referenceDate ? referenceDate : codedOn,
+        archivedOn: null,
+      });
+    };
+
+    if (session.childId === twoCodersChild) {
+      add('left_to_right', 14_250, 'RA-01', 2);
+      add('unclear', null, 'RA-02', 2);
+      continue;
+    }
+    if (session.childId === noTurnChild) {
+      add('no_turn', null, 'RA-03', 1);
+      continue;
+    }
+    if (random.next() >= DEMO_PAGE_TURN_CODED_SHARE) continue;
+
+    const direction = random.weighted<PageTurnDirection>([
+      ['left_to_right', 50],
+      ['right_to_left', 25],
+      ['no_turn', 10],
+      ['assisted', 8],
+      ['unclear', 7],
+    ]);
+    const firstTurnTimeMs =
+      TURN_DIRECTIONS.includes(direction) && maxTimeMs > 3000
+        ? random.int(3000, maxTimeMs)
+        : null;
+    add(
+      direction,
+      firstTurnTimeMs,
+      DEMO_RESEARCHER_IDS[random.int(0, DEMO_RESEARCHER_IDS.length - 1)] ?? 'RA-01',
+      random.int(1, 6),
+      random.weighted<OpenAtMiddle>([
+        ['yes', 85],
+        ['unknown', 10],
+        ['no', 5],
+      ]),
+    );
+  }
+  return codings;
+}
+
 /** יוצר מערך נתוני הדגמה סינתטי ודטרמיניסטי (אותו קלט מניב תמיד אותו פלט). */
 export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyDataset {
   const referenceDate = options.referenceDate ?? toIsoDate(new Date());
@@ -900,6 +1005,12 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     }
   }
 
+  const pageTurnCodings = draftPageTurnCodings(
+    { sessions, conditions, recordings },
+    referenceDate,
+    createSeededRandom((options.seed ?? DEMO_SEED) + 1),
+  );
+
   const tasks: ResearchTask[] = TASK_TEMPLATES.map((template, index) => ({
     id: code('T', index + 1, 3),
     title: template.title,
@@ -925,6 +1036,7 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     recordings,
     questionnaires,
     tasks,
+    pageTurnCodings,
   };
 }
 

@@ -9,6 +9,7 @@ import { LtrText } from '../ui/LtrText';
 import { Modal } from '../ui/Modal';
 import { getTabId, getTabPanelId, Tabs } from '../ui/Tabs';
 import { GeneralDetailsTab } from './GeneralDetailsTab';
+import { PageTurnCodingTab } from './PageTurnCodingTab';
 import { ProcessingTab } from './ProcessingTab';
 import { QuestionnaireTab } from './QuestionnaireTab';
 import { RecordingsTab } from './RecordingsTab';
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'recordings', label: 'הקלטות' },
   { id: 'questionnaire', label: 'שאלון CDI-III' },
   { id: 'processing', label: 'עיבוד נתונים' },
+  { id: 'pageTurn', label: 'קידוד דפדוף' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -36,7 +38,7 @@ interface ParticipantDetailPanelProps {
 }
 
 /**
- * סביבת העבודה של נבדק/ת: חלונית רחבה עם חמש לשוניות. הנבדק/ת שנבחר/ה נשמר/ת
+ * סביבת העבודה של נבדק/ת: חלונית רחבה עם שש לשוניות. הנבדק/ת שנבחר/ה נשמר/ת
  * במצב הרכיב בלבד ואינו/ה מופיע/ה בכתובת העמוד.
  */
 export function ParticipantDetailPanel({
@@ -145,6 +147,15 @@ export function ParticipantDetailPanel({
         ) : null}
         {activeTab === 'processing' ? (
           <ProcessingTab row={row} view={view} onSelectSession={selectSession} />
+        ) : null}
+        {activeTab === 'pageTurn' ? (
+          <PageTurnCodingTab
+            dataset={dataset}
+            row={row}
+            view={view}
+            researcherIds={researcherIds}
+            onSelectSession={selectSession}
+          />
         ) : null}
       </div>
       {dialog}

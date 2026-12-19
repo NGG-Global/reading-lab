@@ -204,6 +204,7 @@ function databaseTables() {
       { id: 'task-01', ...inStudy, title: 'בדיקת איכות', category: 'quality_review', status: 'open', due_on: null, assignee_member_id: MEMBERSHIP_ID, participant_id: 'part-01', recording_id: null, archived_at: null },
       { id: 'task-02', ...inStudy, title: 'משימה בארכיון', category: 'mapping', status: 'done', due_on: null, assignee_member_id: null, participant_id: null, recording_id: null, archived_at: '2026-12-01T00:00:00Z' },
     ],
+    page_turn_codings: [] as ({ id: string } & Record<string, unknown>)[],
   };
 }
 
@@ -281,12 +282,99 @@ describe('SupabaseStudyRepository', () => {
         'stories',
         'study_members',
         'tasks',
-      ].flatMap((table) => [table, table]),
+      ]
+        .flatMap((table) => [table, table])
+        // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
+        .concat('page_turn_codings')
+        .sort(),
     );
     for (const call of tableReads) {
       expect(call.filters).toContainEqual(['eq', 'study_id', STUDY_ID]);
     }
     expect(fake.calls.find((call) => call.table === 'participants')?.columns).toBe(COLUMNS.participants);
+  });
+
+  it('loads page-turn codings with the coder code, keeping archived codings with their date', async () => {
+    const tables = databaseTables();
+    const fictional = (id: string, sessionId: string) => ({
+      id,
+      study_id: STUDY_ID,
+      version: 1,
+      session_id: sessionId,
+      condition_type: 'fictional_script',
+      story_id: null,
+      printed_language: null,
+      presentation_order: null,
+      participation: 'unknown',
+      spreads_presented: null,
+      interruption_reason: null,
+    });
+    tables.experimental_conditions.push(fictional('cond-03', 'sess-01'), fictional('cond-04', 'sess-02'));
+    const coding = (id: string, conditionId: string, values: Record<string, unknown>) => ({
+      id,
+      study_id: STUDY_ID,
+      version: 1,
+      condition_id: conditionId,
+      recording_id: null,
+      direction: 'left_to_right',
+      presented_open_at_middle: 'unknown',
+      first_turn_time_ms: null,
+      coder_member_id: MEMBERSHIP_ID,
+      coding_version: '1',
+      coded_on: '2026-11-05',
+      archived_at: null,
+      ...values,
+    });
+    tables.page_turn_codings.push(
+      coding('code-01', 'cond-03', { recording_id: 'rec-01', first_turn_time_ms: 0, version: 3 }),
+      coding('code-02', 'cond-03', {
+        direction: 'unclear',
+        coder_member_id: 'member-02',
+        archived_at: '2026-12-01T12:00:00Z',
+      }),
+      // קידוד של מפגש בארכיון אינו נטען, כמו התנאי שלו.
+      coding('code-03', 'cond-04', {}),
+    );
+    const { repository } = setup({ tables });
+    const snapshot = await repository.getSnapshot();
+
+    expect(snapshot.dataset.pageTurnCodings).toEqual([
+      {
+        id: 'code-01',
+        conditionId: 'cond-03',
+        recordingId: 'rec-01',
+        direction: 'left_to_right',
+        presentedOpenAtMiddle: 'unknown',
+        // אפס הוא זמן אמיתי (תחילת ההקלטה), לא ערך חסר.
+        firstTurnTimeMs: 0,
+        coderId: 'RA-01',
+        codingVersion: '1',
+        codedOn: '2026-11-05',
+        archivedOn: null,
+      },
+      expect.objectContaining({ id: 'code-02', coderId: 'member-02', archivedOn: '2026-12-01' }),
+    ]);
+    expect(snapshot.versions['code-01']).toBe(3);
+  });
+
+  it('refuses to load a page-turn coding with a direction outside the model', async () => {
+    const tables = databaseTables();
+    tables.page_turn_codings.push({
+      id: 'code-09',
+      study_id: STUDY_ID,
+      version: 1,
+      condition_id: 'cond-01',
+      recording_id: null,
+      direction: 'not_reviewed',
+      presented_open_at_middle: 'unknown',
+      first_turn_time_ms: null,
+      coder_member_id: MEMBERSHIP_ID,
+      coding_version: '1',
+      coded_on: '2026-11-05',
+      archived_at: null,
+    });
+    const { repository } = setup({ tables });
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'unexpected' });
   });
 
   it('reads past the server row limit instead of truncating silently', async () => {

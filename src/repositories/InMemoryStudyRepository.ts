@@ -23,14 +23,15 @@ import type {
 } from './StudyRepository';
 import { WriteError } from './WriteError';
 
-const LIST_OF: Record<WriteEntity, 'participants' | 'sessions' | 'conditions' | 'recordings' | 'questionnaires' | 'tasks'> = {
+const LIST_OF = {
   participant: 'participants',
   session: 'sessions',
   condition: 'conditions',
   recording: 'recordings',
   questionnaire: 'questionnaires',
   task: 'tasks',
-};
+  pageTurnCoding: 'pageTurnCodings',
+} as const satisfies Record<WriteEntity, keyof DatasetChanges & keyof StudyDataset>;
 
 /** שמות השדות שערכם השתנה בין שתי גרסאות של רשומה (ללא הערכים עצמם). */
 function changedFields(before: object | undefined, after: object): string[] {
@@ -51,6 +52,7 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.recordings,
     ...dataset.questionnaires,
     ...dataset.tasks,
+    ...dataset.pageTurnCodings,
   ].map((record) => record.id);
 }
 

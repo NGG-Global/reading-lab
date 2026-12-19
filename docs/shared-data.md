@@ -112,6 +112,10 @@ never overwrite the result of a newer save.
   have no `INSERT` on `experimental_conditions`.
 - Archiving and restoring still go through the `guard_archive` trigger: admin
   only, with the server's time and actor.
+- Migration 0008 adds the entity `page_turn_coding` (Phase 11). Its updates,
+  like participant updates, must state `archived`; the condition and the coding
+  version are written on creation only. The application's `pageTurnCoding`
+  entity is sent under that name (`RpcEntity`).
 
 It is the one function in the `public` schema. That is a deliberate exception to
 the rule that functions live in `private`: a function must be in an exposed
@@ -196,11 +200,12 @@ database enforces the same rules independently.
 | Create and update participants, sessions, conditions, recordings, CDI-III, tasks | – | ✓ | ✓ | – |
 | Quality review and quality flags in the recording drawer (Phase 9B) | – | ✓ | ✓ | – |
 | Classify a recording by condition in the recording drawer (Phase 10A) | – | ✓ | ✓ | – |
+| Add and correct page-turn codings in the participant card (Phase 11) | – | ✓ | ✓ | – |
 | Discover Pupil Cloud recordings and import references (Phase 10A; import only in a study classified `study`) | – | ✓ | ✓ | – |
 | Run the Pupil Cloud connection test (Phase 9C, `canTestIntegrations`) | – | – | ✓ | – |
 | Read a record's audit history | – | – | ✓ | – |
 | Import new records from CSV | – | ✓ | ✓ | – |
-| Archive / restore participants, archive recording references | – | – | ✓ | – |
+| Archive / restore participants, archive recording references and page-turn codings | – | – | ✓ | – |
 | Export, backup, restore, undo, demo data | – | – | – | – |
 
 Export, backup, restore and undo exist in the demo workspace only. In the

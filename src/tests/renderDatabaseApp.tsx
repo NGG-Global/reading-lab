@@ -176,6 +176,26 @@ export class FakeDatabase {
     return this.store.save(operations);
   }
 
+  /**
+   * האם הפעולות מעבירות לארכיון (או מחזירות ממנו) נבדק/ת או קידוד דפדוף. במסד
+   * האמיתי `private.guard_archive` מתיר זאת למנהלי מחקר בלבד.
+   */
+  async changesArchiveState(operations: readonly WriteOperation[]): Promise<boolean> {
+    const dataset = await this.store.getDataset();
+    if (!dataset) return false;
+    const stored = new Map<string, string | null>();
+    for (const record of [...dataset.participants, ...dataset.pageTurnCodings]) {
+      stored.set(record.id, record.archivedOn);
+    }
+    return operations.some(
+      (operation) =>
+        operation.kind === 'update' &&
+        (operation.entity === 'participant' || operation.entity === 'pageTurnCoding') &&
+        stored.has(operation.record.id) &&
+        (stored.get(operation.record.id) ?? null) !== operation.record.archivedOn,
+    );
+  }
+
   async snapshot(): Promise<StudySnapshot> {
     const snapshot = await this.store.getSnapshot();
     if (!snapshot) throw new AccessError('unexpected');
@@ -288,7 +308,8 @@ export class FakeStudyRepository implements SessionScopedStudyRepository {
       if (this.scope.role === 'viewer') throw new WriteError('forbidden');
       if (
         this.scope.role !== 'admin' &&
-        operations.some((operation) => operation.kind === 'archive')
+        (operations.some((operation) => operation.kind === 'archive') ||
+          (await this.database.changesArchiveState(operations)))
       ) {
         throw new WriteError('forbidden');
       }

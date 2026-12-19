@@ -3,6 +3,7 @@ import type {
   ChildParticipant,
   CounterbalancingOrder,
   ExperimentalCondition,
+  PageTurnCoding,
   Questionnaire,
   Recording,
   Session,
@@ -156,7 +157,29 @@ export function datasetOf(parts: Partial<StudyDataset> = {}): StudyDataset {
     recordings: [],
     questionnaires: [],
     tasks: [],
+    pageTurnCodings: [],
     ...parts,
+  };
+}
+
+/** קידוד דפדוף (H3) של תנאי הכתב המומצא, בערכים פשוטים לבדיקה. */
+export function pageTurnCoding(
+  id: string,
+  conditionId: string,
+  overrides: Partial<PageTurnCoding> = {},
+): PageTurnCoding {
+  return {
+    id,
+    conditionId,
+    recordingId: null,
+    direction: 'left_to_right',
+    presentedOpenAtMiddle: 'yes',
+    firstTurnTimeMs: null,
+    coderId: 'RA-01',
+    codingVersion: '1',
+    codedOn: '2026-12-10',
+    archivedOn: null,
+    ...overrides,
   };
 }
 

@@ -1,5 +1,6 @@
 import type { DataOrigin, IsoDate, ParticipationStatus } from './common';
 import type { ExperimentalCondition } from './condition';
+import type { PageTurnCoding } from './pageTurn';
 import type { Participant } from './participant';
 import type { ConditionType, Story } from './protocol';
 import type { Questionnaire } from './questionnaire';
@@ -20,6 +21,8 @@ export interface StudyDataset {
   recordings: Recording[];
   questionnaires: Questionnaire[];
   tasks: ResearchTask[];
+  /** קידודי הדפדוף הראשון (H3), כולל קידודים שהועברו לארכיון. */
+  pageTurnCodings: PageTurnCoding[];
 }
 
 /**
@@ -121,6 +124,10 @@ export type DataIssueCode =
   | 'duplicate_condition_record'
   | 'recording_condition_mismatch'
   | 'questionnaire_session_mismatch'
+  /** קידוד דפדוף של תנאי שאינו תנאי הכתב המומצא. */
+  | 'page_turn_condition_mismatch'
+  /** קידוד דפדוף שההקלטה שלו אינה מסווגת לתנאי שקודד. */
+  | 'page_turn_recording_mismatch'
   | 'invalid_value'
   | 'inconsistent_status';
 
@@ -131,7 +138,8 @@ export type DataEntity =
   | 'condition'
   | 'recording'
   | 'questionnaire'
-  | 'task';
+  | 'task'
+  | 'page_turn_coding';
 
 export interface DataIssue {
   code: DataIssueCode;

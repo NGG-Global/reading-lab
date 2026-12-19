@@ -52,6 +52,7 @@ import {
   child,
   conditionsFor,
   datasetOf,
+  pageTurnCoding,
   questionnaire,
   recording,
   session,
@@ -984,7 +985,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 4, '1', '2', '3', null, undefined]) {
+    for (const schemaVersion of [0, 5, '1', '2', '3', '4', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1004,9 +1005,10 @@ describe('JSON backup', () => {
     });
     const v1 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
       schemaVersion: number;
-      dataset: { tasks: Record<string, unknown>[] };
+      dataset: { tasks: Record<string, unknown>[]; pageTurnCodings?: unknown };
     };
     v1.schemaVersion = 1;
+    delete v1.dataset.pageTurnCodings;
     for (const task of v1.dataset.tasks) {
       delete task.assigneeId;
       delete task.participantId;
@@ -1034,14 +1036,80 @@ describe('JSON backup', () => {
 
     const v2 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
       schemaVersion: number;
-      dataset: { recordings: Record<string, unknown>[] };
+      dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown };
     };
     v2.schemaVersion = 2;
+    delete v2.dataset.pageTurnCodings;
     // קובץ מגרסה 2 עם השדה החדש אינו תקין: הגרסה לא הכירה אותו.
     expect(parseBackup(JSON.stringify(v2))).toMatchObject({ ok: false, error: 'invalid_structure' });
     for (const entry of v2.dataset.recordings) delete entry.recordedAt;
     const older = parseBackup(JSON.stringify(v2));
     expect(older.ok && older.dataset.recordings[0]?.recordedAt).toBeNull();
+  });
+
+  it('keeps page-turn codings in version 4, and reads version 3 without any', () => {
+    const conditions = conditionsFor('S-1', 'A');
+    const fictional = conditions.find((condition) => condition.type === 'fictional_script');
+    if (!fictional) throw new Error('fixture without a fictional-script condition');
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S-1', 'RL-C-001')],
+      conditions,
+      recordings: [recording('R-1', 'S-1', fictional.id)],
+      pageTurnCodings: [
+        pageTurnCoding('RL-PT-001', fictional.id, { recordingId: 'R-1', firstTurnTimeMs: 12_500 }),
+        pageTurnCoding('RL-PT-002', fictional.id, {
+          direction: 'no_turn',
+          coderId: 'RA-02',
+          archivedOn: '2026-12-12',
+        }),
+      ],
+    });
+    const current = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(current).toMatchObject({ ok: true, issues: [] });
+    expect(current.ok && current.dataset.pageTurnCodings).toEqual(dataset.pageTurnCodings);
+
+    const v3 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
+      schemaVersion: number;
+      dataset: { pageTurnCodings?: unknown };
+    };
+    v3.schemaVersion = 3;
+    // גרסה 3 לא הכירה קידודי דפדוף: קובץ שכולל אותם אינו תקין.
+    expect(parseBackup(JSON.stringify(v3))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    delete v3.dataset.pageTurnCodings;
+    const older = parseBackup(JSON.stringify(v3));
+    expect(older.ok && older.dataset.pageTurnCodings).toEqual([]);
+  });
+
+  it('rejects a page-turn coding with a value outside the model', () => {
+    const conditions = conditionsFor('S-1', 'A');
+    const base = createBackup(
+      datasetOf({
+        participants: [child('RL-C-001')],
+        sessions: [session('S-1', 'RL-C-001')],
+        conditions,
+        pageTurnCodings: [pageTurnCoding('RL-PT-001', at(conditions, 0).id)],
+      }),
+      exportedAt,
+    );
+    for (const change of [
+      { direction: 'not_reviewed' },
+      { direction: 'up' },
+      { firstTurnTimeMs: -1 },
+      { firstTurnTimeMs: 1.5 },
+      { presentedOpenAtMiddle: 'maybe' },
+      { codingVersion: '' },
+      { note: 'free text' },
+    ]) {
+      const draft = structuredClone(base) as unknown as {
+        dataset: { pageTurnCodings: Record<string, unknown>[] };
+      };
+      Object.assign(at(draft.dataset.pageTurnCodings, 0), change);
+      expect(parseBackup(JSON.stringify(draft))).toMatchObject({
+        ok: false,
+        error: 'invalid_structure',
+      });
+    }
   });
 
   it('rejects a recording start time that is not an RFC 3339 instant', () => {

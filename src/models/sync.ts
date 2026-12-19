@@ -1,5 +1,6 @@
 import type { RecordVersions } from './changes';
 import type { ExperimentalCondition } from './condition';
+import type { PageTurnCoding } from './pageTurn';
 import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
@@ -29,6 +30,7 @@ export interface WritableRecords {
   recording: Recording;
   questionnaire: Questionnaire;
   task: ResearchTask;
+  pageTurnCoding: PageTurnCoding;
 }
 
 export type WriteEntity = keyof WritableRecords;

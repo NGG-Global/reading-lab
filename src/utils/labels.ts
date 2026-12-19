@@ -16,6 +16,8 @@ import type {
   InterruptionReason,
   MappingErrorCode,
   MappingStatus,
+  OpenAtMiddle,
+  PageTurnDirection,
   ParticipantRole,
   ParticipantStatus,
   ParticipationStatus,
@@ -247,6 +249,8 @@ export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
   duplicate_condition_record: 'רשומה כפולה לאותו תנאי',
   recording_condition_mismatch: 'הקלטה משויכת לתנאי של מפגש אחר',
   questionnaire_session_mismatch: 'שאלון משויך למפגש של ילד/ה אחר/ת',
+  page_turn_condition_mismatch: 'קידוד דפדוף של תנאי שאינו הכתב המומצא',
+  page_turn_recording_mismatch: 'קידוד דפדוף שההקלטה שלו אינה מסווגת לתנאי שקודד',
   invalid_value: 'ערך שאינו תקין',
   inconsistent_status: 'סטטוסים שאינם מתיישבים זה עם זה',
 };
@@ -372,6 +376,12 @@ export const VALIDATION_ERROR_LABELS: Record<ValidationErrorCode, string> = {
   percent_total: 'סכום אחוזי החשיפה חייב להיות 100, או פחות כאשר חלק מהאחוזים לא דווחו.',
   duplicate_language: 'השפה כבר מופיעה ברשימה.',
   unknown_researcher: 'הקוד אינו של חוקר/ת פעיל/ה במחקר. יש לבחור קוד מהרשימה.',
+  recording_not_in_condition:
+    'ההקלטה אינה מסווגת לתנאי הכתב המומצא של מפגש זה. יש לבחור הקלטה מהרשימה, או לסווג אותה תחילה בעמוד ההקלטות.',
+  invalid_time:
+    'יש להזין מועד בשניות (12.5), בדקות ושניות (1:05.250) או בשעות, דקות ושניות (1:02:03), או להשאיר ריק אם אינו ידוע.',
+  time_not_applicable: 'כשלא היה דפדוף אין מועד אירוע. יש להשאיר את השדה ריק.',
+  time_requires_recording: 'מועד האירוע נמדד מתחילת הקלטה. יש לבחור את ההקלטה, או להשאיר את המועד ריק.',
 };
 
 /** שמות השדות המותרים לייבוא, כפי שהם מופיעים בגיליון של המעבדה. */
@@ -784,4 +794,19 @@ export const ONBOARDING_RECORDING_STATE_LABELS: Record<OnboardingRecordingState,
 export const RECORDING_CLASSIFICATION_LABELS: Record<RecordingClassification, string> = {
   classified: 'סווגה',
   awaiting: 'ממתינה לסיווג ספר',
+};
+
+/** כיוון הדפדוף העצמאי הראשון (H3), מנקודת המבט של הילד/ה. */
+export const PAGE_TURN_DIRECTION_LABELS: Record<PageTurnDirection, string> = {
+  left_to_right: 'משמאל לימין',
+  right_to_left: 'מימין לשמאל',
+  no_turn: 'לא היה דפדוף',
+  assisted: 'דפדוף בסיוע',
+  unclear: 'לא ברור',
+};
+
+export const OPEN_AT_MIDDLE_LABELS: Record<OpenAtMiddle, string> = {
+  yes: 'כן',
+  no: 'לא',
+  unknown: 'לא תועד',
 };

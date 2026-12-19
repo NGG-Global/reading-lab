@@ -16,6 +16,7 @@ import {
   type QueryResponse,
   type RpcCall,
 } from './fakeSupabase';
+import { pageTurnCoding } from './fixtures';
 
 /*
  * שמירה דרך הפונקציה save_study_changes, מול שרת מדומה. השרת המדומה מיישם את
@@ -70,6 +71,7 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     ],
     questionnaires: [],
     tasks: [],
+    page_turn_codings: [],
   };
 }
 
@@ -80,6 +82,7 @@ const TABLE_OF: Record<string, string> = {
   recording: 'recordings',
   questionnaire: 'questionnaires',
   task: 'tasks',
+  page_turn_coding: 'page_turn_codings',
 };
 
 /** שרת מדומה של פונקציית השמירה: הכול או כלום, עם בדיקת גרסאות. */
@@ -393,6 +396,84 @@ describe('SupabaseStudyRepository – saving', () => {
     // מועד ההתחלה מגיע מ-Pupil Cloud בלבד: עדכון אינו שולח אותו.
     expect(update?.values).not.toHaveProperty('recorded_at');
     expect(update?.values).not.toHaveProperty('session_id');
+  });
+
+  it('saves a page-turn coding: condition and coding version on creation only, the coder as a membership', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const fictional = uuid(4);
+    const coding = pageTurnCoding('RL-PT-001', fictional, {
+      recordingId: RECORDING,
+      firstTurnTimeMs: 14250,
+      coderId: 'RA-02',
+    });
+
+    const receipt = await repository.save([{ kind: 'create', entity: 'pageTurnCoding', record: coding }]);
+    const id = receipt.createdIds['RL-PT-001'];
+    expect(id).toBe(uuid(101));
+    expect(fake.rpcCalls[0]?.args.p_operations).toEqual([
+      {
+        entity: 'page_turn_coding',
+        kind: 'create',
+        id,
+        values: {
+          condition_id: fictional,
+          coding_version: '1',
+          recording_id: RECORDING,
+          direction: 'left_to_right',
+          presented_open_at_middle: 'yes',
+          first_turn_time_ms: 14250,
+          coder_member_id: 'member-02',
+          coded_on: '2026-12-10',
+        },
+      },
+    ]);
+    const stored = (await repository.getSnapshot()).dataset.pageTurnCodings;
+    expect(stored).toEqual([{ ...coding, id }]);
+
+    // עדכון: מצב הארכיון נשלח תמיד; התנאי וגרסת הקידוד אינם נשלחים.
+    const before = fake.calls.length;
+    await repository.save([
+      {
+        kind: 'update',
+        entity: 'pageTurnCoding',
+        record: { ...coding, id: id ?? '', direction: 'unclear', firstTurnTimeMs: null },
+        expectedVersion: 1,
+      },
+    ]);
+    expect(fake.rpcCalls[1]?.args.p_operations).toEqual([
+      {
+        entity: 'page_turn_coding',
+        kind: 'update',
+        id,
+        version: 1,
+        values: {
+          recording_id: RECORDING,
+          direction: 'unclear',
+          presented_open_at_middle: 'yes',
+          first_turn_time_ms: null,
+          coder_member_id: 'member-02',
+          coded_on: '2026-12-10',
+          archived: false,
+        },
+      },
+    ]);
+    const reads = fake.calls.slice(before).filter((call) => !call.single);
+    expect(reads.map((call) => call.table)).toEqual(['page_turn_codings']);
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.versions[id ?? '']).toBe(2);
+    expect(snapshot.dataset.pageTurnCodings[0]?.direction).toBe('unclear');
+  });
+
+  it('rejects a page-turn coding by a coder who is not a member of the study before sending anything', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    await expect(
+      repository.save([
+        { kind: 'create', entity: 'pageTurnCoding', record: pageTurnCoding('RL-PT-001', uuid(4), { coderId: 'RA-99' }) },
+      ]),
+    ).rejects.toMatchObject({ reason: 'unknown_reference' });
+    expect(fake.rpcCalls).toEqual([]);
   });
 
   it('archives a recording reference instead of deleting it', async () => {

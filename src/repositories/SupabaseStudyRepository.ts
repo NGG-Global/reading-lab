@@ -384,8 +384,18 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
           .limit(pageSize);
       });
 
-    const [study, members, stories, participants, sessions, conditions, recordings, questionnaires, tasks] =
-      await Promise.all([
+    const [
+      study,
+      members,
+      stories,
+      participants,
+      sessions,
+      conditions,
+      recordings,
+      questionnaires,
+      tasks,
+      pageTurnCodings,
+    ] = await Promise.all([
         studyResult,
         table('study_members', COLUMNS.studyMembers),
         table('stories', COLUMNS.stories),
@@ -395,6 +405,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('recordings', COLUMNS.recordings),
         table('questionnaires', COLUMNS.questionnaires),
         table('tasks', COLUMNS.tasks),
+        table('page_turn_codings', COLUMNS.pageTurnCodings),
       ]);
 
     if (study.error) throw classifyDataApiError(study.error, study.status);
@@ -417,6 +428,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         recordings: byId(recordings, 'recordings'),
         questionnaires: byId(questionnaires, 'questionnaires'),
         tasks: byId(tasks, 'tasks'),
+        page_turn_codings: byId(pageTurnCodings, 'page_turn_codings'),
       },
     };
     this.applyCache(cache);
@@ -435,6 +447,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         recordings: [...cache.tables.recordings.values()],
         questionnaires: [...cache.tables.questionnaires.values()],
         tasks: [...cache.tables.tasks.values()],
+        pageTurnCodings: [...cache.tables.page_turn_codings.values()],
       },
       this.today(),
     );
@@ -541,6 +554,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('recordings', 'id', affected.recordings),
       select('questionnaires', 'id', affected.questionnaires),
       select('tasks', 'id', affected.tasks),
+      select('page_turn_codings', 'id', affected.pageTurnCodings),
     ];
     const results = await Promise.all(requests);
     const cache = this.cache;

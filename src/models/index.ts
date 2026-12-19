@@ -4,6 +4,7 @@ export type * from './common';
 export type * from './condition';
 export type * from './history';
 export type * from './importing';
+export type * from './pageTurn';
 export type * from './participant';
 export type * from './protocol';
 export type * from './pupilCloud';

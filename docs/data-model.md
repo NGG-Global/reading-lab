@@ -37,6 +37,8 @@ erDiagram
     SESSION |o--o{ QUESTIONNAIRE : "sessionId (optional)"
     CONDITION |o--o{ RECORDING : "conditionId (optional)"
     STORY |o--o{ CONDITION : "storyId (optional)"
+    CONDITION ||--o{ PAGE_TURN_CODING : "conditionId (fictional script only)"
+    RECORDING |o--o{ PAGE_TURN_CODING : "recordingId (optional)"
 
     CHILD {
         string id PK "internal identifier"
@@ -111,6 +113,18 @@ erDiagram
         string id PK
         string titleHe
         string titleEn "configurable"
+    }
+    PAGE_TURN_CODING {
+        string id PK
+        string conditionId FK "fictional-script condition"
+        string recordingId FK "nullable"
+        enum direction "left_to_right, right_to_left, no_turn, assisted, unclear"
+        enum presentedOpenAtMiddle "yes, no, unknown"
+        int firstTurnTimeMs "nullable"
+        string coderId "researcher code"
+        string codingVersion
+        date codedOn
+        date archivedOn "nullable"
     }
 ```
 
@@ -259,6 +273,49 @@ version). The audit log stores column names, never values.
 - `completedOn` is kept only for a completed questionnaire. A completed
   questionnaire without a date means the date is unknown; a date on a
   questionnaire that was not completed is reported as a data issue.
+
+### Page-turn coding (H3, Phase 11)
+
+The raw coding of hypothesis H3
+([`research-analysis-specification.md`](research-analysis-specification.md),
+section 4): the physical direction of the child's **first independent page
+turn** in the fictional-script book, from the child's viewpoint. Models in
+`models/pageTurn.ts`, rules in `services/pageTurnCoding.ts`, the form in
+`services/pageTurnCodingEditing.ts`.
+
+- **Raw data only.** A `PageTurnCoding` stores what a human coder observed:
+  `direction` (`left_to_right`, `right_to_left`, `no_turn`, `assisted`,
+  `unclear`), whether the book was presented open at the middle
+  (`yes`/`no`/`unknown`), the event time in milliseconds from the start of the
+  recording (`null` when unknown), the recording that was watched (optional),
+  the coder's researcher code, the coding date and the **coding version**.
+- **`not_reviewed` is not stored.** A condition without an active coding is
+  "not reviewed" (`summarizePageTurnCoding`). Nothing is created by default.
+- **The derived value is never stored.** `hebrew_consistent` is computed by
+  `deriveHebrewConsistent` from the direction and the convention of the coding
+  version: version 1 maps `left_to_right` → 1, `right_to_left` → 0, everything
+  else → missing (`null`). A future protocol change adds a version; existing
+  codings keep the version they were created with and are derived by it. An
+  unknown version derives nothing.
+- **One condition, several codings.** A second coder adds a second coding.
+  Several active codings are shown side by side as `multiple`; the application
+  neither chooses one nor merges them, and the derived value of the condition
+  stays undecided until the research team decides (inter-rater reliability is
+  open question 7 of the specification).
+- **Only the fictional-script condition is coded**, and the recording, when
+  given, must belong to the same session. The form offers only recordings
+  classified to that condition. An event time requires a recording and is not
+  allowed for `no_turn`.
+- **Archived, never deleted.** An archived coding keeps `archivedOn`, stays in
+  the dataset and in backups, and is no longer active. In the database only
+  administrators archive. The condition and the coding version cannot change
+  after creation.
+- **Not implemented:** eligibility for H3 (open question 6 of the
+  specification), the H3 export, any count or share of directions on screen.
+- Reclassifying a recording after it was coded is not blocked; it is reported
+  by `validateDataset` (`page_turn_recording_mismatch`), like a coding of a
+  condition that is not the fictional-script one
+  (`page_turn_condition_mismatch`).
 
 ### Null is not zero
 
@@ -507,11 +564,12 @@ exports, is available in the demo workspace only.
 
 ### JSON backup
 
-`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 3,
-exportedAt, dataset }`. Version 3 adds `recordedAt` to recordings; version 2
-added the assignee and the child and recording links of tasks. Version 2 and 1
-files are still accepted: their recordings are read with `recordedAt: null`, and
-version 1 tasks without links. A version 2 file that carries `recordedAt` is
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 4,
+exportedAt, dataset }`. Version 4 adds `pageTurnCodings`; version 3 added
+`recordedAt` to recordings; version 2 added the assignee and the child and
+recording links of tasks. Versions 3, 2 and 1 are still accepted: they are read
+without page-turn codings, versions 2 and 1 with `recordedAt: null`, and
+version 1 tasks without links. An older file that carries a newer field is
 rejected (unknown key). Restoring validates the whole file against a strict Zod
 schema of the permitted model before anything is loaded:
 
@@ -547,6 +605,11 @@ condition without a recording, missing, untransferred and corrupted files, a
 failed mapping, two protocol deviations, a child without a questionnaire record,
 unknown sex and unreported exposure percentages, an undocumented session,
 cancellations, a questionnaire score of zero and scores that were not entered.
+Since Phase 11 it also contains raw page-turn codings for about 70% of the
+completed sessions in which the fictional-script book was presented, including a
+condition coded by two coders with different directions and a condition without
+a page turn. The codings use a separate random sequence, so the rest of the
+demo data is unchanged.
 
 All demo values – ages, durations, spread counts, questionnaire scores,
 researcher identifiers and versions – are arbitrary. They say nothing about the
@@ -638,6 +701,13 @@ These points were decided provisionally and should be confirmed:
     one session; "כן" creates a completed CDI-III record only when none exists,
     and replacing a "sent" or "not sent" record with "completed" is a conflict
     for the researcher to decide; the default mode remains create-only.
+28. **Page-turn coding (Phase 11).** The direction convention of version 1
+    (left to right = 1), coding only the fictional-script condition, several
+    active codings left undecided, an event time with millisecond precision
+    measured from the start of the recording, the default coder (the signed-in
+    researcher) and the absence of eligibility rules. See
+    [`research-analysis-specification.md`](research-analysis-specification.md),
+    sections 4 and 9.
 
 ## מילון נתונים
 
@@ -779,6 +849,24 @@ These points were decided provisionally and should be confirmed:
 
 הציונים נשמרים כפי שהוזנו. המערכת אינה מחשבת ציונים, אינה מגדירה ציון מרבי ואינה
 כוללת נורמות או אחוזונים. ציון אפס הוא תוצאה; ציון שלא הוזן נשמר כ-`null`.
+
+### קידוד דפדוף – `PageTurnCoding`
+
+| שדה                     | סוג              | חובה | תיאור                                                                                   |
+| ----------------------- | ---------------- | ---- | --------------------------------------------------------------------------------------- |
+| `id`                    | מחרוזת           | כן   | מזהה הקידוד, למשל `RL-PT-014`.                                                          |
+| `conditionId`           | מחרוזת           | כן   | תנאי הכתב המומצא של המפגש. אינו משתנה לאחר היצירה.                                      |
+| `recordingId`           | מחרוזת או `null` | לא   | ההקלטה שנצפתה; הקלטה של אותו מפגש בלבד.                                                 |
+| `direction`             | ערך מרשימה       | כן   | `left_to_right`, `right_to_left`, `no_turn`, `assisted`, `unclear`. מנקודת המבט של הילד/ה. |
+| `presentedOpenAtMiddle` | ערך מרשימה       | כן   | `yes`, `no`, `unknown` – האם הספר הוגש פתוח באמצע.                                      |
+| `firstTurnTimeMs`       | מספר או `null`   | לא   | מועד הדפדוף באלפיות שנייה מתחילת ההקלטה. מחייב הקלטה; אין מועד כשלא היה דפדוף.          |
+| `coderId`               | מחרוזת           | כן   | קוד החוקר/ת שקידד/ה.                                                                    |
+| `codingVersion`         | מחרוזת           | כן   | גרסת הקידוד; קובעת את המוסכמה לגזירת `hebrew_consistent`. אינה משתנה לאחר היצירה.        |
+| `codedOn`               | תאריך            | כן   | תאריך הקידוד.                                                                           |
+| `archivedOn`            | תאריך או `null`  | לא   | תאריך ההעברה לארכיון. קידוד בארכיון נשמר ואינו נספר.                                    |
+
+"טרם קודד" אינו ערך שנשמר: זהו מצב של תנאי ללא קידוד פעיל. `hebrew_consistent`
+אינו שדה: הוא נגזר בתצוגה לפי גרסת הקידוד, ואינו נשמר.
 
 ### ספר סיפור – `Story`
 

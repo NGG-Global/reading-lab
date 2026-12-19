@@ -14,7 +14,15 @@ export type ValidationErrorCode =
   | 'percent_total'
   | 'duplicate_language'
   /** קוד חוקר/ת שאינו חבר/ת צוות במחקר. */
-  | 'unknown_researcher';
+  | 'unknown_researcher'
+  /** הקלטה שאינה מסווגת לתנאי שמקודד. */
+  | 'recording_not_in_condition'
+  /** מועד בתוך הקלטה שאינו בפורמט מוכר. */
+  | 'invalid_time'
+  /** מועד אירוע כשלא היה דפדוף. */
+  | 'time_not_applicable'
+  /** מועד אירוע ללא ההקלטה שממנה הוא נמדד. */
+  | 'time_requires_recording';
 
 /** שגיאות לפי שם השדה. אובייקט ריק – הטופס תקין. */
 export type ValidationErrors = Record<string, ValidationErrorCode>;

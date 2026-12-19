@@ -1,5 +1,6 @@
 import type { DataOrigin } from './common';
 import type { ExperimentalCondition } from './condition';
+import type { PageTurnCoding } from './pageTurn';
 import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
@@ -25,6 +26,7 @@ export interface DatasetChanges {
   recordings?: Recording[];
   questionnaires?: Questionnaire[];
   tasks?: ResearchTask[];
+  pageTurnCodings?: PageTurnCoding[];
   /**
    * הפניות להקלטה להסרה. במסד הנתונים ההפניה מועברת לארכיון ואינה נמחקת;
    * המערכת אינה מחזיקה קובצי הקלטה.

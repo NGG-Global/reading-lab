@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0007).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0008).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -44,7 +44,8 @@ as $fn$
 declare
   c_tables constant text[] := array[
     'profiles', 'studies', 'study_members', 'stories', 'participants', 'sessions',
-    'experimental_conditions', 'recordings', 'questionnaires', 'tasks', 'audit_log'
+    'experimental_conditions', 'recordings', 'questionnaires', 'tasks', 'audit_log',
+    'page_turn_codings'
   ];
   v_ids jsonb;
   v_results jsonb := '[]'::jsonb;
@@ -76,7 +77,8 @@ begin
       'story_a', 'story_b',
       'child_a', 'caregiver_a', 'child_a2', 'child_b',
       'session_a', 'session_a2', 'session_b',
-      'recording_a', 'recording_b', 'questionnaire_a', 'task_a', 'task_b', 'new_id', 'new_id2'
+      'recording_a', 'recording_b', 'questionnaire_a', 'task_a', 'task_b', 'new_id', 'new_id2',
+      'coding_a', 'coding_b'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -144,6 +146,13 @@ begin
     insert into public.questionnaires (id, study_id, participant_id, session_id, questionnaire_version, status) values
       ((v_ids ->> 'questionnaire_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'child_a')::uuid, (v_ids ->> 'session_a')::uuid, '1.0', 'sent');
 
+    -- One raw page-turn coding (H3) per study, of the fictional-script condition.
+    insert into public.page_turn_codings (id, study_id, condition_id, direction, presented_open_at_middle, coder_member_id, coding_version, coded_on) values
+      ((v_ids ->> 'coding_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'cond_a_fictional_script')::uuid,
+        'left_to_right', 'yes', (v_ids ->> 'm_researcher_a')::uuid, '1', date '2026-01-12'),
+      ((v_ids ->> 'coding_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'cond_b_fictional_script')::uuid,
+        'right_to_left', 'unknown', (v_ids ->> 'm_admin_b')::uuid, '1', date '2026-01-12');
+
     insert into public.tasks (id, study_id, title, category, participant_id) values
       ((v_ids ->> 'task_a')::uuid, (v_ids ->> 'study_a')::uuid, 'rls test task', 'mapping', (v_ids ->> 'child_a')::uuid),
       ((v_ids ->> 'task_b')::uuid, (v_ids ->> 'study_b')::uuid, 'rls test task', 'mapping', null);
@@ -189,24 +198,27 @@ begin
       listed (ord, area, test, actor, prepare, sql, expected) as (
         values
         -- ---------------------------------------------------------------- 0
-        (1, '0. Installation', 'Row Level Security is enabled on all eleven tables', 'owner', null,
+        (1, '0. Installation', 'Row Level Security is enabled on all twelve tables', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
-                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log')$t$,
-          'count=11'),
+                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log',
+                                 'page_turn_codings')$t$,
+          'count=12'),
         (2, '0. Installation', 'anon holds no privilege on any table', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r'
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
-                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log')
+                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log',
+                                 'page_turn_codings')
                and has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger')$t$,
           'count=0'),
         (3, '0. Installation', 'authenticated holds no DELETE or TRUNCATE privilege', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r'
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
-                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log')
+                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log',
+                                 'page_turn_codings')
                and has_table_privilege('authenticated', c.oid, 'delete, truncate')$t$,
           'count=0'),
         (4, '0. Installation', 'authenticated and service_role cannot write to audit_log', 'owner', null,
@@ -233,14 +245,16 @@ begin
           $t$select count(*) from pg_policies
              where schemaname = 'public'
                and tablename in ('profiles','studies','study_members','stories','participants','sessions',
-                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log')
+                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log',
+                                 'page_turn_codings')
                and roles <> array['authenticated']::name[]$t$,
           'count=0'),
         (9, '0. Installation', 'no DELETE policy exists', 'owner', null,
           $t$select count(*) from pg_policies
              where schemaname = 'public' and cmd in ('DELETE', 'ALL')
                and tablename in ('profiles','studies','study_members','stories','participants','sessions',
-                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log')$t$,
+                                 'experimental_conditions','recordings','questionnaires','tasks','audit_log',
+                                 'page_turn_codings')$t$,
           'count=0'),
 
         -- ---------------------------------------------------------------- 1
@@ -755,7 +769,57 @@ begin
           $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "create", "id": "{new_id}", "values": {"session_id": "{session_a}", "condition_id": null, "pupil_cloud_recording_id": "44444444-4444-4444-8444-4444444444aa", "recorded_at": "2026-01-11T07:15:30.123456Z", "duration_seconds": 95.5, "availability": "available", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": []}}]')$t$,
           $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "create", "id": "{new_id2}", "values": {"session_id": "{session_a}", "condition_id": null, "pupil_cloud_recording_id": "44444444-4444-4444-8444-4444444444AA", "recorded_at": "2026-01-11T07:15:30.123456Z", "duration_seconds": 95.5, "availability": "available", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": []}}]')$t$, 'error=23505'),
         (1112, '11. Classification (0007)', 'the audit log records the classification as a change of condition_id only', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "update", "id": "{recording_a}", "version": 1, "values": {"condition_id": "{cond_a_english}", "pupil_cloud_recording_id": "rls-test-rec-a", "duration_seconds": 181.25, "availability": "available", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": [], "recorded_at": "2030-01-01T00:00:00Z", "session_id": "{session_a2}"}}]')$t$,
-          $t$select count(*) from public.audit_log where record_id = '{recording_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns = array['condition_id']$t$, 'count=1')
+          $t$select count(*) from public.audit_log where record_id = '{recording_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns = array['condition_id']$t$, 'count=1'),
+
+        -- ---------------------------------------------------------------- 12
+        (1200, '12. Page-turn coding (0008)', 'the table holds no free text, score or derived value', 'owner', null,
+          $t$select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'page_turn_codings' and column_name ~ '(note|comment|text|score|hebrew_consistent|eligib|name)'$t$, 'count=0'),
+        (1201, '12. Page-turn coding (0008)', 'a researcher saves a raw coding, stamped with their user, version 1 and coding version 1', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": "{recording_a}", "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": 14250, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{new_id}' and version = 1 and created_by = '{researcher_a}' and coding_version = '1' and first_turn_time_ms = 14250$t$, 'count=1'),
+        (1202, '12. Page-turn coding (0008)', 'a second coder adds a coding of the same condition; neither is overwritten', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_admin_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where condition_id = '{cond_a_fictional_script}' and archived_at is null$t$, 'count=2'),
+        (1203, '12. Page-turn coding (0008)', 'a coding of the Hebrew condition is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23514'),
+        (1204, '12. Page-turn coding (0008)', 'a recording of another session is refused', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "create", "id": "{new_id2}", "values": {"session_id": "{session_a2}", "condition_id": null, "pupil_cloud_recording_id": null, "recorded_at": null, "duration_seconds": null, "availability": "missing", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": []}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": "{new_id2}", "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23514'),
+        (1205, '12. Page-turn coding (0008)', 'a recording of another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": "{recording_b}", "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23514'),
+        (1206, '12. Page-turn coding (0008)', 'an event time without a recording is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": 500, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23514'),
+        (1207, '12. Page-turn coding (0008)', 'an event time for no page turn is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": "{recording_a}", "direction": "no_turn", "presented_open_at_middle": "yes", "first_turn_time_ms": 500, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23514'),
+        (1208, '12. Page-turn coding (0008)', 'a negative event time is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": "{recording_a}", "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": -1, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23514'),
+        (1209, '12. Page-turn coding (0008)', '"not reviewed" is not stored as a direction', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": null, "direction": "not_reviewed", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23514'),
+        (1210, '12. Page-turn coding (0008)', 'a coder from another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_admin_b}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=23503'),
+        (1211, '12. Page-turn coding (0008)', 'the coding version cannot be changed after creation', 'researcher_a', null,
+          $t$update public.page_turn_codings set coding_version = '2' where id = '{coding_a}'$t$, 'error=42501'),
+        (1212, '12. Page-turn coding (0008)', 'the coded condition cannot be changed after creation', 'researcher_a', null,
+          $t$update public.page_turn_codings set condition_id = '{cond_a2_fictional_script}' where id = '{coding_a}'$t$, 'error=42501'),
+        (1213, '12. Page-turn coding (0008)', 'a researcher corrects a coding with its current version; the version rises', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{coding_a}", "version": 1, "values": {"recording_id": null, "direction": "unclear", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "archived": false}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{coding_a}' and version = 2 and direction = 'unclear' and updated_by = '{researcher_a}'$t$, 'count=1'),
+        (1214, '12. Page-turn coding (0008)', 'a stale version does not overwrite a coding', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{coding_a}", "version": 5, "values": {"recording_id": null, "direction": "unclear", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "archived": false}}]')$t$, 'error=RLC01'),
+        (1215, '12. Page-turn coding (0008)', 'an update that does not state the archive state is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{coding_a}", "version": 1, "values": {"recording_id": null, "direction": "unclear", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12"}}]')$t$, 'error=22023'),
+        (1216, '12. Page-turn coding (0008)', 'a researcher cannot archive a coding', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{coding_a}", "version": 1, "values": {"recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "archived": true}}]')$t$, 'error=42501'),
+        (1217, '12. Page-turn coding (0008)', 'an administrator archives a coding; the row stays, with time and actor', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{coding_a}", "version": 1, "values": {"recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "archived": true}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{coding_a}' and archived_at is not null and archived_by = '{admin_a}'$t$, 'count=1'),
+        (1218, '12. Page-turn coding (0008)', 'a viewer reads the codings of their study', 'viewer_a', null,
+          $t$select count(*) from public.page_turn_codings$t$, 'count=1'),
+        (1219, '12. Page-turn coding (0008)', 'a viewer cannot save a coding', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=42501'),
+        (1220, '12. Page-turn coding (0008)', 'the researcher of study A cannot code in study B, where they are a viewer', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_b_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a_in_b}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=42501'),
+        (1221, '12. Page-turn coding (0008)', 'a direct insert of a coding of another condition type is refused as well', 'researcher_a', null,
+          $t$insert into public.page_turn_codings (study_id, condition_id, direction, coder_member_id, coding_version, coded_on) values ('{study_a}', '{cond_a_english}', 'left_to_right', '{m_researcher_a}', '1', date '2026-01-12')$t$, 'error=23514'),
+        (1222, '12. Page-turn coding (0008)', 'nobody deletes a coding through the API', 'admin_a', null,
+          $t$delete from public.page_turn_codings where id = '{coding_a}'$t$, 'error=42501'),
+        (1223, '12. Page-turn coding (0008)', 'the audit log records a correction as a change of column names only', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{coding_a}", "version": 1, "values": {"recording_id": null, "direction": "unclear", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "archived": false}}]')$t$,
+          $t$select count(*) from public.audit_log where entity_type = 'page_turn_codings' and record_id = '{coding_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns = array['direction'] and details is null$t$, 'count=1')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

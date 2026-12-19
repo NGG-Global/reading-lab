@@ -35,6 +35,7 @@ const TABLES = [
   'tasks',
   'audit_log',
   'stories',
+  'page_turn_codings',
 ];
 
 describe('supabase/setup.sql', () => {
@@ -42,7 +43,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the seven migrations in order, in a single transaction', () => {
+  it('contains the eight migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -51,6 +52,7 @@ describe('supabase/setup.sql', () => {
       '0005_recording_quality_flags.sql',
       '0006_unique_pupil_recording_ids.sql',
       '0007_recording_start_and_classification.sql',
+      '0008_page_turn_coding.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -70,7 +72,7 @@ describe('supabase/setup.sql', () => {
 describe('database security rules', () => {
   const allCode = code(setupSql);
 
-  it('creates the ten requested tables and the story catalogue', () => {
+  it('creates the requested tables, the story catalogue and the page-turn codings', () => {
     const created = [...allCode.matchAll(/create table public\.(\w+)/g)].map((match) => match[1]);
     expect(created.sort()).toEqual([...TABLES].sort());
   });
@@ -101,7 +103,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function and 0007 redefines it (same name and signature).
+    // 0004 creates the function; 0007 and 0008 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];
