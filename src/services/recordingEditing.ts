@@ -1,6 +1,7 @@
 import type {
   AoiAnnotationStatus,
   DatasetChanges,
+  ExperimentalCondition,
   MappingStatus,
   QualityFlag,
   QualityReviewStatus,
@@ -10,6 +11,7 @@ import type {
 } from '../models';
 import { numberToInput, parseOptionalNumber } from '../utils/numbers';
 import { createIdAllocator } from './ids';
+import { CONDITION_TYPES } from './studyProtocol';
 import type { ValidationErrors } from './validationErrors';
 
 const MAX_CLOUD_ID_LENGTH = 64;
@@ -108,6 +110,8 @@ export function buildRecordingChanges(
     sessionId: existing?.sessionId ?? target.sessionId,
     conditionId: existing ? existing.conditionId : target.conditionId,
     durationSeconds: duration.valid ? duration.value : null,
+    // מועד ההתחלה מגיע מ-Pupil Cloud בלבד ואינו נערך בטופס.
+    recordedAt: existing?.recordedAt ?? null,
     availability: draft.availability,
     qualityReview: draft.qualityReview,
     mapping: draft.mapping,
@@ -153,4 +157,41 @@ export function buildQualityReviewChanges(
       },
     ],
   };
+}
+
+/** ערך הבחירה "ממתינה לסיווג" בטופס הסיווג (מזהה תנאי אינו יכול להיות ריק). */
+export const UNCLASSIFIED = '';
+
+/**
+ * תנאי הניסוי שאפשר לסווג אליהם הקלטה: שלושת התנאים של המפגש שלה בלבד, בסדר
+ * התנאים הקבוע. כמה הקלטות יכולות להיות משויכות לאותו תנאי.
+ */
+export function listClassificationTargets(
+  dataset: StudyDataset,
+  recording: Recording,
+): ExperimentalCondition[] {
+  return CONDITION_TYPES.flatMap((type) =>
+    dataset.conditions.filter(
+      (condition) => condition.sessionId === recording.sessionId && condition.type === type,
+    ),
+  );
+}
+
+/**
+ * סיווג ידני של הקלטה לתנאי ניסוי של המפגש שלה, או החזרתה ל"ממתינה לסיווג ספר"
+ * (`null`). רק השיוך לתנאי משתנה: בקרת האיכות, הדגלים, המיפוי וסימון אזורי העניין
+ * נשמרים כפי שהם. תנאי ממפגש אחר נדחה – ההקלטה אינה עוברת מפגש בסיווג.
+ */
+export function buildRecordingClassificationChanges(
+  dataset: StudyDataset,
+  recording: Recording,
+  conditionId: string | null,
+): DatasetChanges {
+  if (
+    conditionId !== null &&
+    !listClassificationTargets(dataset, recording).some((condition) => condition.id === conditionId)
+  ) {
+    throw new RangeError(`Condition ${conditionId} is not part of the recording's session`);
+  }
+  return { recordings: [{ ...recording, conditionId }] };
 }

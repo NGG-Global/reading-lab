@@ -1,43 +1,52 @@
-import { CloudDownload, Eye, KeyRound, PlugZap, RefreshCw, ScanSearch } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { CloudDownload, KeyRound, PlugZap, RefreshCw, RotateCw, ScanSearch } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePupilCloud } from '../../hooks/usePupilCloud';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
-import { useCapabilities } from '../../hooks/useWorkspace';
+import { useCapabilities, useWorkspace } from '../../hooks/useWorkspace';
 import type {
+  DiscoveryProgress,
+  OnboardingDecisions,
   PupilCheckOutcome,
   PupilCloudConnection,
   PupilCloudFailure,
-  PupilCloudRecordingCandidate,
   PupilCloudStatus,
+  PupilServiceReason,
+  RecordingDiscovery,
   StageState,
-  SyncDecision,
 } from '../../models';
-import { PUPIL_CONNECTION_CHECKS, toPupilCloudFailure } from '../../repositories';
 import {
-  buildSyncChanges,
-  buildSyncPreview,
-  countByCategory,
-  countCloudLinks,
-  listApprovedKeys,
+  PUPIL_CONNECTION_CHECKS,
+  toPupilCloudFailure,
+  toPupilServiceReason,
+} from '../../repositories';
+import {
+  buildOnboardingChanges,
+  buildOnboardingPlan,
+  buildSyncBatches,
+  countUnclassifiedRecordings,
+  EMPTY_ONBOARDING_DECISIONS,
   PUPIL_CLOUD_PROJECT_NAME,
-  SYNC_PREVIEW_CATEGORIES,
 } from '../../services/pupilCloudSync';
+import { runServerSync, type SyncRunState } from '../../services/recordingSyncRun';
 import { formatClockTime, formatDateTime, formatNumber, MISSING_VALUE } from '../../utils/format';
 import {
+  DISCOVERY_STOP_LABELS,
   PUPIL_CHECK_OUTCOME_LABELS,
   PUPIL_CLOUD_CONNECTION_LABELS,
   PUPIL_CLOUD_FAILURE_MESSAGES,
   PUPIL_CONNECTION_CHECK_LABELS,
   PUPIL_CONNECTION_REASON_MESSAGES,
-  SYNC_PREVIEW_CATEGORY_LABELS,
+  PUPIL_SERVICE_REASON_MESSAGES,
+  SYNC_STATUS_LABELS,
 } from '../../utils/labels';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
+import { Meter } from '../ui/Meter';
 import { StageMarker } from '../workflow/StageMarker';
+import { IntegrationCounters } from './IntegrationCounters';
 import { SyncPreviewDialog } from './SyncPreviewDialog';
 
 const CONNECTION_TONES: Record<PupilCloudConnection | 'checking', BadgeTone> = {
@@ -71,10 +80,20 @@ function projectVerification(status: PupilCloudStatus | null, isSimulated: boole
 }
 
 type Loadable<T> =
-  | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'ready'; value: T }
   | { status: 'error'; failure: PupilCloudFailure };
+
+type DiscoveryState =
+  | { status: 'idle' }
+  | { status: 'running'; progress: DiscoveryProgress }
+  | { status: 'ready'; value: RecordingDiscovery }
+  | {
+      status: 'error';
+      failure: PupilCloudFailure;
+      reason: PupilServiceReason | null;
+      retryAfterSeconds: number | null;
+    };
 
 /** הודעה שמוצגת לאחר פעולה. אינה מצטטת את השרת ואינה מדווחת הצלחה שלא התרחשה. */
 type Notice = { tone: 'info' | 'success' | 'error'; text: string } | null;
@@ -88,31 +107,37 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function failureText(failure: PupilCloudFailure, reason: PupilServiceReason | null): string {
+  return reason ? PUPIL_SERVICE_REASON_MESSAGES[reason] : PUPIL_CLOUD_FAILURE_MESSAGES[failure];
+}
+
 /**
- * כרטיס השילוב עם Pupil Labs (Pupil Cloud): מצב החיבור, פרויקט המחקר והפעולות.
+ * כרטיס השילוב עם Pupil Labs (Pupil Cloud). ארבעה מצבים נפרדים: החיבור למסד הנתונים,
+ * החיבור ל-Pupil Cloud, גילוי ההקלטות, והסנכרון האחרון שהצליח.
  *
- * - הדגמה: הפעולות פועלות מול רשימה סינתטית ומסומנות ככאלה.
- * - מסד נתונים: בדיקת חיבור בלבד, למנהלי המחקר, דרך השירות בצד השרת. גילוי הקלטות
- *   וסנכרון אינם פעילים בשלב זה.
- * "מחובר" מוצג רק כאשר השירות בצד השרת אימת גם את פרויקט המחקר.
+ * - הדגמה: הפעולות פועלות מול רשימה סינתטית, והייבוא נשמר בזיכרון הדפדפן.
+ * - מסד נתונים: בדיקת חיבור – למנהלי המחקר; גילוי וסנכרון – לחוקרים ולמנהלים, דרך
+ *   השירותים בצד השרת בלבד. ייבוא למחקר שאינו מסווג "נתוני מחקר" חסום.
+ * "מחובר" מוצג רק כאשר השירות בצד השרת אימת גם את פרויקט המחקר. מונה שלא ידוע –
+ * משום שהגילוי טרם בוצע או נכשל – מוצג כ"–", לעולם לא כאפס.
  */
 export function PupilCloudCard() {
   const gateway = usePupilCloud();
-  const { dataset } = useStudyData();
+  const workspace = useWorkspace();
+  const { dataset, sync, refresh } = useStudyData();
   const { canEdit, canTestIntegrations } = useCapabilities();
-  const { save, failure: syncFailure, clearFailure, isBusy } = useSaveAction();
+  const { save, isBusy } = useSaveAction();
   const noticeId = useId();
 
   const [status, setStatus] = useState<Loadable<PupilCloudStatus>>({ status: 'loading' });
   const [isChecking, setIsChecking] = useState(false);
-  const [listing, setListing] = useState<Loadable<PupilCloudRecordingCandidate[]>>({
-    status: 'idle',
-  });
-  const [decisions, setDecisions] = useState<ReadonlyMap<string, SyncDecision>>(new Map());
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [isConfirming, setIsConfirming] = useState(false);
-  const [isPreviewOutdated, setIsPreviewOutdated] = useState(false);
+  const [discovery, setDiscovery] = useState<DiscoveryState>({ status: 'idle' });
+  const [lastDiscoveredAt, setLastDiscoveredAt] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState<OnboardingDecisions>(EMPTY_ONBOARDING_DECISIONS);
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [run, setRun] = useState<SyncRunState>({ status: 'idle' });
   const [notice, setNotice] = useState<Notice>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadStatus = useCallback(() => {
     gateway.getStatus().then(
@@ -129,24 +154,41 @@ export function PupilCloudCard() {
     loadStatus();
   }, [loadStatus]);
 
-  const candidates = listing.status === 'ready' ? listing.value : null;
-  const preview = useMemo(
-    () => (dataset && candidates ? buildSyncPreview(dataset, candidates) : []),
-    [dataset, candidates],
+  // גילוי שעדיין רץ כשהמסך נסגר (או ההתחברות הסתיימה) מופסק, ותוצאתו אינה מוצגת.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
   );
-  const approvedKeys = useMemo(() => listApprovedKeys(preview, decisions), [preview, decisions]);
-  const links = dataset ? countCloudLinks(dataset) : null;
+
+  const discovered = discovery.status === 'ready' ? discovery.value : null;
+  const plan = useMemo(
+    () => (dataset && discovered ? buildOnboardingPlan(dataset, discovered, decisions) : null),
+    [dataset, discovered, decisions],
+  );
+  const unclassified = dataset ? countUnclassifiedRecordings(dataset) : null;
 
   const current = status.status === 'ready' ? status.value : null;
   const isSimulated = gateway.mode === 'demo';
-  const isWorking = isChecking || listing.status === 'loading' || isBusy;
+  const isDiscovering = discovery.status === 'running';
+  const isImporting = run.status === 'running';
+  const isWorking = isChecking || isDiscovering || isImporting || isBusy;
   const canCheck = gateway.features.connectionTest && canTestIntegrations;
   const canDiscover =
-    gateway.features.discovery && current !== null && current.connection !== 'not_configured';
-  const checkDisabled = !canCheck || isWorking;
-  const discoveryDisabled = !canDiscover || isWorking;
+    canEdit &&
+    gateway.features.discovery &&
+    current !== null &&
+    current.connection !== 'not_configured';
   const shownConnection = isChecking ? 'checking' : current?.connection;
   const reasonText = current?.reason ? PUPIL_CONNECTION_REASON_MESSAGES[current.reason] : null;
+
+  const importBlockedReason =
+    workspace.kind === 'database' && workspace.study.dataOrigin !== 'study'
+      ? PUPIL_SERVICE_REASON_MESSAGES[
+          workspace.study.dataOrigin === 'synthetic' ? 'synthetic_study' : 'study_not_authorized'
+        ]
+      : null;
 
   const checkConnection = () => {
     setIsChecking(true);
@@ -181,66 +223,156 @@ export function PupilCloudCard() {
     );
   };
 
-  const searchRecordings = (openPreview: boolean) => {
-    setListing({ status: 'loading' });
+  const discoverRecordings = (openWizard: boolean) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setDiscovery({ status: 'running', progress: { processed: 0, total: null } });
+    setRun({ status: 'idle' });
     setNotice(null);
-    setIsPreviewOutdated(false);
-    clearFailure();
-    gateway.listRecordings().then(
-      (value) => {
-        setListing({ status: 'ready', value });
-        setDecisions(new Map());
-        if (openPreview) setIsPreviewOpen(true);
-      },
-      (error: unknown) => {
-        const failure = toPupilCloudFailure(error);
-        setListing({ status: 'error', failure });
-        setNotice({ tone: 'error', text: PUPIL_CLOUD_FAILURE_MESSAGES[failure] });
-      },
-    );
+    gateway
+      .discoverRecordings({
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (!controller.signal.aborted) setDiscovery({ status: 'running', progress });
+        },
+      })
+      .then(
+        (value) => {
+          if (controller.signal.aborted) return;
+          setDiscovery({ status: 'ready', value });
+          if (value.complete) setLastDiscoveredAt(value.discoveredAt);
+          if (openWizard) setIsWizardOpen(true);
+        },
+        (error: unknown) => {
+          if (controller.signal.aborted) return;
+          setDiscovery({
+            status: 'error',
+            failure: toPupilCloudFailure(error),
+            reason: toPupilServiceReason(error),
+            retryAfterSeconds:
+              error instanceof Error && 'retryAfterSeconds' in error
+                ? ((error as { retryAfterSeconds: number | null }).retryAfterSeconds ?? null)
+                : null,
+          });
+        },
+      );
   };
 
-  const decide = (key: string, decision: SyncDecision | null) => {
-    setDecisions((previous) => {
-      const next = new Map(previous);
-      if (decision === null) next.delete(key);
-      else next.set(key, decision);
-      return next;
-    });
-  };
+  const runImport = async () => {
+    if (!dataset || !discovered || !plan || plan.selection.recordings === 0) return;
+    if (importBlockedReason !== null) return;
+    const total = plan.selection.recordings;
+    setRun({ status: 'running', sentRecordings: 0, totalRecordings: total });
 
-  const synchronize = () => {
-    setIsConfirming(false);
-    if (!dataset || !candidates) return;
-    const plan = buildSyncChanges(dataset, candidates, approvedKeys);
-    if (!plan.ok) {
-      if (plan.reason === 'preview_outdated') setIsPreviewOutdated(true);
+    if (gateway.features.serverSync) {
+      const report = await runServerSync(buildSyncBatches(dataset, plan), {
+        synchronize: (request) => gateway.synchronize(request),
+        describeError: (error) => ({
+          failure: toPupilCloudFailure(error),
+          reason: toPupilServiceReason(error),
+        }),
+        onProgress: ({ sentRecordings, totalRecordings }) => {
+          setRun({ status: 'running', sentRecordings, totalRecordings });
+        },
+      });
+      // מה שנשמר מוצג רק אחרי קריאה חוזרת מהמסד.
+      await refresh();
+      if (report.status === 'completed') {
+        await gateway.recordSynchronization().catch(() => undefined);
+        loadStatus();
+      }
+      setRun({ status: 'done', report });
       return;
     }
-    void save(
-      plan.changes,
-      `נוספו ${formatNumber(plan.recordingIds.length)} הפניות להקלטות מ-Pupil Cloud`,
-    ).then(async (outcome) => {
-      if (!outcome.ok) return;
-      setDecisions(new Map());
-      setIsPreviewOpen(false);
-      setNotice({
-        tone: 'success',
-        text: `נשמרו ${formatNumber(plan.recordingIds.length)} הפניות חדשות להקלטות. בקרת האיכות שלהן טרם בוצעה.`,
-      });
-      // תיעוד הסנכרון בשער. ההפניות כבר נשמרו במחקר גם אם התיעוד נכשל.
-      await gateway.recordSynchronization(plan.cloudIds).catch(() => undefined);
+
+    // הדגמה: אצווה אחת במאגר המקומי.
+    const changes = buildOnboardingChanges(dataset, plan);
+    const created = {
+      participants: (changes.participants ?? []).filter((entry) => entry.role === 'child').length,
+      sessions: changes.sessions?.length ?? 0,
+      recordings: changes.recordings?.length ?? 0,
+    };
+    const outcome = await save(
+      changes,
+      `סונכרנו ${formatNumber(created.recordings)} הקלטות מ-Pupil Cloud (הדגמה)`,
+    );
+    if (outcome.ok) {
+      await gateway.recordSynchronization().catch(() => undefined);
       loadStatus();
+    }
+    setRun({
+      status: 'done',
+      report: {
+        status: outcome.ok ? 'completed' : 'stopped',
+        created: outcome.ok ? created : { participants: 0, sessions: 0, recordings: 0 },
+        alreadySynced: 0,
+        archivedReferences: 0,
+        refused: [],
+        stopReason: null,
+        stopFailure: outcome.ok ? null : 'failed',
+        notSaved: outcome.ok ? 0 : total,
+      },
     });
   };
 
-  const summary = candidates ? countByCategory(preview) : null;
+  const refreshData = () => {
+    setNotice(null);
+    void refresh().then(() => {
+      loadStatus();
+      setNotice({ tone: 'info', text: 'נתוני המחקר נטענו מחדש.' });
+    });
+  };
+
+  const counters = plan?.counters ?? null;
+  // מספר ההקלטות בפרויקט: מהגילוי האחרון, ואם לא בוצע – מבדיקת החיבור האחרונה.
+  const discoveryCount = discovered
+    ? discovered.projectRecordingCount
+    : (current?.projectRecordingCount ?? null);
+  const progress = discovery.status === 'running' ? discovery.progress : null;
+
+  const databaseConnection =
+    workspace.kind === 'database'
+      ? SYNC_STATUS_LABELS[sync.status]
+      : 'מצב הדגמה – הנתונים בזיכרון הדפדפן בלבד';
+
+  const discoveryStatus = (() => {
+    switch (discovery.status) {
+      case 'idle':
+        return 'טרם בוצע';
+      case 'running':
+        return discovery.progress.total === null
+          ? 'מחפש הקלטות…'
+          : `מחפש הקלטות… נבדקו ${formatNumber(discovery.progress.processed)} מתוך ${formatNumber(discovery.progress.total)}`;
+      case 'ready':
+        return discovery.value.complete
+          ? 'הושלם'
+          : `הושלם חלקית – ${discovery.value.stopReason ? DISCOVERY_STOP_LABELS[discovery.value.stopReason] : ''}`;
+      case 'error':
+        return 'שליפת הנתונים נכשלה';
+    }
+  })();
+
+  const stateMessage =
+    discovery.status === 'error'
+      ? `שליפת הנתונים נכשלה. ${failureText(discovery.failure, discovery.reason)}${
+          discovery.retryAfterSeconds !== null
+            ? ` אפשר לנסות שוב בעוד ${formatNumber(discovery.retryAfterSeconds)} שניות.`
+            : ''
+        }`
+      : discovered?.projectRecordingCount === 0
+        ? 'אין הקלטות בפרויקט המחקר.'
+        : discovery.status === 'idle' && !current?.lastSyncedAt
+          ? 'טרם בוצע סנכרון. מספרי ההקלטות יוצגו לאחר חיפוש הקלטות.'
+          : discovery.status === 'idle'
+            ? 'מספרי ההקלטות יוצגו לאחר חיפוש הקלטות.'
+            : null;
 
   return (
     <Card
       headingId="pupil-cloud-heading"
       title={<LtrText>Pupil Labs · Pupil Cloud</LtrText>}
-      description="שיוך הקלטות מעקב העיניים מ-Pupil Cloud לנבדקים, למפגשים ולתנאי הניסוי."
+      description="גילוי הקלטות מעקב העיניים בפרויקט המחקר ב-Pupil Cloud ושיוכן לנבדקים ולמפגשים. סיווג הספר והשפה נעשה ידנית בעמוד ההקלטות."
       icon={<PlugZap size={18} aria-hidden="true" />}
       actions={
         shownConnection ? (
@@ -269,7 +401,7 @@ export function PupilCloudCard() {
             <p className="font-medium text-ink">החיבור ל-Pupil Cloud טרם הוגדר.</p>
             {reasonText ? <p className="mt-1">{reasonText}</p> : null}
             <p className="mt-1">
-              החיבור פועל דרך שירות מאובטח בצד השרת (Supabase Edge Function) בלבד, ומופעל
+              החיבור פועל דרך שירותים מאובטחים בצד השרת (Supabase Edge Functions) בלבד, ומופעל
               לאחר סקירת האבטחה והאתיקה. עד אז לא נשלחת אף בקשה ל-Pupil Cloud.
             </p>
           </div>
@@ -280,13 +412,13 @@ export function PupilCloudCard() {
             className="rounded-md border border-line bg-surface-sunken px-3 py-2.5 text-sm leading-relaxed text-ink-2"
           >
             <p>
-              הבדיקה מתבצעת בשירות בצד השרת: היא מאמתת את אסימון הגישה, את סביבת העבודה ואת
-              פרויקט המחקר, ואינה מורידה הקלטות או נתונים.
+              הפעולות מתבצעות בשירותים בצד השרת בלבד. הגילוי קורא מטא־נתונים של ההקלטות בפרויקט
+              המחקר בלבד – קוד נבדק/ת משם ה-Wearer, מועד, משך ומצב – ואינו מוריד וידאו, שמע או
+              נתוני מבט.
               {canCheck ? '' : ' בדיקת החיבור זמינה למנהלי המחקר בלבד.'}
+              {canEdit ? '' : ' גילוי וסנכרון זמינים לחוקרים ולמנהלי המחקר בלבד.'}
             </p>
-            {gateway.features.discovery ? null : (
-              <p className="mt-1">{PUPIL_CLOUD_FAILURE_MESSAGES.not_enabled}</p>
-            )}
+            {importBlockedReason ? <p className="mt-1 text-ink">{importBlockedReason}</p> : null}
           </div>
         ) : null}
         {isSimulated ? (
@@ -300,43 +432,40 @@ export function PupilCloudCard() {
         ) : null}
 
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-[minmax(11rem,auto)_1fr]">
-          <Row label="מצב החיבור">
+          <Row label="חיבור למסד הנתונים">{databaseConnection}</Row>
+          <Row label="חיבור ל-Pupil Cloud">
             {shownConnection ? PUPIL_CLOUD_CONNECTION_LABELS[shownConnection] : MISSING_VALUE}
+            {current?.checkedAt && !isChecking ? (
+              <span className="text-ink-2">
+                {' '}
+                (נבדק ב-<LtrText>{formatClockTime(current.checkedAt)}</LtrText>)
+              </span>
+            ) : null}
+          </Row>
+          <Row label="גילוי הקלטות ב-Pupil Cloud">{discoveryStatus}</Row>
+          <Row label="גילוי אחרון שהושלם">
+            {lastDiscoveredAt ? <LtrText>{formatDateTime(lastDiscoveredAt)}</LtrText> : 'טרם בוצע'}
+          </Row>
+          <Row label="סנכרון אחרון שהצליח">
+            {current?.lastSyncedAt ? (
+              <LtrText>{formatDateTime(current.lastSyncedAt)}</LtrText>
+            ) : (
+              'טרם בוצע סנכרון'
+            )}
           </Row>
           <Row label="פרויקט מחקר">
             <LtrText>{PUPIL_CLOUD_PROJECT_NAME}</LtrText>
           </Row>
           <Row label="אימות הפרויקט">{projectVerification(current, isSimulated)}</Row>
-          {isSimulated ? null : (
-            <Row label="הקלטות בפרויקט">
-              {current && current.projectRecordingCount !== null
-                ? formatNumber(current.projectRecordingCount)
-                : MISSING_VALUE}
-            </Row>
-          )}
-          <Row label="סנכרון אחרון">
-            {current?.lastSyncedAt ? (
-              <LtrText>{formatDateTime(current.lastSyncedAt)}</LtrText>
-            ) : (
-              'לא בוצע'
-            )}
-          </Row>
-          <Row label="הקלטות מקושרות">
-            {links ? formatNumber(links.linked) : MISSING_VALUE}
-          </Row>
-          <Row label="הקלטות לא מקושרות">
-            {links ? formatNumber(links.unlinked) : MISSING_VALUE}
-          </Row>
         </dl>
         <p className="text-xs leading-relaxed text-ink-3">
-          ההקלטות המקושרות והלא מקושרות הן הפניות להקלטות שבמחקר: הפניה מקושרת היא הפניה שמזהה
-          Pupil Cloud שלה תועד. מספר ההקלטות בפרויקט מתקבל מבדיקת החיבור בלבד.
+          מועדי הגילוי והסנכרון נשמרים בזיכרון בהפעלה זו בלבד, ומתאפסים בכניסה הבאה.
         </p>
 
         {current?.checks && !isSimulated ? (
           <section aria-labelledby={`${noticeId}-checks`}>
             <h3 id={`${noticeId}-checks`} className="text-sm font-medium text-ink">
-              שלבי הבדיקה האחרונה
+              שלבי בדיקת החיבור האחרונה
             </h3>
             <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
               {PUPIL_CONNECTION_CHECKS.map((check) => {
@@ -356,7 +485,7 @@ export function PupilCloudCard() {
         <div className="flex flex-wrap gap-2">
           <Button
             icon={<RefreshCw size={16} aria-hidden="true" />}
-            disabled={checkDisabled}
+            disabled={!canCheck || isWorking}
             aria-describedby={canCheck ? undefined : noticeId}
             aria-busy={isChecking}
             onClick={checkConnection}
@@ -365,67 +494,111 @@ export function PupilCloudCard() {
           </Button>
           <Button
             icon={<ScanSearch size={16} aria-hidden="true" />}
-            disabled={discoveryDisabled}
+            disabled={!canDiscover || isWorking}
             aria-describedby={canDiscover ? undefined : noticeId}
-            aria-busy={listing.status === 'loading'}
+            aria-busy={isDiscovering}
             onClick={() => {
-              searchRecordings(false);
+              discoverRecordings(false);
             }}
           >
-            חיפוש הקלטות חדשות
-          </Button>
-          <Button
-            icon={<Eye size={16} aria-hidden="true" />}
-            disabled={discoveryDisabled}
-            aria-describedby={canDiscover ? undefined : noticeId}
-            onClick={() => {
-              if (candidates) setIsPreviewOpen(true);
-              else searchRecordings(true);
-            }}
-          >
-            תצוגה מקדימה
+            חיפוש הקלטות
           </Button>
           {canEdit ? (
             <Button
               variant="primary"
               icon={<CloudDownload size={16} aria-hidden="true" />}
-              disabled={discoveryDisabled || approvedKeys.length === 0}
+              disabled={!canDiscover || isWorking}
               aria-describedby={canDiscover ? undefined : noticeId}
               onClick={() => {
-                setIsConfirming(true);
+                if (discovered) setIsWizardOpen(true);
+                else discoverRecordings(true);
               }}
             >
               סנכרון הקלטות
             </Button>
           ) : null}
+          <Button
+            variant="ghost"
+            icon={<RotateCw size={16} aria-hidden="true" />}
+            disabled={isWorking}
+            onClick={refreshData}
+          >
+            רענון נתונים
+          </Button>
         </div>
-        {canDiscover && canEdit && approvedKeys.length === 0 ? (
-          <p className="text-xs text-ink-3">
-            הסנכרון שומר רק הקלטות שאושרו בנפרד בתצוגה המקדימה. שיוך אינו נעשה אוטומטית.
+
+        <div aria-live="polite" className="space-y-1.5">
+          {isChecking ? <p className="text-sm text-ink-2">בודק את החיבור…</p> : null}
+          {progress ? (
+            <>
+              <p className="text-sm text-ink-2">
+                {progress.total === null
+                  ? 'מאמת את פרויקט המחקר…'
+                  : `נבדקו ${formatNumber(progress.processed)} מתוך ${formatNumber(progress.total)} הקלטות`}
+              </p>
+              <Meter
+                percent={
+                  progress.total === null || progress.total === 0
+                    ? 0
+                    : (progress.processed / progress.total) * 100
+                }
+                label="התקדמות גילוי ההקלטות"
+              />
+            </>
+          ) : null}
+        </div>
+
+        {stateMessage ? (
+          <p
+            role={discovery.status === 'error' ? 'alert' : undefined}
+            className={
+              discovery.status === 'error' ? 'text-sm text-danger-ink' : 'text-sm text-ink-2'
+            }
+          >
+            {stateMessage}
+          </p>
+        ) : null}
+        {discovered && !discovered.complete ? (
+          <p role="alert" className="text-sm text-warning-ink">
+            הגילוי חלקי: נבדקו{' '}
+            {formatNumber(
+              discovered.recordings.filter((entry) => entry.retrieval !== 'not_attempted').length,
+            )}{' '}
+            מתוך {formatNumber(discovered.projectRecordingCount)} הקלטות.{' '}
+            {discovered.stopReason ? DISCOVERY_STOP_LABELS[discovered.stopReason] : ''}
           </p>
         ) : null}
 
-        <div aria-live="polite">
-          {listing.status === 'loading' ? (
-            <p className="text-sm text-ink-2">מחפש הקלטות…</p>
-          ) : isChecking ? (
-            <p className="text-sm text-ink-2">בודק את החיבור…</p>
-          ) : null}
-          {summary && listing.status === 'ready' ? (
-            <p className="text-sm text-ink-2">
-              נמצאו {formatNumber(preview.length)} הקלטות
-              {preview.length > 0
-                ? `: ${SYNC_PREVIEW_CATEGORIES.filter((category) => summary[category] > 0)
-                    .map(
-                      (category) =>
-                        `${SYNC_PREVIEW_CATEGORY_LABELS[category]} ${formatNumber(summary[category])}`,
-                    )
-                    .join(', ')}`
-                : ''}
-              .
-            </p>
-          ) : null}
-        </div>
+        <IntegrationCounters
+          label="מוני הקלטות"
+          items={[
+            { label: 'הקלטות בפרויקט', value: discoveryCount },
+            { label: 'הקלטות חדשות', value: counters?.newRecordings ?? null },
+            { label: 'הקלטות שכבר סונכרנו', value: counters?.syncedRecordings ?? null },
+            { label: 'הקלטות הממתינות לסיווג', value: unclassified },
+            { label: 'נבדקים ללא התאמה', value: counters?.unmatchedParticipants ?? null },
+            { label: 'הקלטות הדורשות בירור', value: counters?.needsClarification ?? null },
+            { label: 'שגיאות בשליפה', value: counters?.retrievalErrors ?? null },
+          ]}
+        />
+        <p className="text-xs leading-relaxed text-ink-3">
+          "הקלטות הממתינות לסיווג" נספרות מתוך נתוני המחקר: הפניות ששויכו לנבדק/ת ולמפגש וטרם
+          שויכו לספר. שאר המונים מתעדכנים בכל חיפוש הקלטות.
+        </p>
+
+        {run.status === 'done' && !isWizardOpen ? (
+          <p
+            role={run.report.status === 'completed' ? 'status' : 'alert'}
+            className={
+              run.report.status === 'completed' ? 'text-sm text-success-ink' : 'text-sm text-danger-ink'
+            }
+          >
+            {run.report.status === 'completed' ? 'הייבוא הושלם' : 'הייבוא נעצר'}: נוצרו{' '}
+            {formatNumber(run.report.created.recordings)} הפניות להקלטות,{' '}
+            {formatNumber(run.report.created.participants)} נבדקים חדשים ו-
+            {formatNumber(run.report.created.sessions)} מפגשים חדשים.
+          </p>
+        ) : null}
         {notice ? (
           <p
             role={notice.tone === 'error' ? 'alert' : 'status'}
@@ -438,12 +611,6 @@ export function PupilCloudCard() {
             }
           >
             {notice.text}
-            {current?.checkedAt && notice.tone !== 'error' ? (
-              <>
-                {' '}
-                (<LtrText>{formatClockTime(current.checkedAt)}</LtrText>)
-              </>
-            ) : null}
           </p>
         ) : null}
 
@@ -456,41 +623,29 @@ export function PupilCloudCard() {
         </p>
       </div>
 
-      {isPreviewOpen && dataset && candidates ? (
+      {isWizardOpen && dataset && discovered && plan ? (
         <SyncPreviewDialog
-          items={preview}
+          discovery={discovered}
+          plan={plan}
           dataset={dataset}
           decisions={decisions}
-          onDecide={decide}
+          onDecisionsChange={setDecisions}
           canDecide={canEdit}
           isSimulated={isSimulated}
-          approvedCount={approvedKeys.length}
-          onSync={() => {
-            setIsConfirming(true);
+          importBlockedReason={importBlockedReason}
+          unclassifiedCount={unclassified ?? 0}
+          run={run}
+          onImport={() => {
+            void runImport();
           }}
-          isSyncing={isBusy}
-          syncFailure={syncFailure}
-          isOutdated={isPreviewOutdated}
-          onRefresh={() => {
-            searchRecordings(true);
+          onRediscover={() => {
+            setIsWizardOpen(false);
+            discoverRecordings(true);
           }}
           onClose={() => {
-            setIsPreviewOpen(false);
+            setIsWizardOpen(false);
           }}
         />
-      ) : null}
-
-      {isConfirming ? (
-        <ConfirmDialog
-          title="סנכרון ההקלטות שאושרו"
-          confirmLabel={`שמירת ${formatNumber(approvedKeys.length)} הפניות`}
-          onCancel={() => {
-            setIsConfirming(false);
-          }}
-          onConfirm={synchronize}
-        >
-          {`ייווצרו ${formatNumber(approvedKeys.length)} הפניות חדשות להקלטות, כל אחת לנבדק, למפגש ולתנאי שאושרו. ההקלטות יסומנו כזמינות וטרם נבדקו בבקרת איכות. רשומות קיימות אינן משתנות.`}
-        </ConfirmDialog>
       ) : null}
     </Card>
   );

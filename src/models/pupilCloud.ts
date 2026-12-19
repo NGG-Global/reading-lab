@@ -1,5 +1,4 @@
 import type { IsoDate } from './common';
-import type { ConditionType } from './protocol';
 
 /**
  * מצב החיבור ל-Pupil Cloud כפי שהוא מוצג. במסד הנתונים המצב נקבע רק על ידי בדיקת
@@ -83,10 +82,14 @@ export interface PupilCloudStatus {
   checkedAt: string | null;
 }
 
-/** מה שהשער מאפשר. גילוי הקלטות וסנכרון אינם פעילים בשער החי בשלב זה. */
+/**
+ * מה שהשער מאפשר: בדיקת חיבור, גילוי הקלטות, וסנכרון שמתבצע בצד השרת
+ * (`serverSync`). בהדגמה הסנכרון נשמר במאגר המקומי, ולכן `serverSync` כבוי.
+ */
 export interface PupilCloudFeatures {
   connectionTest: boolean;
   discovery: boolean;
+  serverSync: boolean;
 }
 
 /** סיבת כישלון של פעולה מול Pupil Cloud. ההודעות אינן מצטטות את השרת. */
@@ -95,76 +98,158 @@ export type PupilCloudFailure =
   | 'not_enabled'
   | 'unavailable'
   | 'unauthorized'
+  | 'project_not_verified'
+  | 'refused'
+  | 'conflict'
   | 'failed';
 
 /**
- * הקלטה כפי שהיא מופיעה ב-Pupil Cloud: מטא־נתונים בלבד, ללא קובץ וללא נתוני מבט.
- * התווית של הנבדק נשמרת כמחרוזת כפי שהתקבלה; אין לפענח, לרפד או לקצץ אותה.
+ * קודי הסיבה שהשירותים בצד השרת מחזירים בגילוי ובסנכרון, ושני קודים של הדפדפן
+ * (`function_not_deployed`, `service_unreachable`). קודים בלבד; ההודעות ב-`labels.ts`.
  */
-export interface PupilCloudRecordingCandidate {
-  /** מזהה ההקלטה ב-Pupil Cloud. */
+export type PupilServiceReason =
+  | PupilConnectionReason
+  | 'not_writer'
+  | 'membership_unverifiable'
+  | 'project_too_large'
+  | 'synthetic_study'
+  | 'study_not_authorized'
+  | 'recording_refused'
+  | 'metadata_unavailable'
+  | 'migration_missing'
+  | 'study_data_unavailable'
+  | 'concurrent_change'
+  | 'save_rejected'
+  | 'save_outcome_unknown'
+  | 'listing_changed';
+
+/** מצב העיבוד של הקלטה ב-Pupil Cloud, כפי שדווח. `unknown` – לא דווח. */
+export type DiscoveredProcessing = 'processed' | 'processing' | 'error' | 'unknown';
+
+/** זמינות ההקלטה ב-Pupil Cloud: זמינה, העלאה שלא הושלמה, או בסל המחזור. */
+export type DiscoveredAvailability = 'available' | 'upload_incomplete' | 'trashed';
+
+/** ממצא על הקלטה שנמצאה. קודים בלבד; אין בהם ערכים מ-Pupil Cloud. */
+export type DiscoveryIssue =
+  | 'recording_not_in_project'
+  | 'recording_not_found'
+  | 'access_denied'
+  | 'scope_mismatch'
+  | 'fetch_timeout'
+  | 'fetch_failed'
+  | 'wearer_missing'
+  | 'wearer_unavailable'
+  | 'wearer_name_invalid'
+  | 'recorded_at_missing'
+  | 'duration_missing';
+
+/**
+ * הקלטה שנמצאה בפרויקט המחקר ב-Pupil Cloud: מטא־נתונים בלבד, ללא קובץ, ללא נתוני
+ * מבט וללא פרטי המרכיב/ה מלבד קוד הנבדק/ת. כל ההקלטות שייכות לפרויקט שאומת.
+ */
+export interface DiscoveredRecording {
+  /** מזהה ההקלטה ב-Pupil Cloud (UUID). */
   cloudId: string;
-  /** קוד הנבדק כפי שנרשם בהקלטה. `null` – לא נרשם. */
-  participantLabel: string | null;
-  /** תאריך ההקלטה. `null` – לא ידוע. */
-  recordedOn: IsoDate | null;
-  /** התנאי שסומן בהקלטה. `null` – לא סומן. */
-  conditionType: ConditionType | null;
-  /** משך בשניות. `null` – לא ידוע. */
+  /** `retrieved` – הפרטים נקראו; `failed` – לא ניתן לקרוא; `not_attempted` – הגילוי נעצר. */
+  retrieval: 'retrieved' | 'failed' | 'not_attempted';
+  issues: DiscoveryIssue[];
+  /**
+   * קוד הנבדק/ת כפי שנרשם בשם ה-Wearer, תו לתו (אפסים מובילים, אותיות, סיומת
+   * תאומים). `null` – השם חסר או שאינו קוד תקין; השם עצמו אינו מועבר.
+   */
+  participantCode: string | null;
+  /** מזהה מקוצר ומוצפן של ה-Wearer, להבחנה בין שני Wearers עם אותו קוד. */
+  wearerRef: string | null;
+  /** מועד ההתחלה המקורי (RFC 3339), ללא שינוי. */
+  recordedAt: string | null;
+  /** התאריך המקומי בירושלים. */
+  localDate: IsoDate | null;
+  /** השעה המקומית בירושלים, hh:mm:ss. */
+  localTime: string | null;
   durationSeconds: number | null;
+  processing: DiscoveredProcessing | null;
+  availability: DiscoveredAvailability | null;
 }
 
-export type SyncPreviewCategory =
-  | 'new'
-  | 'linked'
-  | 'duplicate'
-  | 'unmatched_participant'
-  | 'ambiguous'
-  | 'metadata_conflict';
+/** למה הגילוי נעצר לפני שכל ההקלטות נבדקו. */
+export type DiscoveryStopReason =
+  | 'rate_limited'
+  | 'time_limit'
+  | 'listing_changed'
+  | 'service_error';
 
-/** הסיבה לסיווג פריט בתצוגה המקדימה. קודים בלבד; ההודעות בעברית ב-`labels.ts`. */
-export type SyncPreviewReason =
-  | 'exact_match'
-  | 'condition_has_other_recordings'
-  | 'already_linked'
-  | 'repeated_in_listing'
-  | 'matches_existing_recording'
-  | 'participant_label_missing'
+/** תוצאת גילוי מלאה או חלקית. גילוי חלקי מסומן תמיד ואינו מוצג כשלם. */
+export interface RecordingDiscovery {
+  /** מספר ההקלטות שפרויקט המחקר מונה. */
+  projectRecordingCount: number;
+  /** ההקלטות שנבדקו, לפי סדר הפרויקט. */
+  recordings: DiscoveredRecording[];
+  /** כל ההקלטות בפרויקט נבדקו (בהצלחה או בכישלון). */
+  complete: boolean;
+  stopReason: DiscoveryStopReason | null;
+  /** הסיבה שדווחה מהשרת כאשר הגילוי נעצר בשגיאה. */
+  stopDetail: PupilServiceReason | null;
+  retryAfterSeconds: number | null;
+  /** מועד סיום הגילוי (ISO, כולל שעה). */
+  discoveredAt: string;
+}
+
+/** התקדמות הגילוי: כמה הקלטות נבדקו מתוך כמה. */
+export interface DiscoveryProgress {
+  processed: number;
+  /** `null` – טרם ידוע. */
+  total: number | null;
+}
+
+/** יעד בבקשת סנכרון: רשומה חדשה באותה בקשה (`ref`) או רשומה קיימת במחקר (`id`). */
+export type SyncTarget = { ref: string } | { id: string };
+
+/**
+ * בקשת סנכרון לשירות בצד השרת. הבקשה כוללת מזהים והחלטות בלבד: המטא־נתונים של
+ * ההקלטות נקראים מחדש ב-Pupil Cloud בשרת, ואינם נשלחים מהדפדפן.
+ */
+export interface RecordingSyncRequest {
+  /** נבדקים חדשים. הקוד חייב להיות זהה לשם ה-Wearer של ההקלטות שלהם. */
+  participants: { ref: string; code: string; dyadCode: string }[];
+  /** מפגשים חדשים, בתאריך המקומי של ההקלטות שלהם. */
+  sessions: { ref: string; participant: SyncTarget; localDate: IsoDate }[];
+  /** `manual` – שיוך שנבחר ידנית לנבדק/ת או למפגש קיימים. */
+  recordings: { recordingId: string; session: SyncTarget; manual: boolean }[];
+}
+
+export type RecordingSyncOutcome =
+  | 'created'
+  | 'already_synced'
+  | 'archived_reference'
+  | 'refused'
+  | 'not_saved';
+
+export type RecordingSyncIssue =
+  | DiscoveryIssue
+  | 'not_attempted'
+  | 'recording_trashed'
+  | 'participant_mismatch'
+  | 'date_mismatch'
   | 'participant_not_found'
-  | 'code_differs_by_case'
-  | 'code_differs_by_leading_zeros'
-  | 'twin_suffix_missing'
-  | 'recording_date_missing'
-  | 'no_session_on_date'
-  | 'several_sessions_on_date'
-  | 'condition_not_tagged'
-  | 'condition_not_in_session'
-  | 'participant_differs'
-  | 'date_differs'
-  | 'condition_differs'
-  | 'duration_differs';
+  | 'participant_archived'
+  | 'session_not_found'
+  | 'session_ambiguous'
+  | 'code_conflict';
 
-/** היעד שאליו תשויך הקלטה חדשה, לאחר אישור. */
-export interface SyncMatch {
-  childId: string;
-  participantCode: string;
-  sessionId: string;
-  conditionId: string;
+export interface RecordingSyncItemResult {
+  recordingId: string;
+  outcome: RecordingSyncOutcome;
+  issue: RecordingSyncIssue | null;
 }
 
-export interface SyncPreviewItem {
-  /** מפתח יציב לפריט: מזהה ההקלטה בענן ומיקומה ברשימה. */
-  key: string;
-  candidate: PupilCloudRecordingCandidate;
-  category: SyncPreviewCategory;
-  reasons: SyncPreviewReason[];
-  /** רק לפריט חדש: היעד המוצע. */
-  match: SyncMatch | null;
-  /** הפניה קיימת במחקר שהפריט נוגע בה (מקושרת, כפולה או סותרת). */
-  existingRecordingId: string | null;
-  /** בפריט עמום: קודי הנבדקים שעשויים להתאים. אף אחד מהם אינו נבחר אוטומטית. */
-  possibleCodes: string[];
+/** תשובת השרת לבקשת סנכרון אחת. */
+export interface RecordingSyncResult {
+  /**
+   * `synchronized` – נשמר; `nothing_to_do` – הכול כבר סונכרן; `refused` – דבר לא
+   * נשמר; `conflict` – שינוי מקביל במחקר, דבר לא נשמר ואפשר לחזור על הסנכרון.
+   */
+  state: 'synchronized' | 'nothing_to_do' | 'refused' | 'conflict';
+  reason: PupilServiceReason | null;
+  created: { participants: number; sessions: number; recordings: number };
+  items: RecordingSyncItemResult[];
 }
-
-/** החלטת החוקר/ת על פריט. ללא החלטה – הפריט ממתין ואינו נשמר. */
-export type SyncDecision = 'approved' | 'rejected';

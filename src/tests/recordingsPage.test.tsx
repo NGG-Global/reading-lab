@@ -112,7 +112,70 @@ describe('recordings page (demo)', () => {
     expect(value('הקלטות מאושרות')).toBe('1');
     expect(value('הקלטות צפויות חסרות')).toBe('2');
     expect(value('ממתינות למיפוי')).toBe('1');
+    expect(value('ממתינות לסיווג')).toBe('1');
     expect(countStatus()).toHaveTextContent('מוצגות 5 מתוך 5 הקלטות');
+  });
+
+  it('filters the recordings awaiting book classification, which remain valid research records', async () => {
+    const view = await openPage();
+    await view.user.click(
+      within(screen.getByRole('region', { name: 'סיכום ההקלטות' })).getByRole('button', {
+        name: /ממתינות לסיווג/,
+      }),
+    );
+    expect(countStatus()).toHaveTextContent('מוצגות 1 מתוך 5 הקלטות');
+    const [row] = tableRowKeys();
+    expect(row).toContain('R-5');
+    expect(row).toContain('ממתינה לסיווג ספר');
+    // הקלטה שטרם סווגה אינה מסומנת כפסולה: זמינות ובקרת איכות כרגיל.
+    expect(row).toContain('זמינה');
+    expect(row).not.toMatch(/פסולה|לא תקינה/);
+  });
+
+  it('shows the recording start time in Israel time, and the date only when it differs from the session', async () => {
+    const dataset = recordingsDataset();
+    dataset.recordings = dataset.recordings.map((entry) =>
+      entry.id === 'R-1'
+        ? { ...entry, recordedAt: '2026-12-01T08:15:30.123456789Z' }
+        : entry.id === 'R-2'
+          ? { ...entry, recordedAt: '2026-12-01T22:30:00Z' }
+          : entry,
+    );
+    await openPage(dataset);
+    const rows = tableRowKeys();
+    expect(rows.find((row) => row.includes('R-1'))).toContain('10:15:30');
+    // 22:30 UTC הוא 00:30 ביום שלמחרת בשעון ישראל.
+    expect(rows.find((row) => row.includes('R-2'))).toMatch(/00:30:00.*02\.12\.2026/);
+    expect(screen.getByRole('button', { name: /שעת התחלה/ })).toBeInTheDocument();
+  });
+
+  it('classifies a recording manually to a condition of its session, keeping its review data', async () => {
+    const view = await openPage();
+    const before = await storedRecording(view.repository, 'R-5');
+    const panel = await openRecording(view, 'R-5', '012');
+    expect(within(panel).getAllByText('ממתינה לסיווג ספר').length).toBeGreaterThan(0);
+    const select = within(panel).getByLabelText('תנאי הניסוי (ספר ושפה)');
+    // רק שלושת התנאים של המפגש, והאפשרות להשאיר את ההקלטה ממתינה.
+    const options = within(select).getAllByRole('option');
+    expect(options.map((option) => option.getAttribute('value'))).toEqual([
+      '',
+      'S-2:fictional_script',
+      'S-2:hebrew',
+      'S-2:english',
+    ]);
+    // כמה הקלטות לאותו תנאי: R-4 כבר משויכת לתנאי העברית.
+    expect(options[2]?.textContent).toMatch(/1 הקלטות נוספות משויכות/);
+
+    await view.user.selectOptions(select, 'S-2:hebrew');
+    await view.user.click(within(panel).getByRole('button', { name: 'שמירת הסיווג' }));
+    expect(await within(panel).findByText('הסיווג נשמר.')).toBeInTheDocument();
+    expect(await storedRecording(view.repository, 'R-5')).toEqual({ ...before, conditionId: 'S-2:hebrew' });
+
+    await view.user.selectOptions(within(panel).getByLabelText('תנאי הניסוי (ספר ושפה)'), '');
+    await view.user.click(within(panel).getByRole('button', { name: 'שמירת הסיווג' }));
+    await waitFor(async () => {
+      expect((await storedRecording(view.repository, 'R-5'))?.conditionId).toBeNull();
+    });
   });
 
   it('shows missing expected recordings only on request, never as recordings', async () => {
@@ -169,16 +232,21 @@ describe('recordings page (demo)', () => {
     expect(tableRowKeys().at(-1)).toContain('012');
   });
 
-  it('opens a recording in a side panel with its five sections, without eye-tracking measures', async () => {
+  it('opens a recording in a side panel with its six sections, without eye-tracking measures or video', async () => {
     const view = await openPage();
     const panel = await openRecording(view, 'R-3', '007A');
     expect(within(panel).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
       'פרטי ההקלטה',
       'שיוך לנבדק',
+      'סיווג לתנאי ניסוי',
       'בקרת איכות',
       'עיבוד נתונים',
       'היסטוריית שינויים',
     ]);
+    // צפייה בווידאו מתוכננת לשלב 10B: הודעה בלבד, ללא נגן או כפתור.
+    expect(within(panel).getByText(/צפייה בווידאו של ההקלטה מתוכננת לשלב 10B/)).toBeInTheDocument();
+    expect(panel.querySelector('video, iframe')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: /וידאו|צפייה|הורדה/ })).not.toBeInTheDocument();
     expect(within(panel).getByText('demo-cloud-x')).toBeInTheDocument();
     expect(within(panel).getByText('המערכת אינה מחשבת ואינה מציגה מדדי מבט', { exact: false })).toBeInTheDocument();
     expect(await within(panel).findByText('לא נרשמו שינויים בהקלטה זו בהפעלה הנוכחית.')).toBeInTheDocument();
@@ -254,6 +322,8 @@ describe('recordings page (database)', () => {
 
     const panel = await openRecording(view, 'R-1', '007A');
     expect(within(panel).queryByRole('button', { name: 'שמירת בקרת האיכות' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'שמירת הסיווג' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
     expect(within(panel).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(
       await within(panel).findByText(
@@ -261,6 +331,25 @@ describe('recordings page (database)', () => {
       ),
     ).toBeInTheDocument();
     expect(within(panel).getByText(/הגרסה הנוכחית של הרשומה/)).toBeInTheDocument();
+  });
+
+  it('lets a researcher classify a recording as a versioned update', async () => {
+    const view = await openAs('researcher');
+    const panel = await openRecording(view, 'R-5', '012');
+    await view.user.selectOptions(within(panel).getByLabelText('תנאי הניסוי (ספר ושפה)'), 'S-2:english');
+    await view.user.click(within(panel).getByRole('button', { name: 'שמירת הסיווג' }));
+    expect(await within(panel).findByText('הסיווג נשמר.')).toBeInTheDocument();
+    const [repository] = view.repositories;
+    expect(repository?.savedBatches).toEqual([
+      [
+        expect.objectContaining({
+          kind: 'update',
+          entity: 'recording',
+          expectedVersion: expect.any(Number) as number,
+          record: expect.objectContaining({ id: 'R-5', conditionId: 'S-2:english' }) as Recording,
+        }),
+      ],
+    ]);
   });
 
   it('lets a researcher save the quality review as a versioned update', async () => {

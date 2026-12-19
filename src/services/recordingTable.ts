@@ -8,12 +8,14 @@ import type {
   QualityFlag,
   QualityReviewStatus,
   RecordingAvailability,
+  RecordingClassification,
   RecordingGrouping,
   RecordingRowScope,
   StoryId,
   StudyDataset,
 } from '../models';
 import { codeCollator } from '../utils/collation';
+import { recordedAtInstant, researchLocalTime } from '../utils/researchTime';
 import { excludeArchived } from './archive';
 import { listChildren } from './participants';
 import { buildSessionConditionOverview, findConditionsMissingRecordings } from './sessionConditions';
@@ -45,6 +47,13 @@ export interface RecordingRow {
   printedLanguage: PrintedLanguage | null;
   presentationOrder: number | null;
   durationSeconds: number | null;
+  /** מועד תחילת ההקלטה כפי שהתקבל מ-Pupil Cloud (RFC 3339), או `null`. */
+  recordedAt: string | null;
+  /** תאריך ושעת ההתחלה המקומיים (Asia/Jerusalem), שנגזרו מ-`recordedAt`. */
+  startDate: IsoDate | null;
+  startTime: string | null;
+  /** סיווג לתנאי ניסוי; `null` בשורת "חסרה". */
+  classification: RecordingClassification | null;
   availability: RecordingAvailability | null;
   qualityReview: QualityReviewStatus | null;
   mapping: MappingStatus | null;
@@ -55,6 +64,11 @@ export interface RecordingRow {
   pupilCloudId: string | null;
   /** בשורת "חסרה": מספר ההפניות לתנאי שהקובץ שלהן אינו זמין (חסר, פגום, בהעברה). */
   unavailableReferences: number;
+  /**
+   * בשורת "חסרה": מספר ההקלטות במפגש שטרם סווגו לתנאי. ייתכן שאחת מהן שייכת לתנאי,
+   * ולכן השורה מציינת זאת – בלי לשייך אותה אוטומטית.
+   */
+  unclassifiedInSession: number;
 }
 
 /**
@@ -68,12 +82,21 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
   const sessions = new Map(dataset.sessions.map((session) => [session.id, session]));
   const conditions = new Map(dataset.conditions.map((condition) => [condition.id, condition]));
   const rows: RecordingRow[] = [];
+  const unclassifiedBySession = new Map<string, number>();
+  for (const recording of dataset.recordings) {
+    if (recording.conditionId !== null) continue;
+    unclassifiedBySession.set(
+      recording.sessionId,
+      (unclassifiedBySession.get(recording.sessionId) ?? 0) + 1,
+    );
+  }
 
   for (const recording of dataset.recordings) {
     const session = sessions.get(recording.sessionId);
     const child = session ? children.get(session.childId) : undefined;
     if (!session || !child) continue;
     const condition = recording.conditionId === null ? undefined : conditions.get(recording.conditionId);
+    const start = researchLocalTime(recording.recordedAt);
     rows.push({
       key: recording.id,
       kind: 'recording',
@@ -89,6 +112,10 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
       printedLanguage: condition?.printedLanguage ?? null,
       presentationOrder: condition?.presentationOrder ?? null,
       durationSeconds: recording.durationSeconds,
+      recordedAt: recording.recordedAt,
+      startDate: start?.date ?? null,
+      startTime: start?.time ?? null,
+      classification: recording.conditionId === null ? 'awaiting' : 'classified',
       availability: recording.availability,
       qualityReview: recording.qualityReview,
       mapping: recording.mapping,
@@ -97,6 +124,7 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
       pupilCloud: recording.pupilCloudId === null ? 'not_linked' : 'linked',
       pupilCloudId: recording.pupilCloudId,
       unavailableReferences: 0,
+      unclassifiedInSession: 0,
     });
   }
 
@@ -123,6 +151,10 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
         printedLanguage: condition.printedLanguage,
         presentationOrder: condition.presentationOrder,
         durationSeconds: null,
+        recordedAt: null,
+        startDate: null,
+        startTime: null,
+        classification: null,
         availability: null,
         qualityReview: null,
         mapping: null,
@@ -131,6 +163,7 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
         pupilCloud: null,
         pupilCloudId: null,
         unavailableReferences: slot.recordings.length,
+        unclassifiedInSession: unclassifiedBySession.get(session.id) ?? 0,
       });
     }
   }
@@ -150,6 +183,8 @@ export interface RecordingFilters {
   conditionTypes: (ConditionType | typeof NOT_RECORDED)[];
   printedLanguages: (PrintedLanguage | typeof NOT_RECORDED)[];
   stories: StoryId[];
+  /** "ממתינות לסיווג": הקלטות שטרם שויכו לתנאי ניסוי (ספר ושפה). */
+  classification: RecordingClassification[];
   availability: RecordingAvailability[];
   qualityReview: QualityReviewStatus[];
   mapping: MappingStatus[];
@@ -168,6 +203,7 @@ export const EMPTY_RECORDING_FILTERS: RecordingFilters = {
   conditionTypes: [],
   printedLanguages: [],
   stories: [],
+  classification: [],
   availability: [],
   qualityReview: [],
   mapping: [],
@@ -184,6 +220,7 @@ export function countActiveRecordingFilters(filters: RecordingFilters): number {
     filters.conditionTypes,
     filters.printedLanguages,
     filters.stories,
+    filters.classification,
     filters.availability,
     filters.qualityReview,
     filters.mapping,
@@ -204,6 +241,7 @@ function matchesList<T>(selected: readonly T[], value: T | null, missingValue?: 
 /** מסנני הסטטוס חלים על הקלטות בלבד: לשורת "חסרה" אין סטטוסים. */
 function hasRecordingOnlyCriteria(filters: RecordingFilters): boolean {
   return (
+    filters.classification.length > 0 ||
     filters.availability.length > 0 ||
     filters.qualityReview.length > 0 ||
     filters.mapping.length > 0 ||
@@ -232,6 +270,7 @@ export function filterRecordingRows(
     if (!matchesList(filters.conditionTypes, row.conditionType, NOT_RECORDED)) return false;
     if (!matchesList(filters.printedLanguages, row.printedLanguage, NOT_RECORDED)) return false;
     if (!matchesList(filters.stories, row.storyId)) return false;
+    if (!matchesList(filters.classification, row.classification)) return false;
     if (!matchesList(filters.availability, row.availability)) return false;
     if (!matchesList(filters.qualityReview, row.qualityReview)) return false;
     if (!matchesList(filters.mapping, row.mapping)) return false;
@@ -263,6 +302,7 @@ export function filterRecordingRows(
 export type RecordingSortKey =
   | 'participant'
   | 'date'
+  | 'start'
   | 'condition'
   | 'duration'
   | 'availability'
@@ -314,6 +354,8 @@ function sortValue(row: RecordingRow, key: RecordingSortKey): string | number | 
       return row.participantCode;
     case 'date':
       return row.experimentDate;
+    case 'start':
+      return recordedAtInstant(row.recordedAt);
     case 'condition':
       return indexOrNull(CONDITION_TYPES, row.conditionType);
     case 'duration':
@@ -418,6 +460,8 @@ export interface RecordingSummary {
   missingExpected: number;
   /** הקלטות זמינות ומאושרות שהמיפוי שלהן טרם התחיל – כמו בלוח הבקרה. */
   awaitingMapping: number;
+  /** הקלטות ששויכו לנבדק ולמפגש וטרם סווגו לתנאי ניסוי (ספר ושפה). */
+  awaitingClassification: number;
 }
 
 export function summarizeRecordingRows(rows: readonly RecordingRow[]): RecordingSummary {
@@ -433,6 +477,7 @@ export function summarizeRecordingRows(rows: readonly RecordingRow[]): Recording
     approved: approved.length,
     missingExpected: rows.filter((row) => row.kind === 'missing').length,
     awaitingMapping: approved.filter((row) => row.mapping === 'not_started').length,
+    awaitingClassification: recordings.filter((row) => row.classification === 'awaiting').length,
   };
 }
 
@@ -455,4 +500,5 @@ export const RECORDING_SUMMARY_PRESETS: Record<RecordingSummaryKey, RecordingFil
     qualityReview: ['approved'],
     mapping: ['not_started'],
   },
+  awaitingClassification: { ...EMPTY_RECORDING_FILTERS, classification: ['awaiting'] },
 };

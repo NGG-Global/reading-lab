@@ -11,18 +11,37 @@ import { isJsonObject, isUuid } from './validation.ts';
 
 export const PUPIL_CLOUD_API_BASE = 'https://api.cloud.pupil-labs.com/v2';
 
-/** The two documented GET endpoints the connection test uses, and nothing else. */
+/**
+ * The documented GET endpoints the functions use, and nothing else:
+ * the workspace and the project (connection test, discovery, synchronisation), and a
+ * single recording or wearer of the workspace (discovery, synchronisation – only for
+ * recordings the verified project lists). The workspace recordings listing is not
+ * among them and cannot be requested.
+ */
 export type PupilEndpoint =
   | { kind: 'workspace'; workspaceId: string }
-  | { kind: 'project'; workspaceId: string; projectId: string };
+  | { kind: 'project'; workspaceId: string; projectId: string }
+  | { kind: 'recording'; workspaceId: string; recordingId: string }
+  | { kind: 'wearer'; workspaceId: string; wearerId: string };
+
+function checkedUuid(value: string, what: string): string {
+  if (!isUuid(value)) throw new Error(`invalid ${what} identifier`);
+  return value.toLowerCase();
+}
 
 /** Builds the URL of an allowed endpoint. Throws for anything but valid UUIDs. */
 export function pupilEndpointUrl(endpoint: PupilEndpoint): string {
-  if (!isUuid(endpoint.workspaceId)) throw new Error('invalid workspace identifier');
-  const workspace = `/workspaces/${endpoint.workspaceId.toLowerCase()}`;
-  if (endpoint.kind === 'workspace') return PUPIL_CLOUD_API_BASE + workspace;
-  if (!isUuid(endpoint.projectId)) throw new Error('invalid project identifier');
-  return `${PUPIL_CLOUD_API_BASE}${workspace}/projects/${endpoint.projectId.toLowerCase()}`;
+  const workspace = `${PUPIL_CLOUD_API_BASE}/workspaces/${checkedUuid(endpoint.workspaceId, 'workspace')}`;
+  switch (endpoint.kind) {
+    case 'workspace':
+      return workspace;
+    case 'project':
+      return `${workspace}/projects/${checkedUuid(endpoint.projectId, 'project')}`;
+    case 'recording':
+      return `${workspace}/recordings/${checkedUuid(endpoint.recordingId, 'recording')}`;
+    case 'wearer':
+      return `${workspace}/wearers/${checkedUuid(endpoint.wearerId, 'wearer')}`;
+  }
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   PUPIL_CLOUD_LINK_LABELS,
   QUALITY_REVIEW_LABELS,
   RECORDING_AVAILABILITY_LABELS,
+  RECORDING_CLASSIFICATION_LABELS,
 } from '../../utils/labels';
 import { Badge } from '../ui/Badge';
 import { LtrText } from '../ui/LtrText';
@@ -25,9 +26,9 @@ import {
 
 const HEADER_CELL = 'px-3 py-1.5 text-start font-medium whitespace-nowrap';
 const BODY_CELL = 'px-3 py-2 align-middle';
-/** מספר העמודות שאחרי עמודת התנאי: משך, ארבעה סטטוסים ו-Pupil Cloud. */
+/** מספר העמודות שאחרי עמודת הסיווג: משך, ארבעה סטטוסים וסנכרון Pupil Cloud. */
 const RECORDING_STATUS_COLUMNS = 6;
-const COLUMN_COUNT = 5 + RECORDING_STATUS_COLUMNS;
+const COLUMN_COUNT = 6 + RECORDING_STATUS_COLUMNS;
 
 function Missing({ label }: { label: string }) {
   return (
@@ -97,6 +98,21 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
           <LtrText>{formatDate(row.experimentDate)}</LtrText>
         )}
       </td>
+      <td className={cn(BODY_CELL, 'whitespace-nowrap tabular-nums')}>
+        {row.startTime === null ? (
+          <Missing label={isMissing ? 'אין הקלטה' : 'מועד ההתחלה לא ידוע'} />
+        ) : (
+          <span className="flex flex-col">
+            <LtrText>{row.startTime}</LtrText>
+            {/* תאריך ההקלטה מוצג רק כשהוא שונה מתאריך המפגש ששויכה אליו. */}
+            {row.startDate !== null && row.startDate !== row.experimentDate ? (
+              <span className="text-2xs text-ink-3">
+                <LtrText>{formatDate(row.startDate)}</LtrText>
+              </span>
+            ) : null}
+          </span>
+        )}
+      </td>
       <td className={BODY_CELL}>{story ?? <Missing label="לא שויכה לתנאי" />}</td>
       <td className={cn(BODY_CELL, 'whitespace-nowrap')}>
         {row.printedLanguage === null ? (
@@ -106,8 +122,12 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
         )}
       </td>
       <td className={cn(BODY_CELL, 'whitespace-nowrap')}>
-        {row.conditionType === null ? (
-          <span className="text-ink-3">טרם שויכה לתנאי</span>
+        {row.classification === 'awaiting' ? (
+          <Badge tone="pending" dot>
+            {RECORDING_CLASSIFICATION_LABELS.awaiting}
+          </Badge>
+        ) : row.conditionType === null ? (
+          <Missing label="לא שויכה לתנאי" />
         ) : (
           CONDITION_TYPE_LABELS[row.conditionType]
         )}
@@ -124,6 +144,9 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
                 ? ` (${formatNumber(row.unavailableReferences)} הפניות לקובץ שאינו זמין)`
                 : ''}
               .
+              {row.unclassifiedInSession > 0
+                ? ` במפגש ${formatNumber(row.unclassifiedInSession)} הקלטות שטרם סווגו – ייתכן שאחת מהן שייכת לתנאי זה.`
+                : ''}
             </span>
           </span>
         </td>
@@ -243,25 +266,30 @@ export function RecordingsTable({
       tabIndex={0}
       className="scroll-thin relative overflow-x-auto rounded-xl border border-line bg-surface shadow-xs"
     >
-      <table className="w-full min-w-[72rem] border-collapse text-[0.8125rem]">
+      <table className="w-full min-w-[78rem] border-collapse text-[0.8125rem]">
         <thead className="border-b border-line-strong bg-surface-sunken text-ink-2">
           <tr>
             <SortableHeader label="קוד נבדק" sortKey="participant" isPinned {...sortProps} />
             <SortableHeader label="תאריך הניסוי" sortKey="date" {...sortProps} />
+            <SortableHeader label="שעת התחלה" sortKey="start" {...sortProps} />
             <th scope="col" className={HEADER_CELL}>
               ספר
             </th>
             <th scope="col" className={HEADER_CELL}>
               שפת הטקסט
             </th>
-            <SortableHeader label="תנאי הניסוי" sortKey="condition" {...sortProps} />
+            <SortableHeader label="סיווג לתנאי" sortKey="condition" {...sortProps} />
             <SortableHeader label="משך (דקות)" sortKey="duration" {...sortProps} />
             <SortableHeader label="זמינות" sortKey="availability" {...sortProps} />
             <SortableHeader label="בקרת איכות" sortKey="qualityReview" {...sortProps} />
             <SortableHeader label="מיפוי" sortKey="mapping" {...sortProps} />
             <SortableHeader label="אזורי עניין" sortKey="aoiAnnotation" {...sortProps} />
             <SortableHeader
-              label={<LtrText>Pupil Cloud</LtrText>}
+              label={
+                <>
+                  סנכרון <LtrText>Pupil Cloud</LtrText>
+                </>
+              }
               sortKey="pupilCloud"
               {...sortProps}
             />

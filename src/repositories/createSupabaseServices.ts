@@ -3,14 +3,19 @@ import type { SupabaseConfig } from '../utils/supabaseConfig';
 import type { DatabaseServices } from './DatabaseServices';
 import {
   EdgeFunctionPupilCloudGateway,
+  PUPIL_CONNECTION_TEST_FUNCTION,
   type EdgeFunctionInvoker,
 } from './EdgeFunctionPupilCloudGateway';
 import type { EdgeFunctionResponse } from './pupilConnectionResponse';
 import { SupabaseAuthRepository } from './SupabaseAuthRepository';
 import { SupabaseStudyRepository } from './SupabaseStudyRepository';
 
-/** זמן ההמתנה המרבי לתשובה של פונקציית Edge Function. */
-const EDGE_FUNCTION_TIMEOUT_MS = 30_000;
+/**
+ * זמן ההמתנה המרבי לתשובה של פונקציית Edge Function. בדיקת החיבור קצרה; קבוצת גילוי
+ * או בקשת סנכרון נמשכות עד כ-30 ו-55 שניות בצד השרת, ולכן ממתינים להן יותר.
+ */
+const CONNECTION_TEST_TIMEOUT_MS = 30_000;
+const LONG_FUNCTION_TIMEOUT_MS = 90_000;
 
 /**
  * קריאה לפונקציה בפרויקט Supabase שהוגדר (אותו מקור שכבר מותר ב-CSP), עם אסימון
@@ -21,7 +26,10 @@ export function edgeFunctionInvoker(client: Pick<SupabaseClient, 'functions'>): 
     try {
       const result = await client.functions.invoke<unknown>(name, {
         body,
-        timeout: EDGE_FUNCTION_TIMEOUT_MS,
+        timeout:
+          name === PUPIL_CONNECTION_TEST_FUNCTION
+            ? CONNECTION_TEST_TIMEOUT_MS
+            : LONG_FUNCTION_TIMEOUT_MS,
       });
       // supabase-js types the error as `any`; it is narrowed explicitly below.
       const error: unknown = result.error;

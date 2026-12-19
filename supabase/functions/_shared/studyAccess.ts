@@ -13,17 +13,23 @@ export interface SupabaseAccessSettings {
   publishableKey: string;
 }
 
+/** Roles of an active study membership (study_members.role). */
+export type StudyRole = 'admin' | 'researcher' | 'viewer';
+
+/** Classification of a study (studies.data_origin); only `study` may hold real data. */
+export type StudyDataOrigin = 'synthetic' | 'imported' | 'study';
+
+export type MembershipFailure =
+  | 'not_authenticated'
+  | 'not_member'
+  | 'not_admin'
+  | 'not_writer'
+  | 'study_archived'
+  | 'membership_check_unavailable';
+
 export type MembershipOutcome =
-  | { ok: true }
-  | {
-      ok: false;
-      reason:
-        | 'not_authenticated'
-        | 'not_member'
-        | 'not_admin'
-        | 'study_archived'
-        | 'membership_check_unavailable';
-    };
+  | { ok: true; role: StudyRole; dataOrigin: StudyDataOrigin }
+  | { ok: false; reason: MembershipFailure };
 
 const HEADER_SAFE = /^[\x21-\x7e]{1,4096}$/;
 const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
@@ -92,7 +98,7 @@ export function readBearerToken(header: string | null): string | null {
   return token;
 }
 
-interface StudyAdminRequest {
+interface StudyAccessRequest {
   settings: SupabaseAccessSettings;
   accessToken: string;
   /** A validated UUID. */
@@ -101,20 +107,22 @@ interface StudyAdminRequest {
   timeoutMs: number;
 }
 
+const STUDY_ROLES: readonly StudyRole[] = ['admin', 'researcher', 'viewer'];
+const DATA_ORIGINS: readonly StudyDataOrigin[] = ['synthetic', 'imported', 'study'];
+
 /**
  * 1. `GET /auth/v1/user` – the session is valid and belongs to a signed-in,
  *    non-anonymous user. Only the user id is read.
  * 2. `study_members` – the caller's own membership in the requested study is active
- *    and has the role `admin`.
- * 3. `studies` – the study is readable and not archived.
+ *    and its role is one of `allowedRoles`.
+ * 3. `studies` – the study is readable and not archived; its data classification is
+ *    returned for the caller to decide on.
  */
-export async function verifyStudyAdmin({
-  settings,
-  accessToken,
-  studyId,
-  fetchFn,
-  timeoutMs,
-}: StudyAdminRequest): Promise<MembershipOutcome> {
+export async function verifyStudyMembership(
+  { settings, accessToken, studyId, fetchFn, timeoutMs }: StudyAccessRequest,
+  allowedRoles: readonly StudyRole[],
+  refusal: 'not_admin' | 'not_writer',
+): Promise<MembershipOutcome> {
   const headers = {
     apikey: settings.publishableKey,
     authorization: `Bearer ${accessToken}`,
@@ -144,11 +152,13 @@ export async function verifyStudyAdmin({
   const [membership] = members.body as unknown[];
   if (members.body.length > 1 || !isJsonObject(membership)) return unavailable;
   if (membership.status !== 'active') return notMember;
-  if (membership.role !== 'admin') return { ok: false, reason: 'not_admin' };
+  const role = STUDY_ROLES.find((candidate) => candidate === membership.role);
+  if (role === undefined) return unavailable;
+  if (!allowedRoles.includes(role)) return { ok: false, reason: refusal };
 
   const studies = await fetchJson(
     fetchFn,
-    `${settings.url}/rest/v1/studies?select=id,archived_at&id=eq.${studyId}`,
+    `${settings.url}/rest/v1/studies?select=id,archived_at,data_origin&id=eq.${studyId}`,
     headers,
     timeoutMs,
   );
@@ -159,5 +169,17 @@ export async function verifyStudyAdmin({
   if (studies.body.length > 1 || !isJsonObject(study) || !isUuid(study.id)) return unavailable;
   if (!sameUuid(study.id, studyId)) return unavailable;
   if (study.archived_at !== null) return { ok: false, reason: 'study_archived' };
-  return { ok: true };
+  const dataOrigin = DATA_ORIGINS.find((candidate) => candidate === study.data_origin);
+  if (dataOrigin === undefined) return unavailable;
+  return { ok: true, role, dataOrigin };
+}
+
+/** The connection test: active administrators only. */
+export function verifyStudyAdmin(request: StudyAccessRequest): Promise<MembershipOutcome> {
+  return verifyStudyMembership(request, ['admin'], 'not_admin');
+}
+
+/** Discovery and synchronisation: members who may change the study's data. */
+export function verifyStudyWriter(request: StudyAccessRequest): Promise<MembershipOutcome> {
+  return verifyStudyMembership(request, ['admin', 'researcher'], 'not_writer');
 }

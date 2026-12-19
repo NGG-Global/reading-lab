@@ -1,5 +1,13 @@
 import { CircleCheck, Info } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useDraft } from '../../hooks/useDraft';
 import { useReportUnsaved } from '../../hooks/useReportUnsaved';
 import { useSaveAction } from '../../hooks/useSaveAction';
@@ -15,6 +23,7 @@ import {
 } from '../../services/recordingEditing';
 import { pickVersions, withExpectedVersions } from '../../services/writePlan';
 import { formatDate, formatDuration, formatNumber, MISSING_VALUE } from '../../utils/format';
+import { compareRecordedAt, researchLocalTime } from '../../utils/researchTime';
 import {
   AOI_ANNOTATION_LABELS,
   CONDITION_TYPE_LABELS,
@@ -25,6 +34,7 @@ import {
   QUALITY_FLAG_LABELS,
   QUALITY_REVIEW_LABELS,
   RECORDING_AVAILABILITY_LABELS,
+  RECORDING_CLASSIFICATION_LABELS,
 } from '../../utils/labels';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Badge } from '../ui/Badge';
@@ -35,6 +45,7 @@ import { LtrText } from '../ui/LtrText';
 import { Modal } from '../ui/Modal';
 import { SelectInput } from '../ui/SelectInput';
 import { toOptions } from '../participants/formHelpers';
+import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
 import {
   AOI_TONES,
@@ -92,6 +103,81 @@ function NotRecorded({ text = 'לא תועד' }: { text?: string }) {
       <span aria-hidden="true">{MISSING_VALUE} </span>
       {text}
     </span>
+  );
+}
+
+/** מועד ההתחלה בשעון ישראל, כפי שנגזר מהמועד שהתקבל מ-Pupil Cloud. */
+function StartTime({ recordedAt }: { recordedAt: string | null }) {
+  const local = researchLocalTime(recordedAt);
+  if (!local) return <NotRecorded text="לא ידוע" />;
+  return (
+    <>
+      <LtrText>
+        {formatDate(local.date)} {local.time}
+      </LtrText>{' '}
+      <span className="text-ink-2">(שעון ישראל)</span>
+    </>
+  );
+}
+
+interface SessionRecordingsProps {
+  dataset: StudyDataset;
+  recording: Recording;
+}
+
+/**
+ * ההקלטות של אותו מפגש, לפי סדר תחילתן, כעזר לסיווג הידני. הסדר מוצג לעיון בלבד:
+ * המערכת אינה מסיקה ממנו את התנאי.
+ */
+function SessionRecordings({ dataset, recording }: SessionRecordingsProps) {
+  const siblings = dataset.recordings
+    .filter((entry) => entry.sessionId === recording.sessionId)
+    .sort((a, b) => compareRecordedAt(a.recordedAt, b.recordedAt) || a.id.localeCompare(b.id));
+  if (siblings.length < 2) return null;
+  const conditions = new Map(dataset.conditions.map((condition) => [condition.id, condition]));
+  return (
+    <div className="mt-4">
+      <h4 className="text-sm font-medium text-ink">הקלטות המפגש, לפי מועד ההתחלה</h4>
+      <ol className="mt-2 divide-y divide-line rounded-md border border-line text-sm">
+        {siblings.map((entry) => {
+          const local = researchLocalTime(entry.recordedAt);
+          const condition = entry.conditionId === null ? null : conditions.get(entry.conditionId);
+          const isCurrent = entry.id === recording.id;
+          return (
+            <li
+              key={entry.id}
+              aria-current={isCurrent ? 'true' : undefined}
+              className={isCurrent ? 'bg-accent-soft px-3 py-2' : 'px-3 py-2'}
+            >
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <LtrText mono className="text-ink">
+                  {entry.id}
+                </LtrText>
+                <span className="text-ink-2 tabular-nums">
+                  {local ? <LtrText>{local.time}</LtrText> : 'שעה לא ידועה'}
+                  {' · '}
+                  {entry.durationSeconds === null ? (
+                    'משך לא ידוע'
+                  ) : (
+                    <>
+                      <LtrText>{formatDuration(entry.durationSeconds)}</LtrText> דקות
+                    </>
+                  )}
+                </span>
+                {condition ? (
+                  <span className="text-ink">{CONDITION_TYPE_LABELS[condition.type]}</span>
+                ) : (
+                  <Badge tone="pending" dot>
+                    {RECORDING_CLASSIFICATION_LABELS.awaiting}
+                  </Badge>
+                )}
+                {isCurrent ? <span className="text-xs text-ink-2">(הקלטה זו)</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -241,8 +327,15 @@ interface RecordingDetailDrawerProps {
 export function RecordingDetailDrawer({ dataset, recordingId, onClose }: RecordingDetailDrawerProps) {
   const { versions } = useStudyData();
   const canEdit = useCanEdit();
-  const [isFormDirty, setIsFormDirty] = useState(false);
-  const { guard, dialog } = useUnsavedGuard(isFormDirty);
+  const [isQualityDirty, setIsQualityDirty] = useState(false);
+  const [isClassificationDirty, setIsClassificationDirty] = useState(false);
+  const { guard, dialog } = useUnsavedGuard(isQualityDirty || isClassificationDirty);
+  const onQualityDirtyChange = useCallback((dirty: boolean) => {
+    setIsQualityDirty(dirty);
+  }, []);
+  const onClassificationDirtyChange = useCallback((dirty: boolean) => {
+    setIsClassificationDirty(dirty);
+  }, []);
   const recording = dataset.recordings.find((candidate) => candidate.id === recordingId) ?? null;
   const session = recording
     ? (dataset.sessions.find((candidate) => candidate.id === recording.sessionId) ?? null)
@@ -261,7 +354,7 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
       : (dataset.stories.find((candidate) => candidate.id === condition.storyId) ?? null);
   const version = versions[recordingId] ?? null;
 
-  // אזהרה לפני סגירה עם שינויים שלא נשמרו בטופס בקרת האיכות.
+  // אזהרה לפני סגירה עם שינויים שלא נשמרו בטופס הסיווג או בטופס בקרת האיכות.
   const close = () => {
     guard(onClose);
   };
@@ -284,7 +377,9 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
         child ? (
           <>
             נבדק <LtrText mono>{child.code}</LtrText>
-            {condition ? ` · ${CONDITION_TYPE_LABELS[condition.type]}` : ' · טרם שויכה לתנאי'}
+            {condition
+              ? ` · ${CONDITION_TYPE_LABELS[condition.type]}`
+              : ` · ${RECORDING_CLASSIFICATION_LABELS.awaiting}`}
           </>
         ) : undefined
       }
@@ -311,6 +406,9 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
                 )}
               </span>
             </Detail>
+            <Detail label="תחילת ההקלטה">
+              <StartTime recordedAt={recording.recordedAt} />
+            </Detail>
             <Detail label="משך">
               {recording.durationSeconds === null ? (
                 <NotRecorded text="לא ידוע" />
@@ -328,6 +426,13 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
           </Details>
           <p className="mt-3 text-xs leading-relaxed text-ink-3">
             המערכת מחזיקה הפניה ומטא־נתונים בלבד. קובץ הווידאו אינו מועלה אליה ואינו נשמר בה.
+          </p>
+          <p className="mt-2 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs leading-relaxed text-ink-2">
+            <Info size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
+            <span>
+              צפייה בווידאו של ההקלטה מתוכננת לשלב 10B. בשלב הנוכחי אין צפייה, הזרמה או הורדה של
+              וידאו מהממשק.
+            </span>
           </p>
         </DrawerSection>
 
@@ -352,7 +457,13 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
               )}
             </Detail>
             <Detail label="תנאי הניסוי">
-              {condition ? CONDITION_TYPE_LABELS[condition.type] : 'טרם שויכה לתנאי'}
+              {condition ? (
+                CONDITION_TYPE_LABELS[condition.type]
+              ) : (
+                <Badge tone="pending" dot>
+                  {RECORDING_CLASSIFICATION_LABELS.awaiting}
+                </Badge>
+              )}
             </Detail>
             <Detail label="ספר">{story ? story.titleHe : <NotRecorded />}</Detail>
             <Detail label="שפת הטקסט המודפס">
@@ -375,6 +486,35 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
           </Details>
         </DrawerSection>
 
+        <DrawerSection title="סיווג לתנאי ניסוי">
+          <p className="mb-4 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs leading-relaxed text-ink-2">
+            <Info size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
+            <span>
+              הסיווג לספר ולשפה נעשה ידנית בידי הצוות. המערכת אינה מסווגת לפי משך, שעה או סדר
+              ההקלטות. הקלטה שטרם סווגה היא רשומת מחקר תקינה. פרטי הספר והשפה של כל תנאי נערכים
+              בכרטיס הנבדק.
+            </span>
+          </p>
+          {canEdit ? (
+            <RecordingClassificationForm
+              dataset={dataset}
+              recording={recording}
+              onDirtyChange={onClassificationDirtyChange}
+            />
+          ) : (
+            <Details>
+              <Detail label="סטטוס הסיווג">
+                {
+                  RECORDING_CLASSIFICATION_LABELS[
+                    recording.conditionId === null ? 'awaiting' : 'classified'
+                  ]
+                }
+              </Detail>
+            </Details>
+          )}
+          <SessionRecordings dataset={dataset} recording={recording} />
+        </DrawerSection>
+
         <DrawerSection title="בקרת איכות">
           <p className="mb-4 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs leading-relaxed text-ink-2">
             <Info size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
@@ -384,7 +524,7 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
             </span>
           </p>
           {canEdit ? (
-            <QualityReviewForm recording={recording} onDirtyChange={setIsFormDirty} />
+            <QualityReviewForm recording={recording} onDirtyChange={onQualityDirtyChange} />
           ) : (
             <QualityReviewReadOnly recording={recording} />
           )}

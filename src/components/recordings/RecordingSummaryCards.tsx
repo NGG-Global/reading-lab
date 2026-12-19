@@ -4,10 +4,12 @@ import {
   Film,
   Hourglass,
   Route,
+  Tags,
   Video,
   type LucideIcon,
 } from 'lucide-react';
 import type { RecordingSummary, RecordingSummaryKey } from '../../services/recordingTable';
+import { cn } from '../../utils/cn';
 import { formatNumber } from '../../utils/format';
 
 interface SummaryItem {
@@ -39,6 +41,12 @@ const ITEMS: readonly SummaryItem[] = [
     label: 'ממתינות למיפוי',
     note: 'מאושרות, והמיפוי טרם התחיל',
   },
+  {
+    key: 'awaitingClassification',
+    icon: Tags,
+    label: 'ממתינות לסיווג',
+    note: 'שויכו לנבדק ולמפגש, וטרם סווגו לספר ולשפה',
+  },
 ];
 
 interface RecordingSummaryCardsProps {
@@ -47,7 +55,7 @@ interface RecordingSummaryCardsProps {
   onSelect: (key: RecordingSummaryKey) => void;
 }
 
-/** שישה מדדי הקלטות, ברצועה אחת. הקלטות צפויות חסרות נספרות בנפרד מההקלטות. */
+/** שבעה מדדי הקלטות. הקלטות צפויות חסרות נספרות בנפרד מההקלטות. */
 export function RecordingSummaryCards({ summary, onSelect }: RecordingSummaryCardsProps) {
   return (
     <section
@@ -57,11 +65,15 @@ export function RecordingSummaryCards({ summary, onSelect }: RecordingSummaryCar
       <h2 id="recording-summary-heading" className="sr-only">
         סיכום ההקלטות
       </h2>
-      <dl className="grid grid-cols-2 gap-px bg-line md:grid-cols-3 2xl:grid-cols-6">
-        {ITEMS.map(({ key, icon: Icon, label, note }) => (
+      <dl className="grid grid-cols-2 gap-px bg-line md:grid-cols-4 2xl:grid-cols-7">
+        {ITEMS.map(({ key, icon: Icon, label, note }, index) => (
           <div
             key={key}
-            className="relative row-span-3 grid grid-rows-subgrid gap-y-0 bg-surface px-4 py-3.5 transition-colors duration-150 focus-within:bg-surface-hover hover:bg-surface-hover md:px-5"
+            // שבעה מדדים: האחרון מתרחב, כדי שלא תיוותר משבצת ריקה ברשת של שתיים או ארבע עמודות.
+            className={cn(
+              'relative row-span-3 grid grid-rows-subgrid gap-y-0 bg-surface px-4 py-3.5 transition-colors duration-150 focus-within:bg-surface-hover hover:bg-surface-hover md:px-5',
+              index === ITEMS.length - 1 && 'col-span-2 2xl:col-span-1',
+            )}
           >
             <dt className="flex items-start gap-2 text-[0.8125rem] leading-snug text-ink-2">
               <Icon

@@ -5,11 +5,13 @@ import { parseConnectionTestRequest } from '../_shared/connectionTest.ts';
 import { checkProject, type VerifiedProject } from '../_shared/projectScope.ts';
 import { PUPIL_CLOUD_API_BASE, pupilEndpointUrl } from '../_shared/pupilCloudClient.ts';
 import { PUPIL_SETTING_NAMES, readPupilSettings } from '../_shared/pupilSettings.ts';
+import { selectProjectRecordingIds } from '../_shared/projectRecordingListing.ts';
 import {
-  checkRecordingDetail,
-  isRecordingInProject,
-  selectProjectRecordingIds,
-} from '../_shared/recordingScope.ts';
+  durationSecondsFromNs,
+  normalizeRecordedAt,
+  participantCodeFromWearerName,
+} from '../_shared/recordingMetadata.ts';
+import { checkRecordingDetail, isRecordingInProject } from '../_shared/recordingScope.ts';
 import { readBearerToken, readSupabaseAccessSettings } from '../_shared/studyAccess.ts';
 import {
   OTHER_PROJECT_ID,
@@ -220,5 +222,60 @@ describe('recording membership in the authorized project (future discovery)', ()
       ok: false,
       reason: 'malformed_response',
     });
+  });
+});
+
+describe('recording metadata normalisation', () => {
+  it('keeps a wearer name only when it is a valid participant code, exactly as written', () => {
+    for (const code of ['8775', '007', '9558a', '9558B', '012A', 'P-12_3']) {
+      expect(participantCodeFromWearerName(code)).toBe(code);
+    }
+    for (const name of ['', ' 8775', '8775 ', 'Dana', 'abc', '-12', '12 34', 'א12', 12, null]) {
+      expect(participantCodeFromWearerName(name)).toBeNull();
+    }
+  });
+
+  it('converts duration_ns to seconds rounded to the millisecond, and nothing else', () => {
+    expect(durationSecondsFromNs(0)).toBe(0);
+    expect(durationSecondsFromNs(312_456_789_000)).toBe(312.457);
+    expect(durationSecondsFromNs(1_499_999)).toBe(0.001);
+    expect(durationSecondsFromNs(-1)).toBeNull();
+    expect(durationSecondsFromNs(1.5)).toBeNull();
+    expect(durationSecondsFromNs('312000000000')).toBeNull();
+    expect(durationSecondsFromNs(null)).toBeNull();
+    expect(durationSecondsFromNs(1_000_000_000_000_000)).toBeNull();
+  });
+
+  it('keeps the original timestamp and derives the Asia/Jerusalem date and time', () => {
+    expect(normalizeRecordedAt('2026-03-27T21:59:59.123456789Z')).toEqual({
+      recordedAt: '2026-03-27T21:59:59.123456789Z',
+      localDate: '2026-03-28',
+      localTime: '00:59:59',
+    });
+    // Winter time (UTC+2) and an explicit offset.
+    expect(normalizeRecordedAt('2026-01-10T07:15:00+00:00')).toMatchObject({
+      localDate: '2026-01-10',
+      localTime: '09:15:00',
+    });
+    expect(normalizeRecordedAt('2026-01-10T23:30:00+02:00')).toMatchObject({
+      localDate: '2026-01-10',
+      localTime: '23:30:00',
+    });
+  });
+
+  it('rejects timestamps that are not complete, real RFC 3339 instants', () => {
+    for (const value of [
+      '2026-02-30T10:00:00Z',
+      '2026-13-01T10:00:00Z',
+      '2026-01-01T24:00:00Z',
+      '2026-01-01T10:00:00',
+      '2026-01-01',
+      '1999-12-31T10:00:00Z',
+      'yesterday',
+      1767225600000,
+      null,
+    ]) {
+      expect(normalizeRecordedAt(value)).toBeNull();
+    }
   });
 });

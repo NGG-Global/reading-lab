@@ -1,13 +1,17 @@
 import type {
+  DiscoveredRecording,
   PupilCloudFailure,
   PupilCloudFeatures,
-  PupilCloudRecordingCandidate,
   PupilCloudStatus,
+  RecordingDiscovery,
+  RecordingSyncRequest,
+  RecordingSyncResult,
   StudyDataset,
 } from '../models';
 import {
   EMPTY_PUPIL_CLOUD_STATUS,
   PupilCloudError,
+  type DiscoveryOptions,
   type PupilCloudGateway,
 } from './PupilCloudGateway';
 import type { StudyRepository } from './StudyRepository';
@@ -15,21 +19,28 @@ import type { StudyRepository } from './StudyRepository';
 /** בונה רשימת הקלטות סינתטית מנתוני ההדגמה. */
 export type SyntheticListingBuilder = (
   dataset: StudyDataset,
-) => PupilCloudRecordingCandidate[] | Promise<PupilCloudRecordingCandidate[]>;
+) => DiscoveredRecording[] | Promise<DiscoveredRecording[]>;
 
 interface MockOptions {
   /** השהיה מדומה בכל פעולה, כדי שמצבי הטעינה ייראו. בבדיקות – 0. */
   delayMs?: number;
 }
 
+/** גודל קבוצה מדומה, כדי שההתקדמות תוצג כמו בשער החי. */
+const DEMO_BATCH_SIZE = 20;
+
 /**
  * Pupil Cloud מדומה למצב ההדגמה ולבדיקות. אינו פונה לרשת. הרשימה נבנית מנתוני
  * ההדגמה הסינתטיים שבמאגר המקומי, והמצב מדווח תמיד כ"מצב הדגמה" – לעולם לא
- * כ"מחובר".
+ * כ"מחובר". הסנכרון נשמר במאגר המקומי ולא כאן (`serverSync` כבוי).
  */
 export class MockPupilCloudGateway implements PupilCloudGateway {
   readonly mode = 'demo';
-  readonly features: PupilCloudFeatures = { connectionTest: true, discovery: true };
+  readonly features: PupilCloudFeatures = {
+    connectionTest: true,
+    discovery: true,
+    serverSync: false,
+  };
   private lastSyncedAt: string | null = null;
   private checkedAt: string | null = null;
   private pendingFailure: PupilCloudFailure | null = null;
@@ -82,13 +93,32 @@ export class MockPupilCloudGateway implements PupilCloudGateway {
     return this.status();
   }
 
-  async listRecordings(): Promise<PupilCloudRecordingCandidate[]> {
+  async discoverRecordings(options: DiscoveryOptions = {}): Promise<RecordingDiscovery> {
     await this.settle();
     const dataset = await this.repository.getDataset();
-    return dataset ? await this.buildListing(dataset) : [];
+    const recordings = dataset ? await this.buildListing(dataset) : [];
+    const total = recordings.length;
+    options.onProgress?.({ processed: 0, total });
+    for (let processed = 0; processed < total; processed += DEMO_BATCH_SIZE) {
+      if (options.signal?.aborted) throw new PupilCloudError('failed');
+      options.onProgress?.({ processed: Math.min(total, processed + DEMO_BATCH_SIZE), total });
+    }
+    return {
+      projectRecordingCount: total,
+      recordings,
+      complete: true,
+      stopReason: null,
+      stopDetail: null,
+      retryAfterSeconds: null,
+      discoveredAt: new Date().toISOString(),
+    };
   }
 
-  async recordSynchronization(_linkedCloudIds: readonly string[]): Promise<void> {
+  synchronize(_request: RecordingSyncRequest): Promise<RecordingSyncResult> {
+    return Promise.reject(new PupilCloudError('not_enabled'));
+  }
+
+  async recordSynchronization(): Promise<void> {
     await this.settle();
     this.lastSyncedAt = new Date().toISOString();
   }

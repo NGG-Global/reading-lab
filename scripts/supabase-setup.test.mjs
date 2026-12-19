@@ -42,7 +42,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the six migrations in order, in a single transaction', () => {
+  it('contains the seven migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -50,6 +50,7 @@ describe('supabase/setup.sql', () => {
       '0004_transactional_writes.sql',
       '0005_recording_quality_flags.sql',
       '0006_unique_pupil_recording_ids.sql',
+      '0007_recording_start_and_classification.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -86,7 +87,9 @@ describe('database security rules', () => {
   });
 
   it('gives every function an empty search_path, and keeps helpers in the private schema', () => {
-    const functions = [...allCode.matchAll(/create function (\S+?)\(([\s\S]*?)\bas \$\$/g)];
+    const functions = [
+      ...allCode.matchAll(/create (?:or replace )?function (\S+?)\(([\s\S]*?)\bas \$\$/g),
+    ];
     expect(functions.length).toBeGreaterThan(10);
     for (const [header, name] of functions) {
       expect(header, name).toContain("set search_path = ''");
@@ -98,20 +101,38 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    const exposed = [...allCode.matchAll(/create function (public\.\w+)\(([\s\S]*?)\bas \$\$/g)];
-    expect(exposed.map(([, name]) => name)).toEqual(['public.save_study_changes']);
-    const [header] = exposed[0] ?? [''];
-    expect(header).toMatch(/security invoker/);
-    expect(header).not.toMatch(/security definer/);
+    // 0004 creates the function and 0007 redefines it (same name and signature).
+    const exposed = [
+      ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
+    ];
+    expect(exposed.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(exposed.map(([, name]) => name))).toEqual(new Set(['public.save_study_changes']));
+    for (const [header] of exposed) {
+      expect(header).toContain('(p_study_id uuid, p_operations jsonb)');
+      expect(header).toMatch(/security invoker/);
+      expect(header).not.toMatch(/security definer/);
+    }
     expect(allCode).toContain(
       'revoke all on function public.save_study_changes(uuid, jsonb) from public, anon, authenticated, service_role;',
     );
     expect(allCode).toContain(
       'grant execute on function public.save_study_changes(uuid, jsonb) to authenticated;',
     );
-    // No dynamic SQL: every statement in the function is static.
-    const body = allCode.slice(allCode.indexOf('create function public.save_study_changes'));
-    expect(body.slice(0, body.indexOf('$$;'))).not.toMatch(/\bexecute\b|format\(/i);
+    // No dynamic SQL: every statement of every definition is static.
+    for (const match of allCode.matchAll(/create (?:or replace )?function public\.save_study_changes/g)) {
+      const body = allCode.slice(match.index);
+      expect(body.slice(0, body.indexOf('$$;'))).not.toMatch(/\bexecute\b|format\(/i);
+    }
+    // Each migration that defines the function states its privileges again.
+    for (const { name, sql } of migrations) {
+      if (!/function public\.save_study_changes\(p_study_id/.test(code(sql))) continue;
+      expect(code(sql), name).toContain(
+        'revoke all on function public.save_study_changes(uuid, jsonb) from public, anon, authenticated, service_role;',
+      );
+      expect(code(sql), name).toContain(
+        'grant execute on function public.save_study_changes(uuid, jsonb) to authenticated;',
+      );
+    }
   });
 
   it('writes policies for the authenticated role only, with USING and WITH CHECK', () => {

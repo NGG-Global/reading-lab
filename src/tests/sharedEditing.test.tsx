@@ -89,7 +89,7 @@ async function updateByOtherResearcher(database: FakeDatabase, id: string, code:
 describe('saving to the shared database', () => {
   it('reports success only after the database confirmed the save', async () => {
     const view = await openSignedIn();
-    expect(syncStatus()).toHaveTextContent('מחובר');
+    expect(syncStatus()).toHaveTextContent('מסד הנתונים מחובר');
     const panel = await openChild(view, '007');
     const code = within(panel).getByRole('textbox', { name: 'קוד נבדק' });
     await view.user.clear(code);
@@ -194,7 +194,7 @@ describe('saving to the shared database', () => {
       window.dispatchEvent(new Event('online'));
     });
     await waitFor(() => {
-      expect(syncStatus()).toHaveTextContent('מחובר');
+      expect(syncStatus()).toHaveTextContent('מסד הנתונים מחובר');
     });
     await view.user.click(within(panel).getByRole('button', { name: 'שמירה' }));
     await waitFor(() => {
@@ -297,7 +297,7 @@ describe('synchronisation', () => {
 
     await view.user.click(within(appHeader()).getByRole('button', { name: 'רענון הנתונים ממסד הנתונים' }));
     expect(await within(table).findByText('012B')).toBeInTheDocument();
-    expect(syncStatus()).toHaveTextContent('מחובר');
+    expect(syncStatus()).toHaveTextContent('מסד הנתונים מחובר');
   });
 
   it('shows "no connection" when a refresh fails, and keeps the data on screen', async () => {

@@ -117,7 +117,12 @@ export async function handleConnectionTest(
           return finish('error', 'membership_check_unavailable', 503);
         default:
           checks.membership = 'failed';
-          return finish('unauthorized', membership.reason, 403);
+          // verifyStudyAdmin refuses other roles as not_admin; not_writer cannot occur here.
+          return finish(
+            'unauthorized',
+            membership.reason === 'not_writer' ? 'not_admin' : membership.reason,
+            403,
+          );
       }
     }
     checks.membership = 'passed';

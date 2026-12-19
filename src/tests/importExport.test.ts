@@ -984,7 +984,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 3, '1', '2', null, undefined]) {
+    for (const schemaVersion of [0, 4, '1', '2', '3', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1015,6 +1015,49 @@ describe('JSON backup', () => {
     const parsed = parseBackup(JSON.stringify(v1));
     expect(parsed).toMatchObject({ ok: true });
     expect(parsed.ok && parsed.dataset.tasks).toEqual(dataset.tasks);
+  });
+
+  it('keeps the recording start time in version 3, and reads it as unknown from version 2', () => {
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S-1', 'RL-C-001')],
+      conditions: conditionsFor('S-1', 'A'),
+      recordings: [
+        recording('R-1', 'S-1', null, { pupilCloudId: 'demo-cloud-0001', recordedAt: '2026-03-10T08:15:30.123456789Z' }),
+      ],
+    });
+    const current = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(current.ok && current.dataset.recordings[0]).toMatchObject({
+      conditionId: null,
+      recordedAt: '2026-03-10T08:15:30.123456789Z',
+    });
+
+    const v2 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
+      schemaVersion: number;
+      dataset: { recordings: Record<string, unknown>[] };
+    };
+    v2.schemaVersion = 2;
+    // קובץ מגרסה 2 עם השדה החדש אינו תקין: הגרסה לא הכירה אותו.
+    expect(parseBackup(JSON.stringify(v2))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    for (const entry of v2.dataset.recordings) delete entry.recordedAt;
+    const older = parseBackup(JSON.stringify(v2));
+    expect(older.ok && older.dataset.recordings[0]?.recordedAt).toBeNull();
+  });
+
+  it('rejects a recording start time that is not an RFC 3339 instant', () => {
+    const base = createBackup(
+      datasetOf({
+        participants: [child('RL-C-001')],
+        sessions: [session('S-1', 'RL-C-001')],
+        recordings: [recording('R-1', 'S-1', null)],
+      }),
+      exportedAt,
+    );
+    for (const value of ['2026-03-10', '2026-03-10 08:15:30', '2026-03-10T08:15:30', '2026-02-30T08:00:00Z', 'yesterday']) {
+      const draft = structuredClone(base) as unknown as { dataset: { recordings: Record<string, unknown>[] } };
+      Object.assign(at(draft.dataset.recordings, 0), { recordedAt: value });
+      expect(parseBackup(JSON.stringify(draft))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    }
   });
 
   it('rejects task links in a version 1 backup, which did not have them', () => {

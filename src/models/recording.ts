@@ -43,6 +43,11 @@ export interface Recording {
   conditionId: string | null;
   /** משך בשניות. `null` – לא ידוע (למשל כאשר הקובץ חסר). */
   durationSeconds: number | null;
+  /**
+   * תחילת ההקלטה כפי שנמסרה מ-Pupil Cloud (RFC 3339, כולל אזור הזמן), ללא שינוי.
+   * התאריך והשעה המקומיים נגזרים ממנה לפי Asia/Jerusalem. `null` – לא ידוע.
+   */
+  recordedAt: string | null;
   availability: RecordingAvailability;
   qualityReview: QualityReviewStatus;
   mapping: MappingStatus;
@@ -50,6 +55,12 @@ export interface Recording {
   /** רשימה ריקה – לא סומנו דגלים. */
   qualityFlags: QualityFlag[];
 }
+
+/**
+ * סיווג ההקלטה לתנאי ניסוי (ספר ושפה): `awaiting` – טרם שויכה לתנאי. הסיווג נעשה
+ * ידנית לאחר הניסוי; הקלטה שממתינה לסיווג היא רשומה תקינה לכל דבר.
+ */
+export type RecordingClassification = 'classified' | 'awaiting';
 
 /** קישור ההקלטה ל-Pupil Cloud: מזהה ההקלטה בענן תועד ברשומה, או לא. */
 export type PupilCloudLinkStatus = 'linked' | 'not_linked';
