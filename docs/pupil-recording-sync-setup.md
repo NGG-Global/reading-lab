@@ -9,6 +9,13 @@
 כפי שדווח. ההתקנה של 9C מתוארת ב-[`pupil-edge-functions-setup.md`](pupil-edge-functions-setup.md).
 תיאור טכני של השלב (באנגלית): [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
 
+> **סטטוס (19 בדצמבר 2026):** בדיקת האבטחה והאתיקה **טרם אושרה**, וצוות המחקר
+> מטפל באישור המוסדי בנפרד. עד לאישור בכתב השילוב החי נשאר **כבוי**: הסוד
+> `PUPIL_INTEGRATION_ENABLED` אינו `true`, ולא מוזן אסימון Pupil Labs לפרויקט
+> אמיתי. אם השילוב כבר הופעל, משנים את `PUPIL_INTEGRATION_ENABLED` ל-`false`;
+> אם אסימון כבר הוזן, מוחקים את הסוד `PUPIL_CLOUD_TOKEN` או מבטלים את האסימון
+> ב-Pupil Cloud. מותר לפרוס את הפונקציות כשהן כבויות.
+
 ## מה השלב מוסיף – ומה לא
 
 - **גילוי (`pupil-discover-recordings`).** קורא את רשימת ההקלטות של פרויקט

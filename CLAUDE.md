@@ -836,6 +836,35 @@ or analysis exports.
   `recordingsPage.test.tsx`; migration 0007 in `rls-tests.sql` (1100–1112).
   Fixtures use synthetic UUIDs and codes only.
 
+### Developing without real data
+
+Every feature is built, tested and checked in the browser without access to
+real participant data, a real Supabase project or Pupil Cloud. If a feature
+cannot be verified that way, it is not ready.
+
+- **Sources of synthetic data:** the demo generator (`services/demoData.ts`,
+  fixed `referenceDate` and seed in tests), the record builders in
+  `tests/fixtures.ts`, the in-memory repository, `renderApp()` and
+  `renderDatabaseApp()` (`FakeDatabase`), `tests/fakeSupabase.ts`, a
+  disposable local PostgreSQL (`npm run test:db`), and for Pupil Cloud
+  `MockPupilCloudGateway` (`buildDemoCloudListing`) in the browser and
+  `FakeUpstream` in `supabase/functions/_tests/`.
+- **What a new feature ships with:** synthetic records in the demo generator
+  (with a `DEMO_SCENARIOS` entry and a test for every edge case it adds),
+  builders in `tests/fixtures.ts`, and database tests on synthetic fixtures for
+  every new table or rule. Mocked responses of an external service follow
+  the documented response shapes only (`docs/pupil-cloud-api.md`); never
+  invent an endpoint or a field to make a mock work.
+- **Live paths are off by default** and fail closed when unconfigured
+  (`NotConfiguredPupilCloudGateway`, `PUPIL_INTEGRATION_ENABLED`). A feature
+  that would read new data from Pupil Cloud is built against mocks and stays
+  disabled until the review approves it.
+- **Synthetic identifiers only:** participant codes from the generator or
+  written by hand in tests, and UUIDs that are visibly synthetic. Never copy an
+  identifier, code, count or file from the real project into the repository.
+- `studies.data_origin` is never changed by code; the database tests keep the
+  guard covered.
+
 ## Incremental development strategy
 
 Work proceeds in small phases. Each phase ends with passing lint, tests and
@@ -877,14 +906,30 @@ run on the Supabase project (`docs/pupil-recording-sync-setup.md`). Importing
 real recordings requires the study to be reclassified `study`, which requires
 the same review.
 
-On 19 December 2026 the project owner reported that the security and ethics
-review has approved connecting the published site to the Supabase project
-(setting the two repository variables). That report covers the connection
-only: storing real data, reclassifying the study `study` and importing real
-recordings still require the review's approval, and merging a phase into
-`main` still requires an explicit instruction. Publish a build of Phase 10A
-only after migration 0007 has run: the 10A build cannot load the study without
-it, and a Phase 9C build cannot update recordings once it has run.
+**Review status (19 December 2026, corrected).** The security and ethics
+review has **not** been confirmed. An earlier note in this file, written the
+same day, recorded an approval to connect the published site to the Supabase
+project; the project owner has since stated that the review is not yet
+confirmed, and that note is withdrawn. The research team handles the
+institutional approval separately. Until it confirms in writing that the
+approval covers this architecture:
+
+- the published site stays a demo-only build: the two repository variables
+  stay unset;
+- the live Pupil Cloud integration stays disabled: the Edge Function secret
+  `PUPIL_INTEGRATION_ENABLED` is not `true`, and no Pupil Labs token is entered
+  for a real project;
+- no code, migration, function or script changes a study's `data_origin`
+  (the database refuses it through the API, `private.guard_study`, test 618 in
+  `rls-tests.sql`); reclassifying the study is a manual decision of the team
+  after the approval;
+- development continues on synthetic data and mocked responses only (see
+  "Developing without real data" below).
+
+Merging a phase into `main` still requires an explicit instruction. A
+configured build of Phase 10A may be published only after migration 0007 has
+run: the 10A build cannot load the study without it, and a Phase 9C build
+cannot update recordings once it has run.
 
 ### Open questions for the research team
 

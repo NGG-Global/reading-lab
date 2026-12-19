@@ -5,6 +5,13 @@
 ב-Supabase וב-Pupil Cloud – ואפשר לבצע את כולן מטאבלט. אין צורך במחשב מקומי,
 ב-Supabase CLI או בהרצת פקודות.
 
+> **סטטוס (19 בדצמבר 2026):** בדיקת האבטחה והאתיקה **טרם אושרה**, וצוות המחקר
+> מטפל באישור המוסדי בנפרד. עד לאישור בכתב השילוב החי נשאר **כבוי**: הסוד
+> `PUPIL_INTEGRATION_ENABLED` אינו `true`, ולא מוזן אסימון Pupil Labs לפרויקט
+> אמיתי. אם השילוב כבר הופעל, משנים את `PUPIL_INTEGRATION_ENABLED` ל-`false`;
+> אם אסימון כבר הוזן, מוחקים את הסוד `PUPIL_CLOUD_TOKEN` או מבטלים את האסימון
+> ב-Pupil Cloud. מותר לפרוס את הפונקציות כשהן כבויות.
+
 תיאור טכני של הבדיקה ושל התוצאות: [`pupil-connection-test.md`](pupil-connection-test.md).
 יכולות ה-API של Pupil Cloud ומקורותיהן: [`pupil-cloud-api.md`](pupil-cloud-api.md).
 
