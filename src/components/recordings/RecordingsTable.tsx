@@ -11,7 +11,7 @@ import {
   PUPIL_CLOUD_LINK_LABELS,
   QUALITY_REVIEW_LABELS,
   RECORDING_AVAILABILITY_LABELS,
-  RECORDING_CLASSIFICATION_LABELS,
+  CLASSIFICATION_STATUS_LABELS,
 } from '../../utils/labels';
 import { Badge } from '../ui/Badge';
 import { LtrText } from '../ui/LtrText';
@@ -122,14 +122,21 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
         )}
       </td>
       <td className={cn(BODY_CELL, 'whitespace-nowrap')}>
-        {row.classification === 'awaiting' ? (
-          <Badge tone="pending" dot>
-            {RECORDING_CLASSIFICATION_LABELS.awaiting}
-          </Badge>
-        ) : row.conditionType === null ? (
-          <Missing label="לא שויכה לתנאי" />
+        {row.conditionType === null ? (
+          row.classification === null ? (
+            <Missing label="לא שויכה לתנאי" />
+          ) : (
+            <Badge tone={row.classification === 'pending' ? 'pending' : 'neutral'} dot>
+              {CLASSIFICATION_STATUS_LABELS[row.classification]}
+            </Badge>
+          )
         ) : (
-          CONDITION_TYPE_LABELS[row.conditionType]
+          <span className="flex flex-col gap-1">
+            <span>{CONDITION_TYPE_LABELS[row.conditionType]}</span>
+            {row.classification === 'pending' ? (
+              <span className="text-2xs text-ink-3">טרם אומת בצפייה</span>
+            ) : null}
+          </span>
         )}
       </td>
       {isMissing ? (

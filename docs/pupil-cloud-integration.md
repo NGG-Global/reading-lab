@@ -200,15 +200,19 @@ quality flags, mapping and AOI status are never changed by synchronisation.
 
 ## 5. Manual classification
 
-The recordings workspace has an "awaiting classification" counter and filter
-(`classification: ['awaiting']`), a start-time column (local date and time) and
-a classification column. In the recording drawer, editors choose one of the
-three conditions of the recording's own session, or return it to "ממתינה לסיווג
-ספר" (`buildRecordingClassificationChanges`, a versioned update of
-`conditionId` only). Migration 0007 makes `save_study_changes` write
-`condition_id` on every recording update and requires the key; the composite
-foreign key keeps the condition in the recording's session. Video review is
-planned for Phase 10B; the drawer says so and offers no video.
+The recordings workspace has an "awaiting classification" counter and filter,
+a start-time column (local date and time) and a classification column.
+Migration 0007 makes `save_study_changes` write `condition_id` on every
+recording update and requires the key; the composite foreign key keeps the
+condition in the recording's session.
+
+Phase 10B.1 replaced the 10A drawer section with a classification review
+(migration 0009, `classificationStatus`, observed book and printed language),
+used both in the drawer and in the queue "ממתינות לסיווג", where the reviewer
+can watch a scene video selected on their own device. Synchronised references
+are created `pending`. Nothing is streamed or downloaded from Pupil Cloud; see
+[`data-model.md`](data-model.md) ("Classification review") and, for remote
+playback, the design note [`phase-10b2-remote-playback.md`](phase-10b2-remote-playback.md).
 
 ## 6. The demo listing
 

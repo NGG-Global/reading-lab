@@ -300,13 +300,16 @@ In the database workspace:
 - **Synchronisation.** A save in the drawer goes through the provider like any
   other save; the table, the summary cards and the dashboard are recomputed from
   the confirmed snapshot. The history is re-read when the version changes.
-- **Manual classification (Phase 10A).** The drawer's "סיווג לתנאי ניסוי"
-  section changes only `conditionId`, as one versioned update
-  (`buildRecordingClassificationChanges`), to one of the three conditions of
-  the recording's session or back to `null` ("ממתינה לסיווג ספר"). Migration
-  0007 requires the key on every recording update, so a client cannot clear a
-  classification by leaving it out; `buildRpcChangeSet` always sends it and
-  never sends `recorded_at` or `session_id` on an update.
+- **Manual classification (Phase 10A, revised in 10B.1).** The drawer and the
+  queue "ממתינות לסיווג" save the review status, the observed book and printed
+  language and the condition (in the queue also the quality flags) as one
+  versioned update (`buildClassificationChanges`). Migration 0007 requires the
+  condition key on every recording update, so a client cannot clear a
+  classification by leaving it out; `buildRpcChangeSet` always sends it, sends
+  the three review columns together, and never sends `recorded_at` or
+  `session_id` on an update. In the queue, "שמירה ומעבר לבאה" moves on only
+  after the save was confirmed; a conflict or a failure keeps the draft on the
+  same clip.
 - **Pupil Cloud references (Phase 10A).** In the database workspace, the
   references approved in the onboarding wizard are saved by the Edge Function
   `pupil-sync-recordings`, not by the browser: it re-reads each recording from

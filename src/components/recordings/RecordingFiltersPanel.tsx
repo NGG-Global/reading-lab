@@ -8,9 +8,10 @@ import type {
   QualityFlag,
   QualityReviewStatus,
   RecordingAvailability,
-  RecordingClassification,
+  ClassificationStatus,
   Story,
 } from '../../models';
+import { CLASSIFICATION_STATUSES } from '../../services/recordingClassification';
 import { QUALITY_FLAGS } from '../../services/recordingEditing';
 import { NOT_RECORDED, type RecordingFilters } from '../../services/recordingTable';
 import { CONDITION_TYPES } from '../../services/studyProtocol';
@@ -24,7 +25,7 @@ import {
   QUALITY_FLAG_LABELS,
   QUALITY_REVIEW_LABELS,
   RECORDING_AVAILABILITY_LABELS,
-  RECORDING_CLASSIFICATION_LABELS,
+  CLASSIFICATION_STATUS_LABELS,
 } from '../../utils/labels';
 import { CheckboxGroup } from '../ui/CheckboxGroup';
 import { Field, INPUT_CLASS } from '../ui/Field';
@@ -38,9 +39,9 @@ const LANGUAGE_OPTIONS: { value: RecordingFilters['printedLanguages'][number]; l
   ...toOptions<PrintedLanguage>(PRINTED_LANGUAGE_LABELS, ['fictional_script', 'hebrew', 'english']),
   { value: NOT_RECORDED, label: 'טרם שויכה לתנאי' },
 ];
-const CLASSIFICATION_OPTIONS = toOptions<RecordingClassification>(
-  RECORDING_CLASSIFICATION_LABELS,
-  ['awaiting', 'classified'],
+const CLASSIFICATION_OPTIONS = toOptions<ClassificationStatus>(
+  CLASSIFICATION_STATUS_LABELS,
+  CLASSIFICATION_STATUSES,
 );
 const AVAILABILITY_OPTIONS = toOptions<RecordingAvailability>(RECORDING_AVAILABILITY_LABELS, [
   'available',
@@ -146,7 +147,7 @@ export function RecordingFiltersPanel({ id, filters, stories, onChange }: Record
       className="grid gap-x-6 gap-y-4 rounded-lg border border-line bg-surface p-4 md:grid-cols-2 md:p-5"
     >
       <CheckboxGroup
-        legend="סיווג לתנאי ניסוי"
+        legend="סקירת הסיווג"
         options={CLASSIFICATION_OPTIONS}
         values={filters.classification}
         onChange={(classification) => {

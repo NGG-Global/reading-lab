@@ -92,6 +92,12 @@ export const DEMO_SCENARIOS = {
    */
   pageTurnTwoCoders: 16,
   pageTurnNoTurn: 17,
+  /**
+   * תור הסיווג (שלב 10B.1): מפגש מלפני יומיים שכל קטעיו ממתינים לסיווג – קטע קצר
+   * בתחילתו, ספר שהקלטתו נקטעה לשני קטעים, ושאר הספרים – ומפגש קודם עם קטע בדיקה
+   * וקטע שלא ניתן היה לקבוע את הספר שבו.
+   */
+  postSessionCodingQueue: 27,
 } as const;
 
 /** חלק המפגשים שהושלמו שיש להם קידוד דפדוף בנתוני ההדגמה. שרירותי. */
@@ -123,6 +129,11 @@ interface RecordingPlan {
   qualityReview?: QualityReviewStatus;
   mapping?: MappingStatus;
   qualityFlags?: QualityFlag[];
+  /**
+   * תוצאת סקירת הסיווג, כשהקטע אינו משויך לתנאי שבו תוכנן. ללא ערך: הקטע אומת
+   * בתנאי שבו תוכנן (ראו `demoClassification`).
+   */
+  classification?: 'pending' | 'test_clip' | 'cannot_determine';
 }
 
 interface ConditionPlan {
@@ -479,6 +490,38 @@ const SCENARIOS: ReadonlyMap<number, Scenario> = new Map<number, Scenario>([
     },
   ],
   [
+    DEMO_SCENARIOS.postSessionCodingQueue,
+    (plan, context) => {
+      plan.status = 'active';
+      const earlier = completedSession(context, 30);
+      findCondition(earlier, 1).recordings = [
+        recordingPlan(context.random, { durationSeconds: 25, classification: 'test_clip' }),
+        recordingPlan(context.random),
+      ];
+      findCondition(earlier, 3).recordings = [
+        recordingPlan(context.random, { classification: 'cannot_determine' }),
+      ];
+      const recent = completedSession(context, 2);
+      // כל הקטעים ממתינים: הסיווג נעשה אחרי המפגש, בצפייה בווידאו.
+      findCondition(recent, 1).recordings = [
+        recordingPlan(context.random, { durationSeconds: 40, classification: 'pending' }),
+        recordingPlan(context.random, { classification: 'pending' }),
+      ];
+      findCondition(recent, 2).recordings = [
+        recordingPlan(context.random, {
+          durationSeconds: 80,
+          qualityFlags: ['recording_interrupted'],
+          classification: 'pending',
+        }),
+        recordingPlan(context.random, { classification: 'pending' }),
+      ];
+      findCondition(recent, 3).recordings = [
+        recordingPlan(context.random, { classification: 'pending' }),
+      ];
+      plan.sessions = [earlier, recent];
+    },
+  ],
+  [
     DEMO_SCENARIOS.conditionWithoutRecording,
     (plan, context) => {
       plan.status = 'active';
@@ -700,6 +743,42 @@ function draftProcessing(
         ])
       : 'not_started';
   return { qualityReview, mapping, aoiAnnotation, qualityFlags: flags };
+}
+
+/**
+ * סקירת הסיווג של קטע סינתטי. קטע שתוכנן בתנאי ושקובצו זמין "אומת" עם הספר והשפה
+ * שתועדו לתנאי; קטע שקובצו אינו זמין, או שהתנאי שלו לא תועד, ממתין לסקירה (ונשאר
+ * משויך לתנאי שבו נוצר). קטע עם `classification` אינו משויך לתנאי.
+ */
+function demoClassification(
+  plan: RecordingPlan,
+  condition: ExperimentalCondition,
+): Pick<Recording, 'conditionId' | 'classificationStatus' | 'observedStoryId' | 'observedPrintedLanguage'> {
+  if (plan.classification) {
+    return {
+      conditionId: null,
+      classificationStatus: plan.classification,
+      observedStoryId: null,
+      observedPrintedLanguage: null,
+    };
+  }
+  const language = condition.printedLanguage;
+  const documented =
+    language !== null && (language === 'fictional_script') === (condition.storyId === null);
+  if (plan.availability === 'available' && documented) {
+    return {
+      conditionId: condition.id,
+      classificationStatus: 'verified',
+      observedStoryId: condition.storyId,
+      observedPrintedLanguage: language,
+    };
+  }
+  return {
+    conditionId: condition.id,
+    classificationStatus: 'pending',
+    observedStoryId: null,
+    observedPrintedLanguage: null,
+  };
 }
 
 function sessionParticipation(
@@ -939,7 +1018,6 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
             id: code('R', recordings.length + 1, 4),
             pupilCloudId: recording.inCloud ? demoCloudId(random) : null,
             sessionId,
-            conditionId: condition.id,
             durationSeconds: recording.durationSeconds,
             // מועד התחלה רק להקלטה שבענן, ממוקם ביום המפגש ללא שימוש במחולל האקראי –
             // כך שאר ערכי הדמו אינם משתנים.
@@ -953,6 +1031,7 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
               : null,
             availability: recording.availability,
             ...draftProcessing(recording, daysSinceSession, random),
+            ...demoClassification(recording, condition),
           });
         });
         return condition;

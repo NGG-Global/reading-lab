@@ -711,6 +711,10 @@ export function buildOnboardingChanges(dataset: StudyDataset, plan: OnboardingPl
         mapping: 'not_started',
         aoiAnnotation: 'not_started',
         qualityFlags: [],
+        // הספר והשפה נקבעים בסקירה ידנית לאחר הצפייה בווידאו (שלב 10B.1).
+        classificationStatus: 'pending',
+        observedStoryId: null,
+        observedPrintedLanguage: null,
       });
     }
   }

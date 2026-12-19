@@ -985,7 +985,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 5, '1', '2', '3', '4', null, undefined]) {
+    for (const schemaVersion of [0, 6, '1', '2', '3', '4', '5', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1040,6 +1040,7 @@ describe('JSON backup', () => {
     };
     v2.schemaVersion = 2;
     delete v2.dataset.pageTurnCodings;
+    for (const entry of v2.dataset.recordings) removeClassification(entry);
     // קובץ מגרסה 2 עם השדה החדש אינו תקין: הגרסה לא הכירה אותו.
     expect(parseBackup(JSON.stringify(v2))).toMatchObject({ ok: false, error: 'invalid_structure' });
     for (const entry of v2.dataset.recordings) delete entry.recordedAt;
@@ -1071,14 +1072,80 @@ describe('JSON backup', () => {
 
     const v3 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
       schemaVersion: number;
-      dataset: { pageTurnCodings?: unknown };
+      dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown };
     };
     v3.schemaVersion = 3;
+    for (const entry of v3.dataset.recordings) removeClassification(entry);
     // גרסה 3 לא הכירה קידודי דפדוף: קובץ שכולל אותם אינו תקין.
     expect(parseBackup(JSON.stringify(v3))).toMatchObject({ ok: false, error: 'invalid_structure' });
     delete v3.dataset.pageTurnCodings;
     const older = parseBackup(JSON.stringify(v3));
     expect(older.ok && older.dataset.pageTurnCodings).toEqual([]);
+  });
+
+  it('keeps the classification review in version 5, and reads version 4 as pending', () => {
+    const conditions = conditionsFor('S-1', 'A');
+    const hebrew = conditions.find((condition) => condition.type === 'hebrew');
+    if (!hebrew) throw new Error('fixture without a Hebrew condition');
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S-1', 'RL-C-001')],
+      conditions,
+      recordings: [
+        recording('R-1', 'S-1', hebrew.id, {
+          classificationStatus: 'verified',
+          observedStoryId: hebrew.storyId,
+          observedPrintedLanguage: 'hebrew',
+          qualityFlags: ['recording_interrupted'],
+        }),
+        recording('R-2', 'S-1', null, { classificationStatus: 'test_clip' }),
+      ],
+    });
+    const current = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(current).toMatchObject({ ok: true, issues: [] });
+    expect(current.ok && current.dataset.recordings).toEqual(dataset.recordings);
+
+    const v4 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
+      schemaVersion: number;
+      dataset: { recordings: Record<string, unknown>[] };
+    };
+    v4.schemaVersion = 4;
+    // גרסה 4 לא הכירה את סקירת הסיווג: קובץ שכולל אותה אינו תקין.
+    expect(parseBackup(JSON.stringify(v4))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    for (const entry of v4.dataset.recordings) removeClassification(entry);
+    const older = parseBackup(JSON.stringify(v4));
+    // נקרא כ"ממתינה" – לא מנוחש מהשיוך לתנאי.
+    expect(older.ok && older.dataset.recordings.map((entry) => entry.classificationStatus)).toEqual([
+      'pending',
+      'pending',
+    ]);
+    expect(older.ok && older.dataset.recordings[0]?.conditionId).toBe(hebrew.id);
+  });
+
+  it('rejects a classification that the database would refuse', () => {
+    const conditions = conditionsFor('S-1', 'A');
+    const base = createBackup(
+      datasetOf({
+        participants: [child('RL-C-001')],
+        sessions: [session('S-1', 'RL-C-001')],
+        conditions,
+        recordings: [recording('R-1', 'S-1', null)],
+      }),
+      exportedAt,
+    );
+    for (const change of [
+      { classificationStatus: 'verified' },
+      { classificationStatus: 'verified', conditionId: at(conditions, 1).id, observedPrintedLanguage: 'hebrew' },
+      { classificationStatus: 'test_clip', conditionId: at(conditions, 1).id },
+      { classificationStatus: 'pending', observedPrintedLanguage: 'english' },
+      { classificationStatus: 'guessed' },
+    ]) {
+      const draft = structuredClone(base) as unknown as {
+        dataset: { recordings: Record<string, unknown>[] };
+      };
+      Object.assign(at(draft.dataset.recordings, 0), change);
+      expect(parseBackup(JSON.stringify(draft))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    }
   });
 
   it('rejects a page-turn coding with a value outside the model', () => {
@@ -1186,3 +1253,10 @@ describe('JSON backup', () => {
     });
   });
 });
+
+/** מסיר את שדות סקירת הסיווג מהקלטה בגיבוי, כדי לדמות קובץ מגרסה 4 או קודמת. */
+function removeClassification(entry: Record<string, unknown>): void {
+  delete entry.classificationStatus;
+  delete entry.observedStoryId;
+  delete entry.observedPrintedLanguage;
+}

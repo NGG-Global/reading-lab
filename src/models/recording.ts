@@ -1,3 +1,5 @@
+import type { PrintedLanguage, StoryId } from './protocol';
+
 /** זמינות קובץ ההקלטה. */
 export type RecordingAvailability = 'available' | 'pending_transfer' | 'missing' | 'corrupted';
 
@@ -30,6 +32,24 @@ export type QualityFlag =
   | 'other';
 
 /**
+ * תוצאת סקירת הסיווג הידנית של הקלטה (שלב 10B.1), לאחר צפייה בווידאו:
+ * `pending` – טרם נסקרה; `verified` – נצפו הספר ושפת ההדפסה, וההקלטה שויכה לתנאי
+ * של המפגש שלה; `test_clip` – קטע בדיקה או כיול שאינו שייך לאף תנאי;
+ * `cannot_determine` – אי אפשר היה לקבוע איזה ספר הוצג.
+ * אף ערך אינו נגזר מסדר, ממשך או ממספר הקטעים.
+ */
+export type ClassificationStatus = 'pending' | 'verified' | 'test_clip' | 'cannot_determine';
+
+/**
+ * הבדל בין מה שנראה בקטע לבין מה שתועד לתנאי שאליו שויך. נשמר ומוצג לבדיקה; אינו
+ * מתוקן ואינו משנה את רשומת התנאי.
+ */
+export type ClassificationDeviation =
+  | 'story_differs'
+  | 'printed_language_differs'
+  | 'condition_not_documented';
+
+/**
  * קובץ הקלטה של מעקב עיניים. לתנאי ניסוי אחד יכולות להיות כמה הקלטות,
  * משום שהקלטה עשויה להיקטע ולהתחיל מחדש.
  */
@@ -54,6 +74,15 @@ export interface Recording {
   aoiAnnotation: AoiAnnotationStatus;
   /** רשימה ריקה – לא סומנו דגלים. */
   qualityFlags: QualityFlag[];
+  /** תוצאת סקירת הסיווג. נפרדת משיוך התנאי: הקלטה ממתינה יכולה כבר להיות משויכת. */
+  classificationStatus: ClassificationStatus;
+  /**
+   * הספר שנצפה בקטע, כמזהה בקטלוג. `null` – הספר בכתב המומצא (אין לו רשומה בקטלוג),
+   * או שהסיווג לא אומת. נשמר גם כשהוא שונה מהספר שתועד לתנאי – זו חריגה לבדיקה.
+   */
+  observedStoryId: StoryId | null;
+  /** שפת ההדפסה שנצפתה בקטע. `null` – הסיווג לא אומת. */
+  observedPrintedLanguage: PrintedLanguage | null;
 }
 
 /**

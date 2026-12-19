@@ -101,6 +101,16 @@ describe('buildContentSecurityPolicy', () => {
     expect(policy).not.toContain('supabase');
   });
 
+  it('allows local media (blob:) in media-src only, without widening connect-src', () => {
+    for (const origin of [null, URL_VALUE]) {
+      const directives = buildContentSecurityPolicy(origin).split('; ');
+      expect(directives).toContain("media-src 'self' blob:");
+      expect(directives.filter((directive) => directive.includes('blob:'))).toEqual([
+        "media-src 'self' blob:",
+      ]);
+    }
+  });
+
   it('adds only the configured project origin, and only to connect-src', () => {
     const policy = buildContentSecurityPolicy(URL_VALUE);
     const directives = policy.split('; ');

@@ -158,6 +158,10 @@ export function buildRpcChangeSet(
     mapping_status: record.mapping,
     aoi_status: record.aoiAnnotation,
     quality_flags: [...record.qualityFlags],
+    // מיגרציה 0009: סקירת הסיווג נשלחת תמיד, שלושת השדות יחד.
+    classification_status: record.classificationStatus,
+    observed_story_id: story(record.observedStoryId),
+    observed_printed_language: record.observedPrintedLanguage,
   });
 
   const questionnaireValues = (record: Questionnaire) => ({

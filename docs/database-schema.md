@@ -40,6 +40,12 @@ the schema implements is described in [`data-model.md`](data-model.md).
   triggers and audit, and two entity branches in `save_study_changes`. No
   existing row is changed. Built and tested on synthetic data only; the project
   owner reported running it on the Supabase project on 19 December 2026.
+- **Phase 10B.1 adds the classification review of recordings** (migration
+  0009; see [below](#classification-review-migration-0009)): three columns,
+  four constraints and one index on `recordings`, and the recording branch of
+  `save_study_changes`. No table, policy or grant is added, and every existing
+  row reads `pending`. Built and tested on synthetic data and a local
+  PostgreSQL only; **not run on the Supabase project**.
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -59,7 +65,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/preflight/0006_duplicate_pupil_recording_ids.sql` | Read-only query that lists the identifiers that would block 0006. Not a migration and not part of `setup.sql` |
 | `supabase/migrations/0007_recording_start_and_classification.sql` | `recordings.recorded_at`; `save_study_changes` writes `recorded_at` on create and the condition (manual classification) on every recording update |
 | `supabase/migrations/0008_page_turn_coding.sql` | `page_turn_codings` (raw H3 coding), its RLS policies, grants, guard and audit triggers; `save_study_changes` with the `page_turn_coding` entity |
-| `supabase/setup.sql` | The eight migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0009_recording_classification_review.sql` | `recordings.classification_status`, `observed_story_id`, `observed_printed_language` with their constraints; `save_study_changes` writes them |
+| `supabase/setup.sql` | The nine migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -69,7 +76,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 Run **either** `setup.sql` **or** the migrations in order, never both. A project
 that already ran 0001–0003 needs 0004, 0005 and 0006; one that already ran
 0001–0004 needs 0005 and 0006; one that already ran 0001–0005 needs only 0006,
-after the preflight query. A project that ran 0001–0007 needs only 0008.
+after the preflight query. A project that ran 0001–0007 needs 0008 and 0009; one
+that ran 0001–0008 needs only 0009.
 
 ## Entity-relationship diagram
 
@@ -208,6 +216,9 @@ A reference with statuses; no media is stored.
 | `mapping_status` | `not_started`, `in_progress`, `completed`, `failed`, `not_applicable` |
 | `aoi_status` | `not_started`, `in_progress`, `completed`, `not_applicable` |
 | `quality_flags` | `text[]` restricted to the 13 known flags (eight from 0001, five added in 0005) |
+| `classification_status` | `pending` (default), `verified`, `test_clip`, `cannot_determine` (0009) |
+| `observed_story_id` | Optional story of the same study seen in the clip; `NULL` for the fictional-script book (0009) |
+| `observed_printed_language` | Optional `fictional_script`, `hebrew`, `english` (0009) |
 
 The four statuses are independent columns; none is derived from another. A
 quality flag records a finding for review and changes no status.
@@ -517,9 +528,37 @@ create unique index recordings_pupil_cloud_recording_unique
   every column above; `update` writes all but the condition and the coding
   version, and **must** state `archived` (`22023` otherwise), as participant
   updates do. The function stays `SECURITY INVOKER` with the same grants.
-- **Deployment:** not run on the Supabase project. Run 0008 before publishing a
-  Phase 11 frontend in a configured build, which reads `page_turn_codings`.
+- **Deployment:** the project owner reported running 0008 on the Supabase
+  project on 19 December 2026. A configured Phase 11 frontend reads
+  `page_turn_codings` and needs it.
 - Tests: `rls-tests.sql` 1200–1223.
+
+## Classification review (migration 0009)
+
+- **Three columns on `recordings`:** `classification_status` (`not null`,
+  default `pending`), `observed_story_id` and `observed_printed_language` – what
+  a reviewer saw in the scene video, kept even where it differs from the
+  condition (the application reports the difference as a protocol deviation).
+- **Constraints:** the four status values; the three printed languages; a
+  composite foreign key to a story of the same study;
+  `recordings_classification_consistent` – `verified` requires a condition and
+  a printed language, and a story exactly when the language is not
+  `fictional_script`; `pending` has no observation (a condition set in 10A may
+  stay); `test_clip` and `cannot_determine` have no condition and no
+  observation. Every existing row satisfies them, so there is no preflight
+  query. A partial index covers `(study_id, observed_story_id)`.
+- **`save_study_changes`** (same signature, `SECURITY INVOKER`, same grants): a
+  recording `create` writes the three columns, `pending` when the status is
+  absent, so the deployed `pupil-sync-recordings` needs no change. A recording
+  `update` writes all three only when it states `classification_status`;
+  otherwise it keeps them. The condition rule of 0007 is unchanged. Errors:
+  `23514` for an inconsistent classification, `23503` for a story of another
+  study.
+- No table, policy or grant is added, and no existing value is rewritten.
+- **Deployment:** not run on the Supabase project. Run 0009 before publishing a
+  Phase 10B.1 frontend in a configured build, which reads the new columns
+  ([`supabase-setup.md`](supabase-setup.md), section 16).
+- Tests: `rls-tests.sql` 1300–1318.
 
 ## Mapping to the TypeScript model
 
@@ -542,6 +581,7 @@ The read path is implemented in `src/repositories/supabaseRows.ts`
 | `Recording.pupilCloudId` | `pupil_cloud_recording_id` |
 | `Recording.recordedAt` | `recorded_at` |
 | `Recording.conditionId` (`null` = awaiting classification) | `condition_id` |
+| `Recording.classificationStatus`, `observedStoryId` (catalogue key), `observedPrintedLanguage` | `classification_status`, `observed_story_id` → `stories.code`, `observed_printed_language` |
 | `Recording.mapping`, `aoiAnnotation` | `mapping_status`, `aoi_status` |
 | `Questionnaire.childId`, `type`, `version` | `participant_id`, `questionnaire_type`, `questionnaire_version` |
 | `ResearchTask` | `tasks` (+ optional assignee, participant and recording links) |
@@ -571,7 +611,7 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 249 tests in twelve groups: installation
+`supabase/tests/rls-tests.sql` holds 268 tests in thirteen groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
@@ -579,7 +619,8 @@ relationships, data integrity and saving changes through
 identifiers, version conflicts, rollback of a failing call, condition
 initialisation, archive rules, server-managed columns, the extended quality
 flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
-manual classification) and page-turn coding. Each test runs with the database role and JWT
+manual classification), page-turn coding and the classification review of
+recordings. Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 
@@ -646,3 +687,7 @@ grants everything by default, which is the least favourable case.
     several codings per condition are allowed and none is chosen by the
     database; reclassifying a coded recording is not blocked (the application
     reports it); archiving a coding is reserved for administrators.
+12. **Classification review** (0009): four statuses; a test clip is kept as a
+    reference rather than archived; a reopened clip loses its condition (the
+    application sends `NULL`); the observed book and language are kept even
+    when they differ from the condition.

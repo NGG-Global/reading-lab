@@ -226,6 +226,22 @@ describe('validateDist', () => {
     ]);
   });
 
+  it("accepts local media through media-src 'self' blob: (Phase 10B.1)", () => {
+    write('index.html', indexWithPolicy("default-src 'self'; script-src 'self'; media-src 'self' blob:"));
+    expect(problems()).toEqual([]);
+  });
+
+  it.each([
+    ["default-src 'self'; script-src 'self'; media-src 'self' blob: https://media.example", 'media from an unexpected source: https://media.example'],
+    ["default-src 'self'; script-src 'self'; media-src 'self' data:", 'media from an unexpected source: data:'],
+    ["default-src 'self'; script-src 'self'; connect-src 'self' blob:", 'connect-src allows blob:'],
+    ["default-src 'self'; script-src 'self'; img-src 'self' blob:", 'img-src allows blob:'],
+    ["default-src 'self' blob:; script-src 'self'", 'default-src allows blob:'],
+  ])('rejects the media or blob: policy "%s"', (policy, problem) => {
+    write('index.html', indexWithPolicy(policy));
+    expect(problems()).toEqual(expect.arrayContaining([expect.stringContaining(problem)]));
+  });
+
   it.each([
     ["default-src 'self'; connect-src 'self' https://*.supabase.co", 'connect-src contains a wildcard'],
     ["default-src 'self'; script-src 'self' 'unsafe-eval'", "script-src allows 'unsafe-eval'"],

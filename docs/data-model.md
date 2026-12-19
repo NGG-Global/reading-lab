@@ -229,6 +229,60 @@ discriminated union on `role`.
   the session await classification, so a reviewer can tell an unclassified
   recording from a missing one.
 
+### Classification review (Phase 10B.1)
+
+Researchers have no time to classify clips during a session, so classification
+happens afterwards, while watching the scene video. Three fields on the
+recording keep the result (migration 0009):
+
+| Field                     | Meaning                                                                 |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `classificationStatus`    | `pending` (awaiting classification), `verified` (classified and confirmed by watching), `test_clip`, `cannot_determine` |
+| `observedStoryId`         | The story seen in the clip; `null` for the fictional-script book or when nothing was observed |
+| `observedPrintedLanguage` | The printed language seen (`fictional_script`, `hebrew`, `english`), or `null` |
+
+Rules (`services/recordingClassification.ts`, enforced by
+`recordings_classification_consistent` in the database):
+
+- Only a `verified` clip has an observation and must have a condition. The
+  fictional-script book has no story; a storybook edition has one. A `test_clip`
+  or `cannot_determine` clip has no condition and no observation. A `pending`
+  clip has no observation and may keep a condition set before Phase 10B.1.
+- The observation is what the reviewer saw, kept as observed. The condition is
+  linked automatically only when exactly one condition of the clip's own
+  session documents the same story and printed language. Otherwise the
+  reviewer chooses the condition explicitly. A difference between the
+  observation and the documented condition (`story_differs`,
+  `printed_language_differs`, `condition_not_documented`) is shown as a
+  protocol deviation for review. It never changes the session's conditions.
+  The spoken narration is Hebrew in both shared-reading conditions, so there is
+  no spoken-language field.
+- Returning a `verified` clip to `pending` removes its condition, so a reopened
+  clip cannot keep a link nobody confirmed. A 10A classification that was
+  never reviewed stays `pending` with its condition and is shown as "טרם אומת
+  בצפייה".
+- Classification and quality flags are saved together as one versioned update
+  of the recording. Corrections are new versions, recorded in the audit log
+  (column names only).
+- Nothing is inferred from order, duration or the number of clips: not the
+  book, the language, task completion or quality. An interruption is the
+  quality flag `recording_interrupted`; it excludes nothing.
+
+The queue "ממתינות לסיווג" on the recordings page groups clips by child and
+session. Within a session, clips are ordered by the instant of `recordedAt`;
+clips with an unknown start come last, in dataset order, and are marked as
+such. Identifiers never decide the order. Archived records are not listed.
+"שמירה ומעבר לבאה" moves to the next clip only after the repository confirmed
+the save; "דילוג ללא שמירה" moves on and saves nothing.
+
+The reviewer may open a scene video from their own device. The browser plays
+it from an object URL held in memory and revokes the URL when the clip changes,
+the file is removed, the tab is left, the user signs out or the page unmounts.
+The file, its frames, name, path and URL are never saved or sent. The reviewer
+confirms that the file belongs to the recording before saving, and a duration
+difference of more than two seconds is shown as a warning. Player time is
+video time, not an eye-tracker timestamp, and is not frame-accurate.
+
 ### Missing expected recordings
 
 A condition is *expected to have a recording* when it was presented
@@ -564,12 +618,14 @@ exports, is available in the demo workspace only.
 
 ### JSON backup
 
-`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 4,
-exportedAt, dataset }`. Version 4 adds `pageTurnCodings`; version 3 added
-`recordedAt` to recordings; version 2 added the assignee and the child and
-recording links of tasks. Versions 3, 2 and 1 are still accepted: they are read
-without page-turn codings, versions 2 and 1 with `recordedAt: null`, and
-version 1 tasks without links. An older file that carries a newer field is
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 5,
+exportedAt, dataset }`. Version 5 adds the classification review of recordings
+(`classificationStatus`, `observedStoryId`, `observedPrintedLanguage`);
+version 4 added `pageTurnCodings`; version 3 added `recordedAt` to recordings;
+version 2 added the assignee and the child and recording links of tasks.
+Versions 4 to 1 are still accepted: every recording is read as `pending` with
+no observation, versions 3 to 1 without page-turn codings, versions 2 and 1
+with `recordedAt: null`, and version 1 tasks without links. An older file that carries a newer field is
 rejected (unknown key). Restoring validates the whole file against a strict Zod
 schema of the permitted model before anything is loaded:
 
@@ -708,6 +764,13 @@ These points were decided provisionally and should be confirmed:
     researcher) and the absence of eligibility rules. See
     [`research-analysis-specification.md`](research-analysis-specification.md),
     sections 4 and 9.
+29. **Classification review (Phase 10B.1).** The four review statuses; the
+    2-second tolerance between the length of a local video and the recorded
+    duration; keeping unreviewed 10A classifications as `pending` with their
+    condition; removing the condition when a verified clip is reopened; linking
+    a condition automatically only on an exact story and printed-language
+    match; and whether a test clip should also be archived (it is kept as a
+    reference today).
 
 ## מילון נתונים
 
@@ -813,6 +876,9 @@ These points were decided provisionally and should be confirmed:
 | `mapping`         | ערך מרשימה       | כן   | מיפוי: `not_started` – טרם התחיל, `in_progress` – בתהליך, `completed` – הושלם, `failed` – נכשל, `not_applicable` – לא רלוונטי. |
 | `aoiAnnotation`   | ערך מרשימה       | כן   | סימון אזורי עניין: `not_started`, `in_progress`, `completed`, `not_applicable`.                                   |
 | `qualityFlags`    | רשימה            | כן   | הערות איכות מובנות. רשימה ריקה – ללא הערות.                                                                       |
+| `classificationStatus` | ערך מרשימה  | כן   | סקירת הסיווג: `pending` – ממתינה לסיווג, `verified` – סווגה ואומתה בצפייה, `test_clip` – קטע בדיקה, `cannot_determine` – לא ניתן לקבוע. |
+| `observedStoryId` | מחרוזת או `null` | לא   | הסיפור שנראה בקטע. `null` – הספר בכתב המומצא, או שלא נרשמה תצפית.                                                |
+| `observedPrintedLanguage` | ערך מרשימה או `null` | לא | שפת ההדפסה שנראתה בקטע: `fictional_script`, `hebrew`, `english`. `null` – לא נרשמה תצפית.                    |
 
 איכות ההקלטה והצלחת המיפוי הן שני משתנים נפרדים: הקלטה שאושרה בבקרת האיכות
 עשויה להיכשל במיפוי.

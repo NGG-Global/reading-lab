@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { BackupErrorCode, DataIssue, StudyDataset } from '../models';
 import { RECORDED_AT_PATTERN, recordedAtInstant } from '../utils/researchTime';
 import { validateDataset } from './datasetValidation';
+import { isConsistentClassification } from './recordingClassification';
 import type { ExportFile } from './exportCsv';
 
 export const BACKUP_FORMAT = 'reading-lab-backup';
@@ -13,7 +14,7 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * קבצים בגרסאות 1–3 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
  * ללא מועד התחלה (`null`), וללא קידודי דפדוף – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 4;
+export const BACKUP_SCHEMA_VERSION = 5;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -151,8 +152,8 @@ const recordingBase = {
   ),
 };
 
-/** הקלטה בגרסה 3: כולל מועד ההתחלה המקורי, או `null`. */
-const recordingSchema = z.strictObject({
+/** מועד ההתחלה המקורי (מגרסה 3), או `null`. */
+const recordingWithStart = {
   ...recordingBase,
   // תבנית RFC 3339, ובנוסף מועד שקיים בלוח השנה (לא 30 בפברואר, לא 24:00).
   recordedAt: z.nullable(
@@ -162,12 +163,39 @@ const recordingSchema = z.strictObject({
       .regex(RECORDED_AT_PATTERN)
       .refine((value) => recordedAtInstant(value) !== null),
   ),
-});
+};
+
+/** בגרסאות 1–4 אין סקירת סיווג: בשחזור ההקלטה "ממתינה", ושום דבר אינו נחשב כנצפה. */
+const UNREVIEWED = {
+  classificationStatus: 'pending',
+  observedStoryId: null,
+  observedPrintedLanguage: null,
+} as const;
+
+const printedLanguageSchema = z.enum(['fictional_script', 'hebrew', 'english']);
+
+/**
+ * הקלטה בגרסה 5: כולל סקירת הסיווג (שלב 10B.1). הכללים של מיגרציה 0009 נבדקים גם
+ * כאן, כדי שגיבוי לא ישחזר צירוף שהמסד היה דוחה.
+ */
+const recordingSchema = z
+  .strictObject({
+    ...recordingWithStart,
+    classificationStatus: z.enum(['pending', 'verified', 'test_clip', 'cannot_determine']),
+    observedStoryId: z.nullable(id),
+    observedPrintedLanguage: z.nullable(printedLanguageSchema),
+  })
+  .refine(isConsistentClassification);
+
+/** הקלטה בגרסאות 3–4: עם מועד התחלה, ללא סקירת סיווג. */
+const recordingSchemaV3 = z
+  .strictObject(recordingWithStart)
+  .transform((recording) => ({ ...recording, ...UNREVIEWED }));
 
 /** הקלטה בגרסאות 1–2: ללא מועד התחלה. בשחזור הוא `null` – לא מנוחש. */
 const legacyRecordingSchema = z
   .strictObject(recordingBase)
-  .transform((recording) => ({ ...recording, recordedAt: null }));
+  .transform((recording) => ({ ...recording, recordedAt: null, ...UNREVIEWED }));
 
 const taskBase = {
   id,
@@ -207,13 +235,21 @@ const datasetSchema = z.strictObject({
   recordings: z.array(recordingSchema),
   tasks: z.array(linkedTaskSchema),
   pageTurnCodings: z.array(pageTurnCodingSchema),
-}) satisfies z.ZodType<StudyDataset>;
+}) satisfies z.ZodType<StudyDataset, unknown>;
+
+/** גרסה 4: הקלטות ללא סקירת סיווג. */
+const datasetSchemaV4 = z.strictObject({
+  ...datasetFields,
+  recordings: z.array(recordingSchemaV3),
+  tasks: z.array(linkedTaskSchema),
+  pageTurnCodings: z.array(pageTurnCodingSchema),
+}) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 3: ללא קידודי דפדוף. */
 const datasetSchemaV3 = z
   .strictObject({
     ...datasetFields,
-    recordings: z.array(recordingSchema),
+    recordings: z.array(recordingSchemaV3),
     tasks: z.array(linkedTaskSchema),
   })
   .transform(withoutCodings) satisfies z.ZodType<StudyDataset, unknown>;
@@ -248,6 +284,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV4 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(4),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV4,
 });
 
 const backupSchemaV3 = z.strictObject({
@@ -336,17 +379,15 @@ export function parseBackup(text: string): BackupParseResult {
     return reject('not_json');
   }
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
-  const schema =
-    parsed.schemaVersion === BACKUP_SCHEMA_VERSION
-      ? backupSchema
-      : parsed.schemaVersion === 3
-        ? backupSchemaV3
-        : parsed.schemaVersion === 2
-          ? backupSchemaV2
-          : parsed.schemaVersion === 1
-            ? backupSchemaV1
-            : null;
-  if (schema === null) return reject('unsupported_version');
+  const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
+    [BACKUP_SCHEMA_VERSION, backupSchema],
+    [4, backupSchemaV4],
+    [3, backupSchemaV3],
+    [2, backupSchemaV2],
+    [1, backupSchemaV1],
+  ]);
+  const schema = schemas.get(parsed.schemaVersion);
+  if (schema === undefined) return reject('unsupported_version');
 
   const result = schema.safeParse(parsed);
   if (!result.success) {

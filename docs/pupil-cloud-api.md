@@ -255,10 +255,14 @@ as files:
 - `GET /workspaces/{ws}/recordings/{rid}/files`, `GET …/files/{filename}` (may answer 302 to a download location)
 - `GET /workspaces/{ws}/recordings/{rid}.zip`, `GET|POST /workspaces/{ws}/recordings.zip` (`ids`)
 - `GET|POST /workspaces/{ws}/recordings:raw-data-export` (`ids`, `exclude`)
-- `GET /workspaces/{ws}/recordings/{rid}/scene_camera.{format}`
+
+`GET /workspaces/{ws}/recordings/{rid}/scene_camera.{format}`, listed here
+until 19 December 2026, returns the scene camera intrinsics, not video or gaze
+data ("Get Recording's Scene Camera Intrinsics").
 
 Status: Verified (spec). Not used; downloading recordings, video, gaze or
-fixations is forbidden in this phase. The connection test refuses redirects
+fixations is forbidden in this phase. Remote scene playback is investigated in
+[`phase-10b2-remote-playback.md`](phase-10b2-remote-playback.md). The connection test refuses redirects
 (`redirect: 'manual'`) and caps every response at 1 MiB.
 
 ### 3.16 Recording events: retrieval and creation

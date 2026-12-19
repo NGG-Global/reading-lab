@@ -166,6 +166,9 @@ function databaseTables() {
         mapping_status: 'in_progress',
         aoi_status: 'not_started',
         quality_flags: [],
+        classification_status: 'verified',
+        observed_story_id: 'story-1',
+        observed_printed_language: 'hebrew',
         archived_at: null,
       },
       {
@@ -181,6 +184,9 @@ function databaseTables() {
         mapping_status: 'not_started',
         aoi_status: 'not_started',
         quality_flags: [],
+        classification_status: 'pending',
+        observed_story_id: null,
+        observed_printed_language: null,
         archived_at: '2026-12-01T00:00:00Z',
       },
     ],
@@ -258,6 +264,12 @@ describe('SupabaseStudyRepository', () => {
       expect.objectContaining({ id: 'sess-01', ageMonths: 38.5, researcherId: 'RA-01' }),
     ]);
     expect(dataset.recordings.map((recording) => recording.id)).toEqual(['rec-01']);
+    // סקירת הסיווג (0009): הסיפור שנצפה מתורגם לקוד שלו בקטלוג, לא למזהה השורה.
+    expect(dataset.recordings[0]).toMatchObject({
+      classificationStatus: 'verified',
+      observedStoryId: 'story_a',
+      observedPrintedLanguage: 'hebrew',
+    });
     // null נשאר null, ואפס נשאר אפס.
     expect(dataset.questionnaires).toEqual([
       expect.objectContaining({ vocabularyScore: 0, grammaticalComplexityScore: null, languageUseScore: 7 }),

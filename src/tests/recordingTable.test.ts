@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyDataset } from '../models';
 import { buildRecordingTableExport } from '../services/exportCsv';
-import {
-  buildRecordingClassificationChanges,
-  listClassificationTargets,
-} from '../services/recordingEditing';
+import { listClassificationTargets } from '../services/recordingEditing';
 import {
   buildRecordingRows,
   countActiveRecordingFilters,
@@ -17,7 +14,7 @@ import {
   summarizeRecordingRows,
   type RecordingSummaryKey,
 } from '../services/recordingTable';
-import { child, conditionsFor, datasetOf, recording, session } from './fixtures';
+import { child, conditionsFor, datasetOf, recording, session, verifiedAs } from './fixtures';
 
 /*
  * שלושה ילדים בדויים:
@@ -32,6 +29,11 @@ function buildDataset(): StudyDataset {
   const conditions012 = conditionsFor('S-2', 'B').map((condition) =>
     condition.type === 'hebrew' ? condition : { ...condition, participation: 'none' as const },
   );
+  const verified = (id: string) => {
+    const condition = [...conditions007, ...conditions012].find((entry) => entry.id === id);
+    if (!condition) throw new Error(`fixture has no ${id}`);
+    return verifiedAs(condition);
+  };
   return datasetOf({
     participants: [
       child('RL-C-001', { code: '007A' }),
@@ -45,14 +47,23 @@ function buildDataset(): StudyDataset {
     ],
     conditions: [...conditions007, ...conditions012, ...conditionsFor('S-3', 'A')],
     recordings: [
-      recording('R-1', 'S-1', 'S-1:hebrew', { durationSeconds: 95, qualityFlags: ['recording_interrupted'] }),
-      recording('R-2', 'S-1', 'S-1:hebrew', { durationSeconds: 410 }),
-      recording('R-3', 'S-1', 'S-1:fictional_script', {
+      recording('R-1', 'S-1', null, {
+        ...verified('S-1:hebrew'),
+        durationSeconds: 95,
+        qualityFlags: ['recording_interrupted'],
+      }),
+      recording('R-2', 'S-1', null, { ...verified('S-1:hebrew'), durationSeconds: 410 }),
+      recording('R-3', 'S-1', null, {
+        ...verified('S-1:fictional_script'),
         durationSeconds: 300,
         pupilCloudId: 'Cloud-ABC',
         qualityReview: 'approved',
       }),
-      recording('R-4', 'S-2', 'S-2:hebrew', { availability: 'missing', durationSeconds: null }),
+      recording('R-4', 'S-2', null, {
+        ...verified('S-2:hebrew'),
+        availability: 'missing',
+        durationSeconds: null,
+      }),
       recording('R-5', 'S-2', null, { durationSeconds: 120, qualityReview: 'requires_review' }),
       recording('R-6', 'S-3', 'S-3:hebrew'),
     ],
@@ -278,7 +289,7 @@ describe('buildRecordingTableExport', () => {
     expect(file.filename).toBe('reading-lab-recordings-view-2026-12-18.csv');
     const lines = file.content.replace(/^\uFEFF/, '').split('\r\n');
     expect(lines[0]).toBe(
-      'סוג השורה,קוד נבדק,מספר מפגש,תאריך הניסוי,תאריך תחילת ההקלטה,שעת תחילת ההקלטה,סיווג לתנאי,תנאי הניסוי,ספר,שפת הטקסט המודפס,מזהה הקלטה,משך (שניות),זמינות הקובץ,בקרת איכות,מיפוי,סימון אזורי עניין,דגלי איכות,קישור ל-Pupil Cloud',
+      'סוג השורה,קוד נבדק,מספר מפגש,תאריך הניסוי,תאריך תחילת ההקלטה,שעת תחילת ההקלטה,סקירת הסיווג,תנאי הניסוי,ספר,שפת הטקסט המודפס,מזהה הקלטה,משך (שניות),זמינות הקובץ,בקרת איכות,מיפוי,סימון אזורי עניין,דגלי איכות,קישור ל-Pupil Cloud',
     );
     expect(lines.filter((line) => line.startsWith('הקלטה צפויה חסרה'))).toHaveLength(2);
     // הקוד נשמר כמחרוזת, ומשך לא ידוע נשאר תא ריק.
@@ -287,20 +298,41 @@ describe('buildRecordingTableExport', () => {
   });
 });
 
-describe('classification (Phase 10A)', () => {
-  it('marks a recording without a condition as awaiting classification, and filters on it', () => {
-    expect(rows.find((row) => row.key === 'R-5')).toMatchObject({ classification: 'awaiting', conditionType: null });
-    expect(rows.find((row) => row.key === 'R-1')).toMatchObject({ classification: 'classified' });
-    expect(keys(filterRecordingRows(rows, { ...EMPTY_RECORDING_FILTERS, classification: ['awaiting'] }))).toEqual([
+describe('classification review (Phases 10A and 10B.1)', () => {
+  it('shows the review status of every recording, and filters the clips awaiting review', () => {
+    expect(rows.find((row) => row.key === 'R-5')).toMatchObject({ classification: 'pending', conditionType: null });
+    expect(rows.find((row) => row.key === 'R-1')).toMatchObject({ classification: 'verified', conditionType: 'hebrew' });
+    expect(keys(filterRecordingRows(rows, { ...EMPTY_RECORDING_FILTERS, classification: ['pending'] }))).toEqual([
       'R-5',
     ]);
     // שורת "חסרה" אינה הקלטה, ולכן אינה ממתינה לסיווג.
     expect(
-      filterRecordingRows(rows, { ...EMPTY_RECORDING_FILTERS, scope: 'all', classification: ['awaiting'] }).every(
+      filterRecordingRows(rows, { ...EMPTY_RECORDING_FILTERS, scope: 'all', classification: ['pending'] }).every(
         (row) => row.kind === 'recording',
       ),
     ).toBe(true);
-    expect(countActiveRecordingFilters({ ...EMPTY_RECORDING_FILTERS, classification: ['awaiting'] })).toBe(1);
+    expect(countActiveRecordingFilters({ ...EMPTY_RECORDING_FILTERS, classification: ['pending'] })).toBe(1);
+  });
+
+  it('counts a clip assigned to a condition before the review as awaiting review, keeping its condition', () => {
+    const dataset = buildDataset();
+    dataset.recordings = dataset.recordings.map((entry) =>
+      entry.id === 'R-2'
+        ? { ...entry, classificationStatus: 'pending' as const, observedStoryId: null, observedPrintedLanguage: null }
+        : entry,
+    );
+    const pendingRows = buildRecordingRows(dataset);
+    expect(pendingRows.find((row) => row.key === 'R-2')).toMatchObject({ classification: 'pending', conditionType: 'hebrew' });
+    expect(summarizeRecordingRows(pendingRows).awaitingClassification).toBe(2);
+  });
+
+  it('does not count a test clip as possibly belonging to a missing condition', () => {
+    const dataset = buildDataset();
+    dataset.recordings = dataset.recordings.map((entry) =>
+      entry.id === 'R-5' ? { ...entry, classificationStatus: 'test_clip' as const } : entry,
+    );
+    const testRows = buildRecordingRows(dataset);
+    expect(testRows.filter((row) => row.kind === 'missing').every((row) => row.unclassifiedInSession === 0)).toBe(true);
   });
 
   it('notes unclassified recordings of the session on a missing expected recording, without assigning them', () => {
@@ -329,7 +361,7 @@ describe('classification (Phase 10A)', () => {
 });
 
 describe('manual classification', () => {
-  it('offers only the conditions of the recording session, and keeps every other field', () => {
+  it('offers only the conditions of the recording session, in the fixed condition order', () => {
     const dataset = buildDataset();
     const target = dataset.recordings.find((entry) => entry.id === 'R-5');
     if (!target) throw new Error('fixture has no R-5');
@@ -338,13 +370,5 @@ describe('manual classification', () => {
       'S-2:hebrew',
       'S-2:english',
     ]);
-    expect(buildRecordingClassificationChanges(dataset, target, 'S-2:english')).toEqual({
-      recordings: [{ ...target, conditionId: 'S-2:english' }],
-    });
-    expect(buildRecordingClassificationChanges(dataset, { ...target, conditionId: 'S-2:english' }, null)).toEqual({
-      recordings: [{ ...target, conditionId: null }],
-    });
-    // תנאי ממפגש אחר אינו מתקבל: הסיווג אינו מעביר הקלטה בין מפגשים.
-    expect(() => buildRecordingClassificationChanges(dataset, target, 'S-1:english')).toThrow(RangeError);
   });
 });

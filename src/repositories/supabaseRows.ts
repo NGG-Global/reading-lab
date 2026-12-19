@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   AoiAnnotationStatus,
+  ClassificationStatus,
   ConditionType,
   CounterbalancingOrder,
   DataOrigin,
@@ -92,6 +93,12 @@ const printedLanguage = vocabulary<PrintedLanguage>({
   fictional_script: true,
   hebrew: true,
   english: true,
+});
+const classificationStatus = vocabulary<ClassificationStatus>({
+  pending: true,
+  verified: true,
+  test_clip: true,
+  cannot_determine: true,
 });
 const availability = vocabulary<RecordingAvailability>({
   available: true,
@@ -203,7 +210,7 @@ export const COLUMNS = {
   conditions:
     'id, session_id, condition_type, story_id, printed_language, presentation_order, participation, spreads_presented, interruption_reason, version',
   recordings:
-    'id, session_id, condition_id, pupil_cloud_recording_id, duration_seconds, recorded_at, availability, quality_review, mapping_status, aoi_status, quality_flags, archived_at, version',
+    'id, session_id, condition_id, pupil_cloud_recording_id, duration_seconds, recorded_at, availability, quality_review, mapping_status, aoi_status, quality_flags, classification_status, observed_story_id, observed_printed_language, archived_at, version',
   questionnaires:
     'id, participant_id, session_id, questionnaire_type, questionnaire_version, status, completed_on, vocabulary_score, grammatical_complexity_score, language_use_score, archived_at, version',
   tasks:
@@ -275,6 +282,9 @@ const RECORDING_FIELDS: Readonly<Record<string, string>> = {
   mapping_status: 'mapping',
   aoi_status: 'aoiAnnotation',
   quality_flags: 'qualityFlags',
+  classification_status: 'classificationStatus',
+  observed_story_id: 'observedStoryId',
+  observed_printed_language: 'observedPrintedLanguage',
   archived_at: 'archivedAt',
 };
 
@@ -371,6 +381,9 @@ const recordingRow = z.object({
   mapping_status: mappingStatus,
   aoi_status: aoiStatus,
   quality_flags: z.array(qualityFlag),
+  classification_status: classificationStatus,
+  observed_story_id: z.string().nullable(),
+  observed_printed_language: printedLanguage.nullable(),
   archived_at: z.string().nullable(),
   version,
 });
@@ -545,17 +558,20 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
 
   const conditionRows = parseRows(conditionRow, rows.conditions, 'experimental_conditions');
   conditionRows.forEach(track);
+  /** מזהה שורת סיפור ← קוד הסיפור בקטלוג. סיפור שלא נטען הוא תקלה, לא ערך חסר. */
+  const storyCode = (storyRowId: string | null, entity: string): string | null => {
+    if (storyRowId === null) return null;
+    const code = storyCodes.get(storyRowId);
+    if (code === undefined) {
+      throw new AccessError('unexpected', `${entity} refers to a story that was not loaded`);
+    }
+    return code;
+  };
+
   const conditions: ExperimentalCondition[] = conditionRows
     .filter((condition) => sessionIds.has(condition.session_id))
     .map((row) => {
-      let storyId: string | null = null;
-      if (row.story_id !== null) {
-        const code = storyCodes.get(row.story_id);
-        if (code === undefined) {
-          throw new AccessError('unexpected', 'Condition refers to a story that was not loaded');
-        }
-        storyId = code;
-      }
+      const storyId = storyCode(row.story_id, 'Condition');
       return {
         id: row.id,
         sessionId: row.session_id,
@@ -585,6 +601,9 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       mapping: row.mapping_status,
       aoiAnnotation: row.aoi_status,
       qualityFlags: row.quality_flags,
+      classificationStatus: row.classification_status,
+      observedStoryId: storyCode(row.observed_story_id, 'Recording'),
+      observedPrintedLanguage: row.observed_printed_language,
     }));
 
   const questionnaireRows = parseRows(questionnaireRow, rows.questionnaires, 'questionnaires');

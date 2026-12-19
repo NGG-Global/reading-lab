@@ -24,8 +24,11 @@ import {
 import { pickVersions, withExpectedVersions } from '../../services/writePlan';
 import { formatDate, formatDuration, formatNumber, MISSING_VALUE } from '../../utils/format';
 import { compareRecordedAt, researchLocalTime } from '../../utils/researchTime';
+import { findClassificationDeviations } from '../../services/recordingClassification';
 import {
   AOI_ANNOTATION_LABELS,
+  CLASSIFICATION_DEVIATION_LABELS,
+  CLASSIFICATION_STATUS_LABELS,
   CONDITION_TYPE_LABELS,
   MAPPING_STATUS_LABELS,
   PARTICIPATION_STATUS_LABELS,
@@ -34,7 +37,6 @@ import {
   QUALITY_FLAG_LABELS,
   QUALITY_REVIEW_LABELS,
   RECORDING_AVAILABILITY_LABELS,
-  RECORDING_CLASSIFICATION_LABELS,
 } from '../../utils/labels';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Badge } from '../ui/Badge';
@@ -130,9 +132,10 @@ interface SessionRecordingsProps {
  * המערכת אינה מסיקה ממנו את התנאי.
  */
 function SessionRecordings({ dataset, recording }: SessionRecordingsProps) {
+  // מיון יציב: הקלטות בלי מועד התחלה נשארות בסדר שבו הן מופיעות, ולעולם לא לפי מזהה.
   const siblings = dataset.recordings
     .filter((entry) => entry.sessionId === recording.sessionId)
-    .sort((a, b) => compareRecordedAt(a.recordedAt, b.recordedAt) || a.id.localeCompare(b.id));
+    .sort((a, b) => compareRecordedAt(a.recordedAt, b.recordedAt));
   if (siblings.length < 2) return null;
   const conditions = new Map(dataset.conditions.map((condition) => [condition.id, condition]));
   return (
@@ -164,13 +167,12 @@ function SessionRecordings({ dataset, recording }: SessionRecordingsProps) {
                     </>
                   )}
                 </span>
+                <Badge tone={entry.classificationStatus === 'pending' ? 'pending' : 'neutral'} dot>
+                  {CLASSIFICATION_STATUS_LABELS[entry.classificationStatus]}
+                </Badge>
                 {condition ? (
                   <span className="text-ink">{CONDITION_TYPE_LABELS[condition.type]}</span>
-                ) : (
-                  <Badge tone="pending" dot>
-                    {RECORDING_CLASSIFICATION_LABELS.awaiting}
-                  </Badge>
-                )}
+                ) : null}
                 {isCurrent ? <span className="text-xs text-ink-2">(הקלטה זו)</span> : null}
               </span>
             </li>
@@ -289,6 +291,37 @@ function QualityReviewForm({ recording, onDirtyChange }: QualityReviewFormProps)
   );
 }
 
+function ClassificationReadOnly({ dataset, recording }: SessionRecordingsProps) {
+  const story =
+    recording.observedStoryId === null
+      ? null
+      : (dataset.stories.find((entry) => entry.id === recording.observedStoryId) ?? null);
+  const deviations = findClassificationDeviations(dataset, recording);
+  return (
+    <Details>
+      <Detail label="תוצאת הסקירה">
+        {CLASSIFICATION_STATUS_LABELS[recording.classificationStatus]}
+      </Detail>
+      <Detail label="הספר שנראה בקטע">
+        {recording.observedPrintedLanguage === null ? (
+          <NotRecorded />
+        ) : recording.observedPrintedLanguage === 'fictional_script' ? (
+          'הספר בכתב המומצא'
+        ) : (
+          `${story?.titleHe ?? MISSING_VALUE} · ${PRINTED_LANGUAGE_LABELS[recording.observedPrintedLanguage]}`
+        )}
+      </Detail>
+      {deviations.length > 0 ? (
+        <Detail label="חריגות לבדיקה">
+          <span className="text-warning-ink">
+            {deviations.map((deviation) => CLASSIFICATION_DEVIATION_LABELS[deviation]).join(' ')}
+          </span>
+        </Detail>
+      ) : null}
+    </Details>
+  );
+}
+
 function QualityReviewReadOnly({ recording }: { recording: Recording }) {
   return (
     <Details>
@@ -379,7 +412,7 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
             נבדק <LtrText mono>{child.code}</LtrText>
             {condition
               ? ` · ${CONDITION_TYPE_LABELS[condition.type]}`
-              : ` · ${RECORDING_CLASSIFICATION_LABELS.awaiting}`}
+              : ` · ${CLASSIFICATION_STATUS_LABELS[recording.classificationStatus]}`}
           </>
         ) : undefined
       }
@@ -430,8 +463,8 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
           <p className="mt-2 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs leading-relaxed text-ink-2">
             <Info size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
             <span>
-              צפייה בווידאו של ההקלטה מתוכננת לשלב 10B. בשלב הנוכחי אין צפייה, הזרמה או הורדה של
-              וידאו מהממשק.
+              צפייה בקובץ וידאו מהמכשיר זמינה בלשונית "ממתינות לסיווג". אין הזרמה או הורדה של
+              וידאו מ-Pupil Cloud, והקובץ שנבחר אינו מועלה ואינו נשמר.
             </span>
           </p>
         </DrawerSection>
@@ -460,8 +493,8 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
               {condition ? (
                 CONDITION_TYPE_LABELS[condition.type]
               ) : (
-                <Badge tone="pending" dot>
-                  {RECORDING_CLASSIFICATION_LABELS.awaiting}
+                <Badge tone={recording.classificationStatus === 'pending' ? 'pending' : 'neutral'} dot>
+                  {CLASSIFICATION_STATUS_LABELS[recording.classificationStatus]}
                 </Badge>
               )}
             </Detail>
@@ -490,9 +523,9 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
           <p className="mb-4 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs leading-relaxed text-ink-2">
             <Info size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
             <span>
-              הסיווג לספר ולשפה נעשה ידנית בידי הצוות. המערכת אינה מסווגת לפי משך, שעה או סדר
-              ההקלטות. הקלטה שטרם סווגה היא רשומת מחקר תקינה. פרטי הספר והשפה של כל תנאי נערכים
-              בכרטיס הנבדק.
+              הסיווג לספר ולשפה נעשה ידנית בידי הצוות, לפי מה שנראה בקטע. המערכת אינה מסווגת לפי
+              משך, שעה או סדר ההקלטות. הקלטה שטרם סווגה היא רשומת מחקר תקינה. פרטי הספר והשפה של
+              כל תנאי נערכים בכרטיס הנבדק, ודגלי האיכות בסעיף בקרת האיכות.
             </span>
           </p>
           {canEdit ? (
@@ -502,15 +535,7 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
               onDirtyChange={onClassificationDirtyChange}
             />
           ) : (
-            <Details>
-              <Detail label="סטטוס הסיווג">
-                {
-                  RECORDING_CLASSIFICATION_LABELS[
-                    recording.conditionId === null ? 'awaiting' : 'classified'
-                  ]
-                }
-              </Detail>
-            </Details>
+            <ClassificationReadOnly dataset={dataset} recording={recording} />
           )}
           <SessionRecordings dataset={dataset} recording={recording} />
         </DrawerSection>

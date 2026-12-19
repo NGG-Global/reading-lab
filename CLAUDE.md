@@ -70,6 +70,16 @@ project. Read
 `docs/data-model.md` ("Page-turn coding") and section 4 of
 `docs/research-analysis-specification.md` before changing it.
 
+Phase 10B.1 adds manual post-session classification of recordings: a
+"ממתינות לסיווג" tab in the recordings workspace (a queue grouped by child and
+session), playback of a scene video the reviewer selects on their own device
+(in memory, through an object URL, never uploaded or saved), migration 0009
+(review status, observed book and printed language) and backup version 5.
+Remote playback from Pupil Cloud (10B.2) is not built; the design note is
+`docs/phase-10b2-remote-playback.md`. Read `docs/data-model.md`
+("Classification review") before changing the queue, the player or the
+classification form.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -141,7 +151,8 @@ src/
     workflow/       Stage markers and legend shared by every screen.
     dashboard/      Overview widgets, attention list, coverage map and charts.
     participants/   Participants table, filters, forms and the detail workspace.
-    recordings/     Recordings table, filters, summary cards, detail drawer, history.
+    recordings/     Recordings table, filters, summary cards, detail drawer, history,
+                    the classification queue, its form and the local video player.
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps).
     importExport/   Import wizard, CSV export and JSON backup cards.
@@ -202,6 +213,21 @@ The rules below are binding.
   "ממתינה לסיווג ספר" – a valid record, never invalid or unusable. The condition
   is chosen manually from the session's own conditions; never assign it from
   duration, order or anything else. A condition may have several recordings.
+- **Classification review (10B.1)** is stored on the recording:
+  `classificationStatus` (`pending`, `verified`, `test_clip`,
+  `cannot_determine`), `observedStoryId` and `observedPrintedLanguage` – what
+  the reviewer saw in the video, kept as observed (`services/recordingClassification.ts`).
+  Only a `verified` clip has an observed book, and only a `verified` clip may
+  carry a condition that was not set before; the database enforces this
+  (`recordings_classification_consistent`). A condition is linked automatically
+  only when exactly one condition of the session documents the same book and
+  printed language; otherwise the reviewer chooses it. A difference from the
+  documented condition is shown as a deviation (`findClassificationDeviations`)
+  and never corrected. Returning a verified clip to `pending` removes its
+  condition; a 10A classification that was never reviewed stays `pending` with
+  its condition ("טרם אומת בצפייה"). The queue orders the clips of a session by
+  the `recordedAt` instant, unknown times last in dataset order – never by
+  identifier, duration or count. An interruption is a quality flag only.
 - **`recordedAt` is kept as reported** (RFC 3339 with offset). Local dates and
   times are derived in `Asia/Jerusalem` through `utils/researchTime.ts` only.
 - **Page-turn coding stores the raw observation only** (`services/pageTurnCoding.ts`).
@@ -346,12 +372,25 @@ The rules below are binding.
 - Recordings are edited as references and statuses. Do not add any upload of
   video files. The recording drawer edits the quality review status and
   quality flags (`buildQualityReviewChanges`); mapping and AOI annotation are
-  edited in the participant card. The drawer also classifies the recording by
-  condition (`buildRecordingClassificationChanges`, `conditionId` only, a
-  condition of the same session or `null`). Never show eye-tracking measures,
-  and offer no video until Phase 10B (the drawer states this). The only file
-  inputs are on the import/export page (CSV and JSON backup), and they read the
-  file in the browser.
+  edited in the participant card. The drawer and the queue classify a
+  recording with `RecordingClassificationForm` (`buildClassificationChanges`:
+  review status, observed book and language, condition and, in the queue,
+  quality flags, in one versioned update). "שמירה ומעבר לבאה" moves on only
+  after the repository confirmed the save; skipping saves nothing. Never show
+  eye-tracking measures.
+- **Local video only (10B.1).** `LocalVideoPlayer` plays a file the reviewer
+  selects on the device through `URL.createObjectURL`, held in component state
+  and revoked when the clip changes, the file is removed, the tab is left, the
+  user signs out or the component unmounts. Nothing about the file (content,
+  frames, name, path or URL) is saved, sent or logged; the file name is shown
+  on screen only. The reviewer confirms that the file belongs to the recording
+  before saving, and a duration difference above
+  `VIDEO_DURATION_TOLERANCE_SECONDS` is a warning, not a block. Player time is
+  not an eye-tracker timestamp and is not frame-accurate. No streaming or
+  download from Pupil Cloud.
+- The file inputs are on the import/export page (CSV and JSON backup) and the
+  video picker of the classification queue; all of them read the file in the
+  browser.
 - No calculated questionnaire scores, percentiles or attention metrics.
 
 ### Import, export and backup
@@ -407,8 +446,9 @@ backup"). The points below are binding.
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 4 (`pageTurnCodings`); versions 3, 2 and 1 are still
-  accepted and read without codings (2 and 1 also with `recordedAt: null`).
+  current version is 5 (classification review of recordings); versions 4
+  and 3 are read with every recording `pending`, versions 2 and 1 also without
+  codings and with `recordedAt: null`.
 - **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
   `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
 - `dataset.origin` is `synthetic` or `imported`; pages show
@@ -427,8 +467,10 @@ Full description: `docs/authentication.md`. The points below are binding.
   → the build fails. Never put a service-role key, secret key, database password
   or Pupil Labs token in the frontend, a variable, or the repository.
 - **Content-Security-Policy.** Built by `utils/contentSecurityPolicy.ts`; the
-  configured project origin is added to `connect-src` only. Do not relax any
-  other directive. `validate-dist.mjs` enforces this.
+  configured project origin is added to `connect-src` only. `media-src` is
+  `'self' blob:` for the local video player (10B.1); `blob:` is allowed in no
+  other directive. Do not relax any other directive. `validate-dist.mjs`
+  enforces this.
 - **Authentication alone grants nothing.** Access requires an active
   `study_members` row in a study the database returns (`resolveStudyAccess`).
   Anonymous users are never authorized. No public registration, magic link,
@@ -628,7 +670,8 @@ explicit decision by the research team, not a code change alone.
    identifier in the hash, and review that decision with the team first.
 6. **No external services.** No analytics, no telemetry, no external AI services,
    no font or script CDNs, no uploading of user files (files chosen for import
-   are read in the browser's memory and never leave it). The production build
+   are read in the browser's memory and never leave it; so is a video selected
+   for classification). The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
    request to the site's own origin and, in a configured build, the configured
    Supabase project origin. `scripts/validate-dist.mjs` blocks publication of
@@ -880,6 +923,18 @@ or analysis exports.
   `pageTurnCodingTab.test.tsx`; migration 0008 in `rls-tests.sql` (1200–1223).
   `FakeStudyRepository` refuses a change of the archive state of a participant
   or coding by a non-administrator, as `guard_archive` does.
+- Classification review (Phase 10B.1): status consistency, exact book and
+  language matching, deviations, drafts, reopening, queue order (chronology,
+  never identifiers), counts and navigation in
+  `recordingClassification.test.ts`; the queue, local player and saving
+  (interrupted clips, wrong video, two clips of one book, skip, viewer, save
+  failure, concurrent edit, sign-out and another user, 390px order, object URLs
+  revoked, no `fetch` or XHR carrying media) in `classificationQueue.test.tsx`,
+  which stubs `URL.createObjectURL` and media playback because jsdom has
+  neither; the demo queue in `demoData.test.ts`; backup version 5 in
+  `importExport.test.ts`; `media-src` in `supabaseConfig.test.ts` and
+  `scripts/validate-dist.test.mjs`; migration 0009 in `rls-tests.sql`
+  (1300–1318). Browser checks use a synthetic test-pattern video only.
 
 ### Developing without real data
 
@@ -930,7 +985,9 @@ branch for review. Nothing is merged automatically.
 | 9C    | Pupil Cloud API discovery, server-side connection test, migration 0006   | In review |
 | 10A   | Recording discovery, metadata synchronisation, onboarding wizard, manual classification, migration 0007, CSV completion of existing participants | In review |
 | 11    | H3 page-turn coding (raw coding, versioned derivation), migration 0008, backup version 4 | In review |
-| 10B   | Video review of recordings                                              | Planned |
+| 10B.1 | Post-session classification queue, local video playback, migration 0009, backup version 5 | In review |
+| 10B.2 | Remote scene playback from Pupil Cloud (design note only)               | Planned |
+| 10C   | H3 adjudication and synthetic JASP export                               | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -952,8 +1009,12 @@ the team does by hand. Phase 11 added page-turn coding and migration 0008,
 built on synthetic data and mocks only; the project owner reported running
 0008 on the Supabase project on 19 December 2026 (`docs/supabase-setup.md`,
 section 15). A configured build of Phase 11 or later reads `page_turn_codings`
-and cannot load the study without it. The current `rls-tests.sql` assumes all
-eight migrations.
+and cannot load the study without it. Phase 10B.1 added the classification
+queue and migration 0009, built on synthetic data and mocks only; **migration
+0009 has not been run on the Supabase project** (`docs/supabase-setup.md`,
+section 16; acceptance checklist `docs/acceptance-phase10b1.md`). A configured
+build of Phase 10B.1 reads the new recording columns and cannot load the study
+before 0009 has run. The current `rls-tests.sql` assumes all nine migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1035,6 +1096,12 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `unknown`; the 2,000-recording limit; discovery and synchronisation times kept
   in memory only; researchers (not only administrators) may discover and import
   (see `docs/pupil-cloud-integration.md`, section 9).
+- Classification review (Phase 10B.1): the four review statuses, the
+  2-second duration tolerance of the local video, keeping unreviewed 10A
+  classifications as `pending` with their condition, removing the condition
+  when a verified clip is reopened, linking a condition automatically only on
+  an exact book and language match, and whether a test clip should also be
+  archived (see `docs/data-model.md`, open question 29).
 - CSV completion (Phase 10A): sex `unknown` treated as empty, age and books
   completed only for a child with exactly one session, and the questionnaire
   rule (see `docs/data-model.md`, open question 27).

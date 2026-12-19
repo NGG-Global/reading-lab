@@ -1,5 +1,6 @@
 import type {
   AoiAnnotationStatus,
+  ClassificationStatus,
   ConditionType,
   IsoDate,
   MappingStatus,
@@ -8,7 +9,6 @@ import type {
   QualityFlag,
   QualityReviewStatus,
   RecordingAvailability,
-  RecordingClassification,
   RecordingGrouping,
   RecordingRowScope,
   StoryId,
@@ -52,8 +52,8 @@ export interface RecordingRow {
   /** תאריך ושעת ההתחלה המקומיים (Asia/Jerusalem), שנגזרו מ-`recordedAt`. */
   startDate: IsoDate | null;
   startTime: string | null;
-  /** סיווג לתנאי ניסוי; `null` בשורת "חסרה". */
-  classification: RecordingClassification | null;
+  /** תוצאת סקירת הסיווג (שלב 10B.1); `null` בשורת "חסרה". */
+  classification: ClassificationStatus | null;
   availability: RecordingAvailability | null;
   qualityReview: QualityReviewStatus | null;
   mapping: MappingStatus | null;
@@ -65,8 +65,8 @@ export interface RecordingRow {
   /** בשורת "חסרה": מספר ההפניות לתנאי שהקובץ שלהן אינו זמין (חסר, פגום, בהעברה). */
   unavailableReferences: number;
   /**
-   * בשורת "חסרה": מספר ההקלטות במפגש שטרם סווגו לתנאי. ייתכן שאחת מהן שייכת לתנאי,
-   * ולכן השורה מציינת זאת – בלי לשייך אותה אוטומטית.
+   * בשורת "חסרה": מספר ההקלטות במפגש שאינן משויכות לתנאי ואינן קטעי בדיקה. ייתכן
+   * שאחת מהן שייכת לתנאי, ולכן השורה מציינת זאת – בלי לשייך אותה אוטומטית.
    */
   unclassifiedInSession: number;
 }
@@ -84,7 +84,7 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
   const rows: RecordingRow[] = [];
   const unclassifiedBySession = new Map<string, number>();
   for (const recording of dataset.recordings) {
-    if (recording.conditionId !== null) continue;
+    if (recording.conditionId !== null || recording.classificationStatus === 'test_clip') continue;
     unclassifiedBySession.set(
       recording.sessionId,
       (unclassifiedBySession.get(recording.sessionId) ?? 0) + 1,
@@ -115,7 +115,7 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
       recordedAt: recording.recordedAt,
       startDate: start?.date ?? null,
       startTime: start?.time ?? null,
-      classification: recording.conditionId === null ? 'awaiting' : 'classified',
+      classification: recording.classificationStatus,
       availability: recording.availability,
       qualityReview: recording.qualityReview,
       mapping: recording.mapping,
@@ -183,8 +183,8 @@ export interface RecordingFilters {
   conditionTypes: (ConditionType | typeof NOT_RECORDED)[];
   printedLanguages: (PrintedLanguage | typeof NOT_RECORDED)[];
   stories: StoryId[];
-  /** "ממתינות לסיווג": הקלטות שטרם שויכו לתנאי ניסוי (ספר ושפה). */
-  classification: RecordingClassification[];
+  /** תוצאת סקירת הסיווג; "ממתינות לסיווג" הן הקלטות שטרם נסקרו. */
+  classification: ClassificationStatus[];
   availability: RecordingAvailability[];
   qualityReview: QualityReviewStatus[];
   mapping: MappingStatus[];
@@ -460,7 +460,7 @@ export interface RecordingSummary {
   missingExpected: number;
   /** הקלטות זמינות ומאושרות שהמיפוי שלהן טרם התחיל – כמו בלוח הבקרה. */
   awaitingMapping: number;
-  /** הקלטות ששויכו לנבדק ולמפגש וטרם סווגו לתנאי ניסוי (ספר ושפה). */
+  /** הקלטות ששויכו לנבדק ולמפגש וטרם נסקרו לסיווג – כמו בתור "ממתינות לסיווג". */
   awaitingClassification: number;
 }
 
@@ -477,7 +477,7 @@ export function summarizeRecordingRows(rows: readonly RecordingRow[]): Recording
     approved: approved.length,
     missingExpected: rows.filter((row) => row.kind === 'missing').length,
     awaitingMapping: approved.filter((row) => row.mapping === 'not_started').length,
-    awaitingClassification: recordings.filter((row) => row.classification === 'awaiting').length,
+    awaitingClassification: recordings.filter((row) => row.classification === 'pending').length,
   };
 }
 
@@ -500,5 +500,5 @@ export const RECORDING_SUMMARY_PRESETS: Record<RecordingSummaryKey, RecordingFil
     qualityReview: ['approved'],
     mapping: ['not_started'],
   },
-  awaitingClassification: { ...EMPTY_RECORDING_FILTERS, classification: ['awaiting'] },
+  awaitingClassification: { ...EMPTY_RECORDING_FILTERS, classification: ['pending'] },
 };

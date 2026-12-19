@@ -136,8 +136,10 @@ export function readContentSecurityPolicy(html) {
 
 /**
  * Checks the restrictions of the policy that protect research data: scripts from the
- * site only, no wildcard, no eval, and network requests to the site and the configured
- * Supabase origin only.
+ * site only, no wildcard, no eval, network requests to the site and the configured
+ * Supabase origin only, and media from the site or a local `blob:` URL only (the
+ * scene video a reviewer opens from the device, Phase 10B.1). `blob:` is refused in
+ * every other directive.
  * @param {Map<string, string[]>} directives
  * @param {string | null} supabaseOrigin
  * @returns {string[]}
@@ -148,8 +150,12 @@ export function checkContentSecurityPolicy(directives, supabaseOrigin) {
   const fallback = directives.get('default-src') ?? [];
   const scriptSources = directives.get('script-src') ?? fallback;
   const connectSources = directives.get('connect-src') ?? fallback;
+  const mediaSources = directives.get('media-src') ?? fallback;
 
   for (const [name, sources] of directives) {
+    if (name !== 'media-src' && sources.some((source) => source.toLowerCase() === 'blob:')) {
+      problems.push(`index.html: Content-Security-Policy ${name} allows blob: (permitted in media-src only)`);
+    }
     if (sources.some((source) => source.includes('*'))) {
       problems.push(`index.html: Content-Security-Policy ${name} contains a wildcard`);
     }
@@ -164,6 +170,11 @@ export function checkContentSecurityPolicy(directives, supabaseOrigin) {
   for (const source of connectSources) {
     if (!permitted.has(source)) {
       problems.push(`index.html: Content-Security-Policy allows connections to an unexpected source: ${source}`);
+    }
+  }
+  for (const source of mediaSources) {
+    if (source !== "'self'" && source !== 'blob:') {
+      problems.push(`index.html: Content-Security-Policy allows media from an unexpected source: ${source}`);
     }
   }
   if (supabaseOrigin && !connectSources.includes(supabaseOrigin)) {

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Recording, StudyDataset } from '../models';
-import { child, conditionsFor, datasetOf, recording, session } from './fixtures';
+import { child, conditionsFor, datasetOf, recording, session, verifiedAs } from './fixtures';
 import { renderApp } from './renderApp';
 import {
   FakeAuthRepository,
@@ -13,29 +13,44 @@ import {
 } from './renderDatabaseApp';
 
 /*
- * עמוד ההקלטות, מעל נתונים בדויים: לילד 007A שלוש הקלטות ותנאי אנגלית ללא הקלטה;
- * לילד 012 הפניה לקובץ חסר והקלטה שלא שויכה לתנאי.
+ * עמוד ההקלטות, מעל נתונים בדויים: לילד 007A שלוש הקלטות שסווגו ואומתו ותנאי אנגלית ללא
+ * הקלטה; לילד 012 הפניה לקובץ חסר והקלטה שממתינה לסיווג.
  */
 function recordingsDataset(): StudyDataset {
+  const conditions007 = conditionsFor('S-1', 'A');
   const conditions012 = conditionsFor('S-2', 'B').map((condition) =>
     condition.type === 'hebrew' ? condition : { ...condition, participation: 'none' as const },
   );
+  const verified = (id: string) => {
+    const condition = [...conditions007, ...conditions012].find((entry) => entry.id === id);
+    if (!condition) throw new Error(`fixture has no ${id}`);
+    return verifiedAs(condition);
+  };
   return datasetOf({
     participants: [child('RL-C-001', { code: '007A' }), child('RL-C-002', { code: '012' })],
     sessions: [
       session('S-1', 'RL-C-001', { experimentDate: '2026-12-01' }),
       session('S-2', 'RL-C-002', { experimentDate: '2026-12-05' }),
     ],
-    conditions: [...conditionsFor('S-1', 'A'), ...conditions012],
+    conditions: [...conditions007, ...conditions012],
     recordings: [
-      recording('R-1', 'S-1', 'S-1:hebrew', { durationSeconds: 95 }),
-      recording('R-2', 'S-1', 'S-1:hebrew', { durationSeconds: 410, mapping: 'in_progress' }),
-      recording('R-3', 'S-1', 'S-1:fictional_script', {
+      recording('R-1', 'S-1', null, { ...verified('S-1:hebrew'), durationSeconds: 95 }),
+      recording('R-2', 'S-1', null, {
+        ...verified('S-1:hebrew'),
+        durationSeconds: 410,
+        mapping: 'in_progress',
+      }),
+      recording('R-3', 'S-1', null, {
+        ...verified('S-1:fictional_script'),
         durationSeconds: 300,
         pupilCloudId: 'demo-cloud-x',
         qualityReview: 'approved',
       }),
-      recording('R-4', 'S-2', 'S-2:hebrew', { availability: 'missing', durationSeconds: null }),
+      recording('R-4', 'S-2', null, {
+        ...verified('S-2:hebrew'),
+        availability: 'missing',
+        durationSeconds: null,
+      }),
       recording('R-5', 'S-2', null, { durationSeconds: 120 }),
     ],
   });
@@ -126,7 +141,7 @@ describe('recordings page (demo)', () => {
     expect(countStatus()).toHaveTextContent('מוצגות 1 מתוך 5 הקלטות');
     const [row] = tableRowKeys();
     expect(row).toContain('R-5');
-    expect(row).toContain('ממתינה לסיווג ספר');
+    expect(row).toContain('ממתינה לסיווג');
     // הקלטה שטרם סווגה אינה מסומנת כפסולה: זמינות ובקרת איכות כרגיל.
     expect(row).toContain('זמינה');
     expect(row).not.toMatch(/פסולה|לא תקינה/);
@@ -149,32 +164,40 @@ describe('recordings page (demo)', () => {
     expect(screen.getByRole('button', { name: /שעת התחלה/ })).toBeInTheDocument();
   });
 
-  it('classifies a recording manually to a condition of its session, keeping its review data', async () => {
+  it('classifies a recording by the edition seen, keeping its review data, and reopens it', async () => {
     const view = await openPage();
     const before = await storedRecording(view.repository, 'R-5');
     const panel = await openRecording(view, 'R-5', '012');
-    expect(within(panel).getAllByText('ממתינה לסיווג ספר').length).toBeGreaterThan(0);
-    const select = within(panel).getByLabelText('תנאי הניסוי (ספר ושפה)');
-    // רק שלושת התנאים של המפגש, והאפשרות להשאיר את ההקלטה ממתינה.
-    const options = within(select).getAllByRole('option');
-    expect(options.map((option) => option.getAttribute('value'))).toEqual([
-      '',
-      'S-2:fictional_script',
-      'S-2:hebrew',
-      'S-2:english',
+    expect(within(panel).getAllByText('ממתינה לסיווג').length).toBeGreaterThan(0);
+    await view.user.click(within(panel).getByRole('radio', { name: /סווגה ואומתה/ }));
+    // הספר בכתב המומצא וארבע מהדורות הקטלוג: שני ספרים בשתי שפות הדפסה.
+    const editions = within(within(panel).getByRole('group', { name: 'הספר שנראה בקטע' })).getAllByRole('radio');
+    expect(editions.map((option) => option.closest('label')?.textContent)).toEqual([
+      'הספר בכתב המומצא',
+      'לא משנה מה · מודפס בעברית',
+      'לא משנה מה · מודפס באנגלית',
+      'החיבוק הכי שווה · מודפס בעברית',
+      'החיבוק הכי שווה · מודפס באנגלית',
     ]);
-    // כמה הקלטות לאותו תנאי: R-4 כבר משויכת לתנאי העברית.
-    expect(options[2]?.textContent).toMatch(/1 הקלטות נוספות משויכות/);
-
-    await view.user.selectOptions(select, 'S-2:hebrew');
+    await view.user.click(within(panel).getByRole('radio', { name: 'לא משנה מה · מודפס באנגלית' }));
+    // תנאי אחד בדיוק תועד במפגש עם ספר ושפה אלה, ולכן השיוך מוצג ואינו נבחר בנפרד.
+    expect(within(panel).getByText(/הקטע ישויך לתנאי שתועד במפגש/)).toBeInTheDocument();
+    expect(within(panel).queryByLabelText('התנאי שאליו שייך הקטע')).not.toBeInTheDocument();
     await view.user.click(within(panel).getByRole('button', { name: 'שמירת הסיווג' }));
     expect(await within(panel).findByText('הסיווג נשמר.')).toBeInTheDocument();
-    expect(await storedRecording(view.repository, 'R-5')).toEqual({ ...before, conditionId: 'S-2:hebrew' });
+    expect(await storedRecording(view.repository, 'R-5')).toEqual({
+      ...before,
+      classificationStatus: 'verified',
+      conditionId: 'S-2:english',
+      observedStoryId: 'no_matter_what',
+      observedPrintedLanguage: 'english',
+    });
 
-    await view.user.selectOptions(within(panel).getByLabelText('תנאי הניסוי (ספר ושפה)'), '');
+    await view.user.click(within(panel).getByRole('radio', { name: /^ממתינה לסיווג/ }));
+    expect(within(panel).getByText(/יבוטל בשמירה/)).toBeInTheDocument();
     await view.user.click(within(panel).getByRole('button', { name: 'שמירת הסיווג' }));
     await waitFor(async () => {
-      expect((await storedRecording(view.repository, 'R-5'))?.conditionId).toBeNull();
+      expect(await storedRecording(view.repository, 'R-5')).toEqual(before);
     });
   });
 
@@ -243,8 +266,8 @@ describe('recordings page (demo)', () => {
       'עיבוד נתונים',
       'היסטוריית שינויים',
     ]);
-    // צפייה בווידאו מתוכננת לשלב 10B: הודעה בלבד, ללא נגן או כפתור.
-    expect(within(panel).getByText(/צפייה בווידאו של ההקלטה מתוכננת לשלב 10B/)).toBeInTheDocument();
+    // הצפייה בווידאו מקומי נמצאת בתור הסיווג בלבד: בחלונית הודעה, ללא נגן או כפתור.
+    expect(within(panel).getByText(/צפייה בקובץ וידאו מהמכשיר זמינה בלשונית "ממתינות לסיווג"/)).toBeInTheDocument();
     expect(panel.querySelector('video, iframe')).toBeNull();
     expect(within(panel).queryByRole('button', { name: /וידאו|צפייה|הורדה/ })).not.toBeInTheDocument();
     expect(within(panel).getByText('demo-cloud-x')).toBeInTheDocument();
@@ -336,7 +359,8 @@ describe('recordings page (database)', () => {
   it('lets a researcher classify a recording as a versioned update', async () => {
     const view = await openAs('researcher');
     const panel = await openRecording(view, 'R-5', '012');
-    await view.user.selectOptions(within(panel).getByLabelText('תנאי הניסוי (ספר ושפה)'), 'S-2:english');
+    await view.user.click(within(panel).getByRole('radio', { name: /סווגה ואומתה/ }));
+    await view.user.click(within(panel).getByRole('radio', { name: 'לא משנה מה · מודפס באנגלית' }));
     await view.user.click(within(panel).getByRole('button', { name: 'שמירת הסיווג' }));
     expect(await within(panel).findByText('הסיווג נשמר.')).toBeInTheDocument();
     const [repository] = view.repositories;
@@ -346,7 +370,11 @@ describe('recordings page (database)', () => {
           kind: 'update',
           entity: 'recording',
           expectedVersion: expect.any(Number) as number,
-          record: expect.objectContaining({ id: 'R-5', conditionId: 'S-2:english' }) as Recording,
+          record: expect.objectContaining({
+            id: 'R-5',
+            conditionId: 'S-2:english',
+            classificationStatus: 'verified',
+          }) as Recording,
         }),
       ],
     ]);

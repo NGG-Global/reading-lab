@@ -43,7 +43,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the eight migrations in order, in a single transaction', () => {
+  it('contains the nine migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -53,6 +53,7 @@ describe('supabase/setup.sql', () => {
       '0006_unique_pupil_recording_ids.sql',
       '0007_recording_start_and_classification.sql',
       '0008_page_turn_coding.sql',
+      '0009_recording_classification_review.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -103,7 +104,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function; 0007 and 0008 redefine it (same name and signature).
+    // 0004 creates the function; 0007, 0008 and 0009 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];

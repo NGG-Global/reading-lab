@@ -67,7 +67,7 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
       interruption_reason: null,
     })),
     recordings: [
-      { id: RECORDING, ...inStudy, session_id: SESSION, condition_id: uuid(5), pupil_cloud_recording_id: null, duration_seconds: 300, recorded_at: null, availability: 'available', quality_review: 'not_reviewed', mapping_status: 'not_started', aoi_status: 'not_started', quality_flags: [] },
+      { id: RECORDING, ...inStudy, session_id: SESSION, condition_id: uuid(5), pupil_cloud_recording_id: null, duration_seconds: 300, recorded_at: null, availability: 'available', quality_review: 'not_reviewed', mapping_status: 'not_started', aoi_status: 'not_started', quality_flags: [], classification_status: 'pending', observed_story_id: null, observed_printed_language: null },
     ],
     questionnaires: [],
     tasks: [],
@@ -396,6 +396,61 @@ describe('SupabaseStudyRepository – saving', () => {
     // מועד ההתחלה מגיע מ-Pupil Cloud בלבד: עדכון אינו שולח אותו.
     expect(update?.values).not.toHaveProperty('recorded_at');
     expect(update?.values).not.toHaveProperty('session_id');
+  });
+
+  it('sends the classification review with the flags in one update, the observed story as its row', async () => {
+    const { repository, fake } = setup();
+    const snapshot = await repository.getSnapshot();
+    const [recording] = snapshot.dataset.recordings;
+    if (!recording) throw new Error('fixture has no recording');
+
+    await repository.save([
+      {
+        kind: 'update',
+        entity: 'recording',
+        record: {
+          ...recording,
+          classificationStatus: 'verified',
+          observedStoryId: 'story_a',
+          observedPrintedLanguage: 'hebrew',
+          qualityFlags: ['recording_interrupted'],
+        },
+        expectedVersion: 1,
+      },
+    ]);
+    const operations = fake.rpcCalls[0]?.args.p_operations as RpcOperation[];
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ entity: 'recording', kind: 'update', id: RECORDING, version: 1 });
+    expect(operations[0]?.values).toMatchObject({
+      classification_status: 'verified',
+      observed_story_id: 'story-row-1',
+      observed_printed_language: 'hebrew',
+      quality_flags: ['recording_interrupted'],
+    });
+  });
+
+  it('rejects an observed story outside the catalogue before sending anything', async () => {
+    const { repository, fake } = setup();
+    const snapshot = await repository.getSnapshot();
+    const [recording] = snapshot.dataset.recordings;
+    if (!recording) throw new Error('fixture has no recording');
+
+    await expect(
+      repository.save([
+        {
+          kind: 'update',
+          entity: 'recording',
+          record: {
+            ...recording,
+            classificationStatus: 'verified',
+            observedStoryId: 'unknown_story',
+            observedPrintedLanguage: 'english',
+          },
+          expectedVersion: 1,
+        },
+      ]),
+    ).rejects.toMatchObject({ reason: 'unknown_reference' });
+    expect(fake.rpcCalls).toHaveLength(0);
   });
 
   it('saves a page-turn coding: condition and coding version on creation only, the coder as a membership', async () => {

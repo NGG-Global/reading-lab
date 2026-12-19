@@ -530,3 +530,37 @@ describe('synthetic page-turn codings (H3)', () => {
     });
   });
 });
+
+describe('synthetic post-session coding queue (Phase 10B.1)', () => {
+  const recordingsOf = (sessionId: string) =>
+    dataset.recordings.filter((recording) => recording.sessionId === sessionId);
+
+  it('leaves every clip of the recent session pending, without a condition, flag included', () => {
+    const [, recent] = sessionsOf(DEMO_SCENARIOS.postSessionCodingQueue);
+    if (!recent) throw new Error('expected a recent session');
+    const clips = recordingsOf(recent.id);
+    expect(clips).toHaveLength(5);
+    expect(clips.every((clip) => clip.classificationStatus === 'pending' && clip.conditionId === null)).toBe(true);
+    // קטע שנקטע נשאר ממתין כמו האחרים: הדגל אינו הוצאה מהמחקר.
+    expect(clips.filter((clip) => clip.qualityFlags.includes('recording_interrupted'))).toHaveLength(1);
+    expect(clips.every((clip) => clip.recordedAt !== null)).toBe(true);
+  });
+
+  it('keeps a test clip and an undeterminable clip of the earlier session without a condition', () => {
+    const [earlier] = sessionsOf(DEMO_SCENARIOS.postSessionCodingQueue);
+    if (!earlier) throw new Error('expected an earlier session');
+    const statuses = recordingsOf(earlier.id).map((clip) => [clip.classificationStatus, clip.conditionId === null]);
+    expect(statuses).toContainEqual(['test_clip', true]);
+    expect(statuses).toContainEqual(['cannot_determine', true]);
+    expect(statuses).toContainEqual(['verified', false]);
+  });
+
+  it('verifies the other available clips with the book and language documented for their condition', () => {
+    const conditions = new Map(dataset.conditions.map((condition) => [condition.id, condition]));
+    for (const clip of dataset.recordings.filter((entry) => entry.classificationStatus === 'verified')) {
+      const condition = clip.conditionId === null ? undefined : conditions.get(clip.conditionId);
+      expect(condition?.printedLanguage).toBe(clip.observedPrintedLanguage);
+      expect(condition?.storyId).toBe(clip.observedStoryId);
+    }
+  });
+});

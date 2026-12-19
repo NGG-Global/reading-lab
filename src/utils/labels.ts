@@ -2,6 +2,8 @@ import type {
   AoiAnnotationStatus,
   AttentionKey,
   BackupErrorCode,
+  ClassificationDeviation,
+  ClassificationStatus,
   CompletionField,
   CompletionNote,
   ConditionType,
@@ -794,6 +796,29 @@ export const ONBOARDING_RECORDING_STATE_LABELS: Record<OnboardingRecordingState,
 export const RECORDING_CLASSIFICATION_LABELS: Record<RecordingClassification, string> = {
   classified: 'סווגה',
   awaiting: 'ממתינה לסיווג ספר',
+};
+
+/** תוצאת סקירת הסיווג הידנית (שלב 10B.1). */
+export const CLASSIFICATION_STATUS_LABELS: Record<ClassificationStatus, string> = {
+  pending: 'ממתינה לסיווג',
+  verified: 'סווגה ואומתה',
+  test_clip: 'קטע בדיקה',
+  cannot_determine: 'לא ניתן לקבוע',
+};
+
+/** הסבר קצר לכל תוצאה, בטופס הסיווג. */
+export const CLASSIFICATION_STATUS_HINTS: Record<ClassificationStatus, string> = {
+  pending: 'הקטע טרם נסקר, או שהסקירה לא הושלמה.',
+  verified: 'הספר ושפת ההדפסה נראו בווידאו, והקטע משויך לתנאי של המפגש.',
+  test_clip: 'קטע בדיקה או כיול שאינו שייך לאף תנאי.',
+  cannot_determine: 'נצפה בקטע, אך אי אפשר לקבוע איזה ספר הוצג.',
+};
+
+/** הבדל בין מה שנראה בקטע לבין מה שתועד לתנאי. נשמר לבדיקה ואינו מתוקן. */
+export const CLASSIFICATION_DEVIATION_LABELS: Record<ClassificationDeviation, string> = {
+  story_differs: 'הספר שנראה בקטע שונה מהספר שתועד לתנאי.',
+  printed_language_differs: 'שפת ההדפסה שנראתה בקטע שונה מהשפה שתועדה לתנאי.',
+  condition_not_documented: 'הספר או השפה של התנאי לא תועדו במפגש.',
 };
 
 /** כיוון הדפדוף העצמאי הראשון (H3), מנקודת המבט של הילד/ה. */

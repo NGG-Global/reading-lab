@@ -122,7 +122,24 @@ export function recording(
     mapping: 'not_started',
     aoiAnnotation: 'not_started',
     qualityFlags: [],
+    classificationStatus: 'pending',
+    observedStoryId: null,
+    observedPrintedLanguage: null,
     ...overrides,
+  };
+}
+
+/**
+ * סקירת סיווג שאומתה לתנאי, כפי שתועד (ספר ושפה זהים לתיעוד התנאי). לשימוש כ-overrides
+ * של `recording()`: `recording('R-1', 'S-1', null, verifiedAs(condition))`.
+ */
+export function verifiedAs(condition: ExperimentalCondition): Partial<Recording> {
+  const printedLanguage = condition.printedLanguage ?? condition.type;
+  return {
+    conditionId: condition.id,
+    classificationStatus: 'verified',
+    observedPrintedLanguage: printedLanguage,
+    observedStoryId: printedLanguage === 'fictional_script' ? null : condition.storyId,
   };
 }
 
