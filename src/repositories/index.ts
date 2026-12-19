@@ -7,6 +7,8 @@ export { InMemoryStudyRepository } from './InMemoryStudyRepository';
 export {
   EdgeFunctionPupilCloudGateway,
   PUPIL_CONNECTION_TEST_FUNCTION,
+  PUPIL_DISCOVER_FUNCTION,
+  PUPIL_SYNC_FUNCTION,
   type EdgeFunctionInvoker,
 } from './EdgeFunctionPupilCloudGateway';
 export { MockPupilCloudGateway, type SyntheticListingBuilder } from './MockPupilCloudGateway';
@@ -15,8 +17,16 @@ export {
   NotConfiguredPupilCloudGateway,
   PupilCloudError,
   toPupilCloudFailure,
+  toPupilServiceReason,
+  type DiscoveryOptions,
   type PupilCloudGateway,
 } from './PupilCloudGateway';
+export {
+  DISCOVERY_ISSUES,
+  parseDiscoveryBody,
+  parseSyncBody,
+  SERVICE_REASONS,
+} from './pupilServiceResponses';
 export {
   interpretConnectionTestResponse,
   parseConnectionTestBody,

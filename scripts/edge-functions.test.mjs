@@ -34,12 +34,38 @@ describe('Edge Function dashboard bundles', () => {
     expect(bundle).not.toMatch(/console\./);
   });
 
-  it('pupil-connection-test: reaches Pupil Cloud only through the fixed API base', () => {
-    const bundle = buildBundle('pupil-connection-test');
+  it.each(EDGE_FUNCTIONS)('%s: reaches Pupil Cloud only through the fixed API base', (name) => {
+    const bundle = buildBundle(name);
     const origins = new Set(bundle.match(/https:\/\/[a-z0-9.-]+/g));
     expect([...origins]).toEqual(['https://api.cloud.pupil-labs.com']);
-    // The discovery helpers are not part of the connection test.
+    // The workspace-wide recordings listing is never requested.
+    expect(bundle).not.toMatch(/\/recordings\/['`]/);
+    expect(bundle).not.toMatch(/\/recordings\?/);
+    // Nor the project-scoped listing: discovery uses the project's own recording_ids.
     expect(bundle).not.toContain('selectProjectRecordingIds');
+  });
+
+  it('pupil-connection-test: contains neither discovery nor synchronisation', () => {
+    const bundle = buildBundle('pupil-connection-test');
+    expect(bundle).not.toContain('readProjectRecording');
+    expect(bundle).not.toContain('save_study_changes');
+  });
+
+  it('pupil-discover-recordings: reads only and never writes to the database', () => {
+    const bundle = buildBundle('pupil-discover-recordings');
+    expect(bundle).toContain('handleDiscoverRecordings');
+    expect(bundle).not.toContain('save_study_changes');
+    expect(bundle).not.toContain("method: 'POST'");
+    expect(bundle).not.toMatch(/method: '(PUT|PATCH|DELETE)'/);
+  });
+
+  it('pupil-sync-recordings: writes only through save_study_changes and refuses synthetic studies', () => {
+    const bundle = buildBundle('pupil-sync-recordings');
+    expect(bundle.match(/\/rest\/v1\/rpc\/[a-z_]+/g)).toEqual(['/rest/v1/rpc/save_study_changes']);
+    expect(bundle).toContain('requireResearchData: true');
+    expect(bundle).not.toMatch(/method: '(PUT|PATCH|DELETE)'/);
+    // Requests to Pupil Cloud are GET only: the one POST helper is used for the database.
+    expect(bundle.match(/postJson\(/g)?.length).toBe(2);
   });
 
   it('accepts relative .ts imports only', () => {

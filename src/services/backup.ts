@@ -1,15 +1,18 @@
 import { z } from 'zod';
 import type { BackupErrorCode, DataIssue, StudyDataset } from '../models';
+import { RECORDED_AT_PATTERN, recordedAtInstant } from '../utils/researchTime';
 import { validateDataset } from './datasetValidation';
 import type { ExportFile } from './exportCsv';
 
 export const BACKUP_FORMAT = 'reading-lab-backup';
 /**
  * גרסת מבנה הגיבוי. יש להעלות אותה בכל שינוי שאינו תואם לאחור במודל הנתונים.
- * גרסה 2: משימות כוללות קישור לחוקר/ת, לנבדק/ת ולהקלטה. קובץ בגרסה 1 עדיין משוחזר,
- * ומשימותיו ללא קישורים.
+ * גרסה 2: משימות כוללות קישור לחוקר/ת, לנבדק/ת ולהקלטה.
+ * גרסה 3: להקלטה מועד התחלה מקורי (`recordedAt`).
+ * קבצים בגרסאות 1 ו-2 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, והקלטות שתי
+ * הגרסאות ללא מועד התחלה (`null`) – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 2;
+export const BACKUP_SCHEMA_VERSION = 3;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -102,36 +105,6 @@ const datasetFields = {
       interruptionReason: z.nullable(interruptionReason),
     }),
   ),
-  recordings: z.array(
-    z.strictObject({
-      id,
-      pupilCloudId: z.nullable(shortText),
-      sessionId: id,
-      conditionId: z.nullable(id),
-      durationSeconds: z.nullable(z.number()),
-      availability: z.enum(['available', 'pending_transfer', 'missing', 'corrupted']),
-      qualityReview: z.enum(['not_reviewed', 'approved', 'requires_review', 'unusable']),
-      mapping: z.enum(['not_started', 'in_progress', 'completed', 'failed', 'not_applicable']),
-      aoiAnnotation: z.enum(['not_started', 'in_progress', 'completed', 'not_applicable']),
-      qualityFlags: z.array(
-        z.enum([
-          'short_duration',
-          'glasses_removed',
-          'glasses_displaced',
-          'book_partially_visible',
-          'book_out_of_view',
-          'tracking_interrupted',
-          'recording_interrupted',
-          'incomplete_reading',
-          'poor_calibration',
-          'gaze_data_loss',
-          'scene_camera_obstructed',
-          'manual_review_required',
-          'other',
-        ]),
-      ),
-    }),
-  ),
   questionnaires: z.array(
     z.strictObject({
       id,
@@ -148,6 +121,53 @@ const datasetFields = {
   ),
 };
 
+const recordingBase = {
+  id,
+  pupilCloudId: z.nullable(shortText),
+  sessionId: id,
+  conditionId: z.nullable(id),
+  durationSeconds: z.nullable(z.number()),
+  availability: z.enum(['available', 'pending_transfer', 'missing', 'corrupted']),
+  qualityReview: z.enum(['not_reviewed', 'approved', 'requires_review', 'unusable']),
+  mapping: z.enum(['not_started', 'in_progress', 'completed', 'failed', 'not_applicable']),
+  aoiAnnotation: z.enum(['not_started', 'in_progress', 'completed', 'not_applicable']),
+  qualityFlags: z.array(
+    z.enum([
+      'short_duration',
+      'glasses_removed',
+      'glasses_displaced',
+      'book_partially_visible',
+      'book_out_of_view',
+      'tracking_interrupted',
+      'recording_interrupted',
+      'incomplete_reading',
+      'poor_calibration',
+      'gaze_data_loss',
+      'scene_camera_obstructed',
+      'manual_review_required',
+      'other',
+    ]),
+  ),
+};
+
+/** הקלטה בגרסה 3: כולל מועד ההתחלה המקורי, או `null`. */
+const recordingSchema = z.strictObject({
+  ...recordingBase,
+  // תבנית RFC 3339, ובנוסף מועד שקיים בלוח השנה (לא 30 בפברואר, לא 24:00).
+  recordedAt: z.nullable(
+    z
+      .string()
+      .max(40)
+      .regex(RECORDED_AT_PATTERN)
+      .refine((value) => recordedAtInstant(value) !== null),
+  ),
+});
+
+/** הקלטה בגרסאות 1–2: ללא מועד התחלה. בשחזור הוא `null` – לא מנוחש. */
+const legacyRecordingSchema = z
+  .strictObject(recordingBase)
+  .transform((recording) => ({ ...recording, recordedAt: null }));
+
 const taskBase = {
   id,
   title: z.string().max(200),
@@ -158,6 +178,7 @@ const taskBase = {
 
 const datasetSchema = z.strictObject({
   ...datasetFields,
+  recordings: z.array(recordingSchema),
   tasks: z.array(
     z.strictObject({
       ...taskBase,
@@ -168,9 +189,24 @@ const datasetSchema = z.strictObject({
   ),
 }) satisfies z.ZodType<StudyDataset>;
 
+/** גרסה 2: הקלטות ללא מועד התחלה. */
+const datasetSchemaV2 = z.strictObject({
+  ...datasetFields,
+  recordings: z.array(legacyRecordingSchema),
+  tasks: z.array(
+    z.strictObject({
+      ...taskBase,
+      assigneeId: z.nullable(shortText),
+      participantId: z.nullable(id),
+      recordingId: z.nullable(id),
+    }),
+  ),
+}) satisfies z.ZodType<StudyDataset, unknown>;
+
 /** גרסה 1: משימות ללא קישורים. בשחזור הקישורים ריקים (`null`) – לא מנוחשים. */
 const datasetSchemaV1 = z.strictObject({
   ...datasetFields,
+  recordings: z.array(legacyRecordingSchema),
   tasks: z.array(
     z.strictObject(taskBase).transform((task) => ({
       ...task,
@@ -186,6 +222,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV2 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(2),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV2,
 });
 
 const backupSchemaV1 = z.strictObject({
@@ -260,12 +303,17 @@ export function parseBackup(text: string): BackupParseResult {
     return reject('not_json');
   }
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
-  if (parsed.schemaVersion !== BACKUP_SCHEMA_VERSION && parsed.schemaVersion !== 1) {
-    return reject('unsupported_version');
-  }
+  const schema =
+    parsed.schemaVersion === BACKUP_SCHEMA_VERSION
+      ? backupSchema
+      : parsed.schemaVersion === 2
+        ? backupSchemaV2
+        : parsed.schemaVersion === 1
+          ? backupSchemaV1
+          : null;
+  if (schema === null) return reject('unsupported_version');
 
-  const result =
-    parsed.schemaVersion === 1 ? backupSchemaV1.safeParse(parsed) : backupSchema.safeParse(parsed);
+  const result = schema.safeParse(parsed);
   if (!result.success) {
     // מדווחים מיקומים בלבד: ערכים שנדחו עלולים להכיל מידע שאינו מותר.
     const paths = [...new Set(result.error.issues.map((issue) => issue.path.join('.')))];

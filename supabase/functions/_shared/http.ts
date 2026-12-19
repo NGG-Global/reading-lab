@@ -30,17 +30,23 @@ export function preflightResponse(): Response {
 /** Requests larger than this are rejected without parsing. */
 export const MAX_REQUEST_BYTES = 1024;
 
-/** Reads a small JSON request body; `undefined` when it is missing, too large or invalid. */
-export async function readSmallJsonBody(request: Request): Promise<unknown> {
+/**
+ * Reads a small JSON request body; `undefined` when it is missing, too large or
+ * invalid. The limit is 1 KiB unless a function states a larger one.
+ */
+export async function readSmallJsonBody(
+  request: Request,
+  maxBytes: number = MAX_REQUEST_BYTES,
+): Promise<unknown> {
   const declared = Number(request.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > MAX_REQUEST_BYTES) return undefined;
+  if (Number.isFinite(declared) && declared > maxBytes) return undefined;
   let text: string;
   try {
     text = await request.text();
   } catch {
     return undefined;
   }
-  if (text.length === 0 || new TextEncoder().encode(text).byteLength > MAX_REQUEST_BYTES) {
+  if (text.length === 0 || new TextEncoder().encode(text).byteLength > maxBytes) {
     return undefined;
   }
   try {

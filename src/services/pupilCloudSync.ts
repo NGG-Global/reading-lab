@@ -1,16 +1,38 @@
 import type {
   ChildParticipant,
   DatasetChanges,
-  PupilCloudRecordingCandidate,
+  DiscoveredRecording,
+  ExperimentalCondition,
+  IsoDate,
+  OnboardingCounters,
+  OnboardingDecisions,
+  OnboardingParticipant,
+  OnboardingPlan,
+  OnboardingRecording,
+  OnboardingSession,
+  ParticipantMatch,
+  ParticipantResolution,
+  Participant,
+  ParticipantStatus,
   Recording,
+  RecordingDiscovery,
+  RecordingSyncRequest,
+  Session,
+  SessionResolution,
+  SimilarCodeReason,
   StudyDataset,
-  SyncDecision,
-  SyncPreviewCategory,
-  SyncPreviewItem,
-  SyncPreviewReason,
+  SyncTarget,
 } from '../models';
+import { codeCollator } from '../utils/collation';
+import { compareRecordedAt } from '../utils/researchTime';
 import { excludeArchived } from './archive';
 import { createIdAllocator } from './ids';
+import {
+  buildDyad,
+  createChildDraft,
+  createDyadNumberAllocator,
+  createUnobservedConditions,
+} from './participantEditing';
 import { listChildren } from './participants';
 
 /**
@@ -19,53 +41,53 @@ import { listChildren } from './participants';
  */
 export const PUPIL_CLOUD_PROJECT_NAME = 'daniel test';
 
-/** הפרש משך (בשניות) שמתחתיו שתי הקלטות נחשבות שוות לצורך זיהוי כפילות או סתירה. */
-export const DURATION_TOLERANCE_SECONDS = 1;
+/** המספר המרבי של הקלטות, נבדקים חדשים ומפגשים חדשים בבקשת סנכרון אחת (כמו בשרת). */
+export const SYNC_BATCH_LIMIT = 25;
 
-/** סדר הקטגוריות בתצוגה המקדימה: מה שדורש החלטה קודם. */
-export const SYNC_PREVIEW_CATEGORIES: readonly SyncPreviewCategory[] = [
-  'new',
-  'ambiguous',
-  'unmatched_participant',
-  'metadata_conflict',
-  'duplicate',
-  'linked',
-];
+/** מצב נבדק/ת שנוצר/ה בסנכרון: נרשם/ה, ללא תאריך רישום – דבר אינו מנוחש. */
+const CREATED_PARTICIPANT_STATUS: ParticipantStatus = 'registered';
+
+/**
+ * מפתח ההשוואה של מזהה Pupil Cloud. המזהים הם UUID, ומיגרציה 0006 משווה אותם
+ * ללא הבחנה בין אותיות גדולות לקטנות – ולכן גם השיוך כאן.
+ */
+export function cloudIdKey(cloudId: string): string {
+  return cloudId.toLowerCase();
+}
+
+/** אין החלטות: דבר אינו נבחר, נוצר או משויך. */
+export const EMPTY_ONBOARDING_DECISIONS: OnboardingDecisions = {
+  approvedParticipants: new Set(),
+  confirmedGroups: new Set(),
+  assignments: new Map(),
+  sessionChoices: new Map(),
+  approvedSessions: new Set(),
+  selected: new Set(),
+};
 
 /**
  * מפתח להשוואה רופפת של קודים: אותיות גדולות וללא אפסים מובילים. משמש **רק** לזיהוי
- * קודים דומים כדי לסמן עמימות – לעולם לא לשיוך. השיוך נעשה בהשוואה מדויקת בלבד.
+ * קודים דומים כדי לסמן לבדיקה – לעולם לא לשיוך. השיוך נעשה בהשוואה מדויקת בלבד.
  */
 function looseKey(code: string): string {
   return code.toUpperCase().replace(/^0+(?=\d)/, '');
 }
 
-type ParticipantResolution =
-  | { kind: 'exact'; child: ChildParticipant }
-  | { kind: 'ambiguous'; reasons: SyncPreviewReason[]; codes: string[] }
-  | { kind: 'none'; reason: SyncPreviewReason };
-
-/**
- * מאתר את הנבדק/ת לפי התווית שבהקלטה. התאמה מתקבלת רק כאשר הקוד זהה תו לתו
- * ואין במחקר קוד דומה (הבדל באותיות גדולות/קטנות, באפסים מובילים או בסיומת תאומים).
- */
-function resolveParticipant(
+/** קודים במחקר שדומים לקוד, וסיבת הדמיון. הקוד הזהה עצמו אינו נכלל. */
+function findSimilarCodes(
   children: readonly ChildParticipant[],
-  label: string | null,
-): ParticipantResolution {
-  if (label === null || label === '') return { kind: 'none', reason: 'participant_label_missing' };
-  const key = looseKey(label);
-  const exact = children.filter((child) => child.code === label);
-  const reasons = new Set<SyncPreviewReason>();
-  const similar: ChildParticipant[] = [];
-
+  code: string,
+): { codes: string[]; reasons: SimilarCodeReason[] } {
+  const key = looseKey(code);
+  const codes: string[] = [];
+  const reasons = new Set<SimilarCodeReason>();
   for (const child of children) {
-    if (child.code === label) continue;
+    if (child.code === code) continue;
     const childKey = looseKey(child.code);
     if (childKey === key) {
-      similar.push(child);
+      codes.push(child.code);
       reasons.add(
-        child.code.toUpperCase() === label.toUpperCase()
+        child.code.toUpperCase() === code.toUpperCase()
           ? 'code_differs_by_case'
           : 'code_differs_by_leading_zeros',
       );
@@ -74,283 +96,632 @@ function resolveParticipant(
       childKey.startsWith(key) &&
       /[A-Z]$/.test(childKey)
     ) {
-      // תווית ללא סיומת, כאשר במחקר יש תאומים עם סיומת (007 מול 007A ו-007B).
-      similar.push(child);
+      // קוד ללא סיומת, כאשר במחקר יש תאום/ה עם סיומת (9558 מול 9558a).
+      codes.push(child.code);
       reasons.add('twin_suffix_missing');
+    } else if (key.length === childKey.length + 1 && key.startsWith(childKey) && /[A-Z]$/.test(key)) {
+      // קוד עם סיומת, כאשר במחקר רשום/ה רק הקוד ללא סיומת (9558a מול 9558).
+      codes.push(child.code);
+      reasons.add('twin_suffix_added');
     }
   }
-
-  if (exact.length === 1 && similar.length === 0 && exact[0]) {
-    return { kind: 'exact', child: exact[0] };
-  }
-  if (exact.length + similar.length === 0) return { kind: 'none', reason: 'participant_not_found' };
-  return {
-    kind: 'ambiguous',
-    reasons: [...reasons],
-    codes: [...exact, ...similar].map((child) => child.code),
-  };
+  return { codes: codes.sort(compareCodes), reasons: [...reasons] };
 }
 
-function durationsMatch(a: number | null, b: number | null): boolean {
-  return a !== null && b !== null && Math.abs(a - b) <= DURATION_TOLERANCE_SECONDS;
+function compareCodes(a: string, b: string): number {
+  return codeCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+function groupKeyOf(recording: DiscoveredRecording): string {
+  if (recording.participantCode !== null) return `code:${recording.participantCode}`;
+  if (recording.wearerRef !== null) return `wearer:${recording.wearerRef}`;
+  return `recording:${cloudIdKey(recording.cloudId)}`;
+}
+
+function sessionKeyOf(groupKey: string, localDate: IsoDate | null): string {
+  return `${groupKey}|${localDate ?? '-'}`;
 }
 
 interface Lookup {
+  active: StudyDataset;
   children: ChildParticipant[];
   childById: Map<string, ChildParticipant>;
-  dataset: StudyDataset;
-  recordingsByCloudId: Map<string, Recording[]>;
-}
-
-/**
- * מפתח ההשוואה של מזהה Pupil Cloud. המזהים הם UUID, ומיגרציה 0006 משווה אותם
- * ללא הבחנה בין אותיות גדולות לקטנות – ולכן גם התצוגה המקדימה.
- */
-export function cloudIdKey(cloudId: string): string {
-  return cloudId.toLowerCase();
+  childByCode: Map<string, ChildParticipant>;
+  archivedCodes: Set<string>;
+  sessionsByChild: Map<string, Session[]>;
+  referenceByCloudKey: Map<string, Recording>;
 }
 
 function createLookup(source: StudyDataset): Lookup {
-  const dataset = excludeArchived(source);
-  const children = listChildren(dataset.participants);
-  const recordingsByCloudId = new Map<string, Recording[]>();
-  for (const recording of dataset.recordings) {
+  const active = excludeArchived(source);
+  const children = listChildren(active.participants);
+  const archivedCodes = new Set(
+    listChildren(source.participants)
+      .filter((child) => child.archivedOn !== null)
+      .map((child) => child.code),
+  );
+  const sessionsByChild = new Map<string, Session[]>();
+  for (const session of active.sessions) {
+    sessionsByChild.set(session.childId, [...(sessionsByChild.get(session.childId) ?? []), session]);
+  }
+  // כל ההפניות, גם של נבדקים בארכיון: הקלטה שכבר יש לה הפניה אינה מסונכרנת שוב.
+  const referenceByCloudKey = new Map<string, Recording>();
+  for (const recording of source.recordings) {
     if (recording.pupilCloudId === null) continue;
-    const cloudKey = cloudIdKey(recording.pupilCloudId);
-    recordingsByCloudId.set(cloudKey, [...(recordingsByCloudId.get(cloudKey) ?? []), recording]);
+    const key = cloudIdKey(recording.pupilCloudId);
+    if (!referenceByCloudKey.has(key)) referenceByCloudKey.set(key, recording);
   }
   return {
+    active,
     children,
     childById: new Map(children.map((child) => [child.id, child])),
-    dataset,
-    recordingsByCloudId,
+    childByCode: new Map(children.map((child) => [child.code, child])),
+    archivedCodes,
+    sessionsByChild,
+    referenceByCloudKey,
   };
 }
 
-type ItemBody = Omit<SyncPreviewItem, 'key' | 'candidate'>;
-
-function item(
-  category: SyncPreviewCategory,
-  reasons: SyncPreviewReason[],
-  extra: Partial<Omit<ItemBody, 'category' | 'reasons'>> = {},
-): ItemBody {
-  return {
-    category,
-    reasons,
-    match: extra.match ?? null,
-    existingRecordingId: extra.existingRecordingId ?? null,
-    possibleCodes: extra.possibleCodes ?? [],
-  };
+function matchParticipant(lookup: Lookup, code: string | null): ParticipantMatch {
+  if (code === null) return { kind: 'unknown' };
+  const child = lookup.childByCode.get(code);
+  if (child) return { kind: 'existing', childId: child.id, code: child.code };
+  if (lookup.archivedCodes.has(code)) return { kind: 'archived', code };
+  return { kind: 'new', code };
 }
 
-/** הקלטה שכבר מקושרת: האם הפרטים בענן תואמים את הרשומה במחקר. */
-function compareLinked(
+function resolveParticipant(
   lookup: Lookup,
-  candidate: PupilCloudRecordingCandidate,
-  linked: readonly Recording[],
-): ItemBody {
-  const [recording] = linked;
-  if (!recording) return item('new', []);
-  if (linked.length > 1) {
-    return item('duplicate', ['already_linked', 'matches_existing_recording'], {
-      existingRecordingId: recording.id,
-    });
+  key: string,
+  match: ParticipantMatch,
+  reviewRequired: boolean,
+  decisions: OnboardingDecisions,
+): ParticipantResolution {
+  const assignedId = decisions.assignments.get(key);
+  const assigned = assignedId === undefined ? undefined : lookup.childById.get(assignedId);
+  if (assigned) {
+    return { kind: 'existing', childId: assigned.id, code: assigned.code, manual: true };
   }
-  const session = lookup.dataset.sessions.find((entry) => entry.id === recording.sessionId);
-  const child = session ? lookup.childById.get(session.childId) : undefined;
-  const condition =
-    recording.conditionId === null
-      ? undefined
-      : lookup.dataset.conditions.find((entry) => entry.id === recording.conditionId);
-
-  const conflicts: SyncPreviewReason[] = [];
-  if (candidate.participantLabel !== null && child && candidate.participantLabel !== child.code) {
-    conflicts.push('participant_differs');
+  const confirmed = !reviewRequired || decisions.confirmedGroups.has(key);
+  switch (match.kind) {
+    case 'existing':
+      return confirmed
+        ? { kind: 'existing', childId: match.childId, code: match.code, manual: false }
+        : { kind: 'needs_review' };
+    case 'new':
+      if (!confirmed) return { kind: 'needs_review' };
+      return decisions.approvedParticipants.has(match.code)
+        ? { kind: 'create', code: match.code }
+        : { kind: 'awaiting_approval', code: match.code };
+    case 'archived':
+      return { kind: 'blocked', reason: 'participant_archived' };
+    case 'unknown':
+      return { kind: 'unresolved' };
   }
-  if (
-    candidate.recordedOn !== null &&
-    session?.experimentDate != null &&
-    candidate.recordedOn !== session.experimentDate
-  ) {
-    conflicts.push('date_differs');
-  }
-  if (candidate.conditionType !== null && condition && candidate.conditionType !== condition.type) {
-    conflicts.push('condition_differs');
-  }
-  if (
-    candidate.durationSeconds !== null &&
-    recording.durationSeconds !== null &&
-    !durationsMatch(candidate.durationSeconds, recording.durationSeconds)
-  ) {
-    conflicts.push('duration_differs');
-  }
-  return conflicts.length > 0
-    ? item('metadata_conflict', conflicts, { existingRecordingId: recording.id })
-    : item('linked', ['already_linked'], { existingRecordingId: recording.id });
 }
 
-/** הקלטה שאינה מקושרת: איתור הנבדק/ת, המפגש והתנאי בהתאמה מדויקת בלבד. */
-function matchUnlinked(lookup: Lookup, candidate: PupilCloudRecordingCandidate): ItemBody {
-  const participant = resolveParticipant(lookup.children, candidate.participantLabel);
-  if (participant.kind === 'none') return item('unmatched_participant', [participant.reason]);
-  if (participant.kind === 'ambiguous') {
-    return item('ambiguous', participant.reasons, { possibleCodes: participant.codes });
+function resolveSession(
+  lookup: Lookup,
+  sessionKey: string,
+  localDate: IsoDate | null,
+  participant: ParticipantResolution,
+  decisions: OnboardingDecisions,
+): { resolution: SessionResolution; existingOnDate: string[] } {
+  if (participant.kind === 'existing') {
+    const sessions = lookup.sessionsByChild.get(participant.childId) ?? [];
+    const onDate =
+      localDate === null ? [] : sessions.filter((session) => session.experimentDate === localDate);
+    const existingOnDate = onDate.map((session) => session.id);
+    const choice = decisions.sessionChoices.get(sessionKey);
+    if (choice !== undefined && sessions.some((session) => session.id === choice)) {
+      return { resolution: { kind: 'existing', sessionId: choice, manual: true }, existingOnDate };
+    }
+    if (localDate === null || onDate.length > 1) {
+      return { resolution: { kind: 'choose' }, existingOnDate };
+    }
+    const [single] = onDate;
+    if (single) {
+      return { resolution: { kind: 'existing', sessionId: single.id, manual: false }, existingOnDate };
+    }
+    return {
+      resolution: decisions.approvedSessions.has(sessionKey)
+        ? { kind: 'create', localDate }
+        : { kind: 'awaiting_approval', localDate },
+      existingOnDate,
+    };
   }
-  const { child } = participant;
-  const possibleCodes = [child.code];
+  if (participant.kind === 'create' || participant.kind === 'awaiting_approval') {
+    // מפגש של נבדק/ת חדש/ה נוצר בתאריך ההקלטות בלבד.
+    if (localDate === null) {
+      return { resolution: { kind: 'blocked', reason: 'date_unknown' }, existingOnDate: [] };
+    }
+    return {
+      resolution: decisions.approvedSessions.has(sessionKey)
+        ? { kind: 'create', localDate }
+        : { kind: 'awaiting_approval', localDate },
+      existingOnDate: [],
+    };
+  }
+  return { resolution: { kind: 'pending_participant' }, existingOnDate: [] };
+}
 
-  if (candidate.recordedOn === null) {
-    return item('ambiguous', ['recording_date_missing'], { possibleCodes });
-  }
-  const sessions = lookup.dataset.sessions.filter(
-    (session) => session.childId === child.id && session.experimentDate === candidate.recordedOn,
-  );
-  const [session] = sessions;
-  if (!session) return item('ambiguous', ['no_session_on_date'], { possibleCodes });
-  if (sessions.length > 1) return item('ambiguous', ['several_sessions_on_date'], { possibleCodes });
+function recordingState(lookup: Lookup, recording: DiscoveredRecording): OnboardingRecording['state'] {
+  if (recording.retrieval !== 'retrieved') return 'retrieval_failed';
+  if (lookup.referenceByCloudKey.has(cloudIdKey(recording.cloudId))) return 'synced';
+  if (recording.availability === 'trashed') return 'trashed';
+  return 'candidate';
+}
 
-  if (candidate.conditionType === null) {
-    return item('ambiguous', ['condition_not_tagged'], { possibleCodes });
-  }
-  const condition = lookup.dataset.conditions.find(
-    (entry) => entry.sessionId === session.id && entry.type === candidate.conditionType,
-  );
-  if (!condition) return item('ambiguous', ['condition_not_in_session'], { possibleCodes });
-
-  const existing = lookup.dataset.recordings.filter(
-    (recording) => recording.conditionId === condition.id,
-  );
-  const sameDuration = existing.find((recording) =>
-    durationsMatch(recording.durationSeconds, candidate.durationSeconds),
-  );
-  if (sameDuration) {
-    return item('duplicate', ['matches_existing_recording'], {
-      existingRecordingId: sameDuration.id,
-      possibleCodes,
-    });
-  }
-  return item(
-    'new',
-    existing.length > 0 ? ['exact_match', 'condition_has_other_recordings'] : ['exact_match'],
-    {
-      match: {
-        childId: child.id,
-        participantCode: child.code,
-        sessionId: session.id,
-        conditionId: condition.id,
-      },
-      possibleCodes,
-    },
-  );
+function byRecordedAt(a: DiscoveredRecording, b: DiscoveredRecording): number {
+  return compareRecordedAt(a.recordedAt, b.recordedAt) || (a.cloudId < b.cloudId ? -1 : 1);
 }
 
 /**
- * מסווג את ההקלטות שנמצאו ב-Pupil Cloud מול נתוני המחקר. הפונקציה אינה משנה
- * דבר: היא מציעה בלבד. רק פריט "חדש" – התאמה מדויקת וחד־משמעית – ניתן לאישור.
+ * מסווג את ההקלטות שנמצאו מול נתוני המחקר ומקבץ אותן לפי נבדק/ת ולפי מפגש (תאריך
+ * מקומי). הפונקציה אינה משנה דבר. השיוך מדויק בלבד: קוד זהה תו לתו, מפגש יחיד
+ * באותו תאריך. כל השאר – קוד דומה, כמה Wearers, כמה מפגשים, תאריך לא ידוע – ממתין
+ * להחלטה מפורשת. אין שיוך לספר או לשפה: כל הקלטה חדשה ממתינה לסיווג ידני.
  */
-export function buildSyncPreview(
-  dataset: StudyDataset,
-  candidates: readonly PupilCloudRecordingCandidate[],
-): SyncPreviewItem[] {
-  const lookup = createLookup(dataset);
-  const seen = new Set<string>();
-  return candidates.map((candidate, index) => {
-    const key = `${candidate.cloudId}#${String(index)}`;
-    const cloudKey = cloudIdKey(candidate.cloudId);
-    const repeated = seen.has(cloudKey);
-    seen.add(cloudKey);
-    const linked = lookup.recordingsByCloudId.get(cloudKey);
-    const body: ItemBody = repeated
-      ? item('duplicate', ['repeated_in_listing'])
-      : linked
-        ? compareLinked(lookup, candidate, linked)
-        : matchUnlinked(lookup, candidate);
-    return { key, candidate, ...body };
+export function buildOnboardingPlan(
+  source: StudyDataset,
+  discovery: RecordingDiscovery,
+  decisions: OnboardingDecisions,
+): OnboardingPlan {
+  const lookup = createLookup(source);
+
+  // ה-Wearers של כל קוד, בכל ההקלטות שנקראו – גם אלה שכבר סונכרנו.
+  const wearersByCode = new Map<string, Set<string>>();
+  for (const recording of discovery.recordings) {
+    if (recording.retrieval !== 'retrieved' || recording.participantCode === null) continue;
+    const wearers = wearersByCode.get(recording.participantCode) ?? new Set<string>();
+    if (recording.wearerRef !== null) wearers.add(recording.wearerRef);
+    wearersByCode.set(recording.participantCode, wearers);
+  }
+
+  const others: OnboardingRecording[] = [];
+  const groups = new Map<string, DiscoveredRecording[]>();
+  for (const recording of discovery.recordings) {
+    const state = recordingState(lookup, recording);
+    if (state !== 'candidate') {
+      others.push({
+        recording,
+        state,
+        existingRecordingId:
+          state === 'synced'
+            ? (lookup.referenceByCloudKey.get(cloudIdKey(recording.cloudId))?.id ?? null)
+            : null,
+        ready: false,
+        safe: false,
+        selected: false,
+        manual: false,
+      });
+      continue;
+    }
+    const key = groupKeyOf(recording);
+    groups.set(key, [...(groups.get(key) ?? []), recording]);
+  }
+
+  const participants: OnboardingParticipant[] = [];
+  for (const [key, recordings] of groups) {
+    const code = recordings[0]?.participantCode ?? null;
+    const match = matchParticipant(lookup, code);
+    const similar =
+      code === null ? { codes: [], reasons: [] } : findSimilarCodes(lookup.children, code);
+    const wearerCount = code === null ? 1 : Math.max(1, wearersByCode.get(code)?.size ?? 0);
+    const reviewRequired = wearerCount > 1 || similar.codes.length > 0;
+    const resolution = resolveParticipant(lookup, key, match, reviewRequired, decisions);
+    const participantSafe = (match.kind === 'existing' || match.kind === 'new') && !reviewRequired;
+
+    const byDate = new Map<string, DiscoveredRecording[]>();
+    for (const recording of recordings) {
+      const dateKey = recording.localDate ?? '-';
+      byDate.set(dateKey, [...(byDate.get(dateKey) ?? []), recording]);
+    }
+    const dates = [...byDate.keys()].sort((a, b) =>
+      a === '-' ? 1 : b === '-' ? -1 : a.localeCompare(b),
+    );
+
+    const sessions: OnboardingSession[] = dates.map((dateKey) => {
+      const localDate = dateKey === '-' ? null : dateKey;
+      const sessionKey = sessionKeyOf(key, localDate);
+      const { resolution: sessionResolution, existingOnDate } = resolveSession(
+        lookup,
+        sessionKey,
+        localDate,
+        resolution,
+        decisions,
+      );
+      const sessionSafe =
+        localDate !== null && (match.kind === 'new' || existingOnDate.length <= 1);
+      const ready =
+        (resolution.kind === 'existing' || resolution.kind === 'create') &&
+        (sessionResolution.kind === 'existing' || sessionResolution.kind === 'create');
+      const manual =
+        (resolution.kind === 'existing' && resolution.manual) ||
+        (sessionResolution.kind === 'existing' && sessionResolution.manual);
+      const sorted = [...(byDate.get(dateKey) ?? [])].sort(byRecordedAt);
+      return {
+        key: sessionKey,
+        localDate,
+        existingOnDate,
+        resolution: sessionResolution,
+        recordings: sorted.map((recording) => ({
+          recording,
+          state: 'candidate',
+          existingRecordingId: null,
+          ready,
+          safe: participantSafe && sessionSafe,
+          selected: ready && decisions.selected.has(cloudIdKey(recording.cloudId)),
+          manual,
+        })),
+      };
+    });
+
+    participants.push({
+      key,
+      code,
+      wearerCount,
+      match,
+      similarCodes: similar.codes,
+      similarReasons: similar.reasons,
+      reviewRequired,
+      resolution,
+      sessions,
+    });
+  }
+
+  participants.sort((a, b) => {
+    if (a.code === null || b.code === null) {
+      if (a.code === b.code) return a.key < b.key ? -1 : 1;
+      return a.code === null ? 1 : -1;
+    }
+    return compareCodes(a.code, b.code);
   });
-}
 
-export function isApprovable(previewItem: SyncPreviewItem): boolean {
-  return previewItem.category === 'new' && previewItem.match !== null;
-}
-
-export function countByCategory(
-  items: readonly SyncPreviewItem[],
-): Record<SyncPreviewCategory, number> {
-  const counts: Record<SyncPreviewCategory, number> = {
-    new: 0,
-    linked: 0,
-    duplicate: 0,
-    unmatched_participant: 0,
-    ambiguous: 0,
-    metadata_conflict: 0,
+  return {
+    participants,
+    others,
+    counters: countPlan(discovery, lookup, participants, others),
+    selection: summarizeSelection(participants),
   };
-  for (const entry of items) counts[entry.category] += 1;
-  return counts;
 }
 
-/** מפתחות הפריטים שאושרו ועדיין ניתנים לאישור. */
-export function listApprovedKeys(
-  items: readonly SyncPreviewItem[],
-  decisions: ReadonlyMap<string, SyncDecision>,
-): string[] {
-  return items
-    .filter((entry) => isApprovable(entry) && decisions.get(entry.key) === 'approved')
-    .map((entry) => entry.key);
+function countPlan(
+  discovery: RecordingDiscovery,
+  lookup: Lookup,
+  participants: readonly OnboardingParticipant[],
+  others: readonly OnboardingRecording[],
+): OnboardingCounters {
+  const retrievedCodes = new Set<string>();
+  for (const recording of discovery.recordings) {
+    if (recording.retrieval === 'retrieved' && recording.participantCode !== null) {
+      retrievedCodes.add(recording.participantCode);
+    }
+  }
+  const candidates = participants.flatMap((group) =>
+    group.sessions.flatMap((session) => session.recordings),
+  );
+  const unassigned = candidates.filter((entry) => !entry.safe).length;
+  const trashed = others.filter((entry) => entry.state === 'trashed').length;
+  const failed = others.filter((entry) => entry.state === 'retrieval_failed').length;
+  const notListed = Math.max(0, discovery.projectRecordingCount - discovery.recordings.length);
+
+  return {
+    projectRecordings: discovery.projectRecordingCount,
+    uniqueParticipants: retrievedCodes.size,
+    newParticipants: participants.filter((group) => group.match.kind === 'new').length,
+    existingParticipants: [...retrievedCodes].filter((code) => lookup.childByCode.has(code)).length,
+    unmatchedParticipants: participants.filter((group) => group.match.kind !== 'existing').length,
+    proposedSessions: participants
+      .flatMap((group) => group.sessions)
+      .filter(
+        (session) =>
+          session.resolution.kind === 'create' || session.resolution.kind === 'awaiting_approval',
+      ).length,
+    newRecordings: candidates.length,
+    syncedRecordings: others.filter((entry) => entry.state === 'synced').length,
+    unassignedRecordings: unassigned,
+    needsClarification: unassigned + trashed,
+    possibleDuplicates: participants.filter((group) => group.reviewRequired).length,
+    retrievalErrors: failed + notListed,
+  };
 }
 
-export type SyncPlan =
-  | { ok: true; changes: DatasetChanges; recordingIds: string[]; cloudIds: string[] }
-  | { ok: false; reason: 'nothing_approved' | 'preview_outdated' };
+function summarizeSelection(participants: readonly OnboardingParticipant[]): OnboardingPlan['selection'] {
+  let recordings = 0;
+  let manual = 0;
+  let sessions = 0;
+  let created = 0;
+  for (const group of participants) {
+    let groupSelected = false;
+    for (const session of group.sessions) {
+      const selected = session.recordings.filter((entry) => entry.selected);
+      if (selected.length === 0) continue;
+      groupSelected = true;
+      recordings += selected.length;
+      manual += selected.filter((entry) => entry.manual).length;
+      if (session.resolution.kind === 'create') sessions += 1;
+    }
+    if (groupSelected && group.resolution.kind === 'create') created += 1;
+  }
+  return { recordings, participants: created, sessions, manual };
+}
+
+/** כל ההקלטות המועמדות בתוכנית, לפי סדר הקבוצות והמפגשים. */
+export function listCandidates(plan: OnboardingPlan): OnboardingRecording[] {
+  return plan.participants.flatMap((group) =>
+    group.sessions.flatMap((session) => session.recordings),
+  );
+}
 
 /**
- * בונה את הפניות ההקלטה לפריטים שאושרו. ההתאמה מחושבת מחדש מול הנתונים העדכניים:
- * אם פריט שאושר אינו עוד "חדש" (למשל קושר בינתיים), לא נשמר דבר.
- *
- * ההפניה נוצרת כזמינה (הקובץ נמצא ב-Pupil Cloud), טרם נבדקה, והמיפוי וסימון אזורי
- * העניין טרם התחילו. דבר אחר אינו מוסק.
+ * בוחר את כל ההתאמות הבטוחות שטרם סונכרנו: קוד זהה ללא קוד דומה וללא כמה Wearers,
+ * תאריך ידוע ומפגש יחיד באותו תאריך – או נבדק/ת או מפגש חדשים. יצירת נבדקים ומפגשים
+ * חדשים של ההקלטות האלה מאושרת יחד איתן; הבחירה מוצגת לפני השמירה וניתן לבטלה.
  */
-export function buildSyncChanges(
-  dataset: StudyDataset,
-  candidates: readonly PupilCloudRecordingCandidate[],
-  approvedKeys: readonly string[],
-): SyncPlan {
-  if (approvedKeys.length === 0) return { ok: false, reason: 'nothing_approved' };
-  const preview = buildSyncPreview(dataset, candidates);
-  const byKey = new Map(preview.map((entry) => [entry.key, entry]));
-  const approved = approvedKeys.map((key) => byKey.get(key));
-  if (approved.some((entry) => !entry || !isApprovable(entry))) {
-    return { ok: false, reason: 'preview_outdated' };
+export function selectAllSafe(
+  plan: OnboardingPlan,
+  decisions: OnboardingDecisions,
+): OnboardingDecisions {
+  const approvedParticipants = new Set(decisions.approvedParticipants);
+  const approvedSessions = new Set(decisions.approvedSessions);
+  const selected = new Set(decisions.selected);
+  for (const group of plan.participants) {
+    for (const session of group.sessions) {
+      const safe = session.recordings.filter((entry) => entry.safe);
+      if (safe.length === 0) continue;
+      if (group.match.kind === 'new') approvedParticipants.add(group.match.code);
+      if (session.existingOnDate.length === 0) approvedSessions.add(session.key);
+      for (const entry of safe) selected.add(cloudIdKey(entry.recording.cloudId));
+    }
   }
+  return { ...decisions, approvedParticipants, approvedSessions, selected };
+}
 
-  const nextId = createIdAllocator(
+/** מוסיף או מסיר מפתח מקבוצה, ללא שינוי של המקור. */
+export function toggleKey(set: ReadonlySet<string>, key: string, on: boolean): Set<string> {
+  const next = new Set(set);
+  if (on) next.add(key);
+  else next.delete(key);
+  return next;
+}
+
+/** קובע או מסיר ערך במפה, ללא שינוי של המקור. */
+export function setMapValue(
+  map: ReadonlyMap<string, string>,
+  key: string,
+  value: string | null,
+): Map<string, string> {
+  const next = new Map(map);
+  if (value === null) next.delete(key);
+  else next.set(key, value);
+  return next;
+}
+
+interface SyncUnit {
+  participant:
+    | { kind: 'existing'; childId: string }
+    | { kind: 'create'; code: string };
+  session: { kind: 'existing'; sessionId: string } | { kind: 'create'; localDate: IsoDate };
+  recordings: OnboardingRecording[];
+}
+
+function listSyncUnits(plan: OnboardingPlan): SyncUnit[] {
+  const units: SyncUnit[] = [];
+  for (const group of plan.participants) {
+    const participant =
+      group.resolution.kind === 'existing'
+        ? ({ kind: 'existing', childId: group.resolution.childId } as const)
+        : group.resolution.kind === 'create'
+          ? ({ kind: 'create', code: group.resolution.code } as const)
+          : null;
+    if (participant === null) continue;
+    for (const session of group.sessions) {
+      const recordings = session.recordings.filter((entry) => entry.selected);
+      if (recordings.length === 0) continue;
+      const target =
+        session.resolution.kind === 'existing'
+          ? ({ kind: 'existing', sessionId: session.resolution.sessionId } as const)
+          : session.resolution.kind === 'create'
+            ? ({ kind: 'create', localDate: session.resolution.localDate } as const)
+            : null;
+      if (target === null) continue;
+      units.push({ participant, session: target, recordings });
+    }
+  }
+  return units;
+}
+
+/**
+ * מחלק את ההקלטות שנבחרו לבקשות סנכרון של עד 25 הקלטות, לפי נבדק/ת, מפגש וסדר
+ * כרונולוגי. כל בקשה עומדת בפני עצמה: נבדק/ת או מפגש חדשים מופיעים בכל בקשה שבה
+ * יש להם הקלטות, והשרת משתמש ברשומה שנוצרה בבקשה קודמת (קוד זהה, מפגש יחיד
+ * באותו תאריך). מספרי הצמדים לנבדקים חדשים מוקצים פעם אחת מול הנתונים הנוכחיים.
+ */
+export function buildSyncBatches(
+  dataset: StudyDataset,
+  plan: OnboardingPlan,
+): RecordingSyncRequest[] {
+  const allocateDyad = createDyadNumberAllocator(dataset);
+  const dyadByCode = new Map<string, string>();
+  const dyadOf = (code: string) => {
+    const existing = dyadByCode.get(code);
+    if (existing) return existing;
+    const dyadCode = `RL-D-${allocateDyad()}`;
+    dyadByCode.set(code, dyadCode);
+    return dyadCode;
+  };
+
+  const batches: RecordingSyncRequest[] = [];
+  let current: RecordingSyncRequest = { participants: [], sessions: [], recordings: [] };
+  let participantRefs = new Map<string, string>();
+  let sessionRefs = new Map<SyncUnit, string>();
+  const flush = () => {
+    if (current.recordings.length > 0) batches.push(current);
+    current = { participants: [], sessions: [], recordings: [] };
+    participantRefs = new Map();
+    sessionRefs = new Map();
+  };
+
+  for (const unit of listSyncUnits(plan)) {
+    for (const entry of unit.recordings) {
+      if (current.recordings.length >= SYNC_BATCH_LIMIT) flush();
+      let session: SyncTarget;
+      if (unit.session.kind === 'existing') {
+        session = { id: unit.session.sessionId };
+      } else {
+        let ref = sessionRefs.get(unit);
+        if (ref === undefined) {
+          let participant: SyncTarget;
+          if (unit.participant.kind === 'existing') {
+            participant = { id: unit.participant.childId };
+          } else {
+            const { code } = unit.participant;
+            let participantRef = participantRefs.get(code);
+            if (participantRef === undefined) {
+              participantRef = `p${String(participantRefs.size + 1)}`;
+              participantRefs.set(code, participantRef);
+              current.participants.push({ ref: participantRef, code, dyadCode: dyadOf(code) });
+            }
+            participant = { ref: participantRef };
+          }
+          ref = `s${String(sessionRefs.size + 1)}`;
+          sessionRefs.set(unit, ref);
+          current.sessions.push({ ref, participant, localDate: unit.session.localDate });
+        }
+        session = { ref };
+      }
+      current.recordings.push({
+        recordingId: cloudIdKey(entry.recording.cloudId),
+        session,
+        manual: entry.manual,
+      });
+    }
+  }
+  flush();
+  return batches;
+}
+
+/**
+ * מצב ההדגמה: בונה את אותם שינויים שהשרת שומר, כאצווה אחת למאגר המקומי. נבדק/ת
+ * חדש/ה – קוד בלבד (מין לא ידוע, ללא חשיפה לשפות, ללא תאריך רישום) והורה מלווה;
+ * מפגש חדש – התקיים, בתאריך ההקלטות, השתתפות לא ידועה ושלושה תנאים ללא נתונים;
+ * הקלטה – ללא תנאי (ממתינה לסיווג), זמינה או בהעברה, טרם נבדקה.
+ */
+export function buildOnboardingChanges(dataset: StudyDataset, plan: OnboardingPlan): DatasetChanges {
+  const allocateDyad = createDyadNumberAllocator(dataset);
+  const allocateSession = createIdAllocator(
+    'S',
+    4,
+    dataset.sessions.map((session) => session.id),
+  );
+  const allocateCondition = createIdAllocator(
+    'X',
+    4,
+    dataset.conditions.map((condition) => condition.id),
+  );
+  const allocateRecording = createIdAllocator(
     'R',
     4,
     dataset.recordings.map((recording) => recording.id),
   );
+  const participants: Participant[] = [];
+  const sessions: Session[] = [];
+  const conditions: ExperimentalCondition[] = [];
   const recordings: Recording[] = [];
-  for (const entry of approved) {
-    if (!entry?.match) continue;
-    recordings.push({
-      id: nextId(),
-      pupilCloudId: entry.candidate.cloudId,
-      sessionId: entry.match.sessionId,
-      conditionId: entry.match.conditionId,
-      durationSeconds: entry.candidate.durationSeconds,
-      availability: 'available',
-      qualityReview: 'not_reviewed',
-      mapping: 'not_started',
-      aoiAnnotation: 'not_started',
-      qualityFlags: [],
-    });
-  }
-  return {
-    ok: true,
-    changes: { recordings },
-    recordingIds: recordings.map((recording) => recording.id),
-    cloudIds: recordings.flatMap((recording) =>
-      recording.pupilCloudId === null ? [] : [recording.pupilCloudId],
-    ),
+  const childIdByCode = new Map<string, string>();
+  const sessionIdByUnit = new Map<string, string>();
+  const nextSequence = new Map<string, number>();
+
+  const sequenceFor = (childId: string) => {
+    const known = nextSequence.get(childId);
+    const sequence =
+      known ??
+      Math.max(
+        0,
+        ...dataset.sessions
+          .filter((session) => session.childId === childId)
+          .map((session) => session.sequence),
+      ) + 1;
+    nextSequence.set(childId, sequence + 1);
+    return sequence;
   };
+
+  for (const unit of listSyncUnits(plan)) {
+    let childId: string;
+    if (unit.participant.kind === 'existing') {
+      childId = unit.participant.childId;
+    } else {
+      const { code } = unit.participant;
+      const known = childIdByCode.get(code);
+      if (known) {
+        childId = known;
+      } else {
+        const [child, caregiver] = buildDyad(allocateDyad(), {
+          ...createChildDraft(null, ''),
+          code,
+          status: CREATED_PARTICIPANT_STATUS,
+        });
+        participants.push(child, caregiver);
+        childIdByCode.set(code, child.id);
+        childId = child.id;
+      }
+    }
+
+    let sessionId: string;
+    if (unit.session.kind === 'existing') {
+      sessionId = unit.session.sessionId;
+    } else {
+      const unitKey = `${childId}|${unit.session.localDate}`;
+      const known = sessionIdByUnit.get(unitKey);
+      if (known) {
+        sessionId = known;
+      } else {
+        sessionId = allocateSession();
+        sessionIdByUnit.set(unitKey, sessionId);
+        sessions.push({
+          id: sessionId,
+          childId,
+          sequence: sequenceFor(childId),
+          status: 'completed',
+          experimentDate: unit.session.localDate,
+          ageMonths: null,
+          researcherId: null,
+          protocolVersion: null,
+          assignedOrder: null,
+          participation: 'unknown',
+          completionReason: null,
+          interruptionReasons: [],
+        });
+        conditions.push(...createUnobservedConditions(sessionId, allocateCondition));
+      }
+    }
+
+    for (const entry of unit.recordings) {
+      const { recording } = entry;
+      recordings.push({
+        id: allocateRecording(),
+        pupilCloudId: recording.cloudId,
+        sessionId,
+        conditionId: null,
+        durationSeconds: recording.durationSeconds,
+        recordedAt: recording.recordedAt,
+        availability: recording.availability === 'upload_incomplete' ? 'pending_transfer' : 'available',
+        qualityReview: 'not_reviewed',
+        mapping: 'not_started',
+        aoiAnnotation: 'not_started',
+        qualityFlags: [],
+      });
+    }
+  }
+
+  const changes: DatasetChanges = { recordings };
+  if (participants.length > 0) changes.participants = participants;
+  if (sessions.length > 0) {
+    changes.sessions = sessions;
+    changes.conditions = conditions;
+  }
+  return changes;
 }
 
 /** מספר ההפניות להקלטות במחקר שמזהה Pupil Cloud שלהן תועד, ושלא. ללא רשומות בארכיון. */
@@ -358,4 +729,10 @@ export function countCloudLinks(dataset: StudyDataset): { linked: number; unlink
   const { recordings } = excludeArchived(dataset);
   const linked = recordings.filter((recording) => recording.pupilCloudId !== null).length;
   return { linked, unlinked: recordings.length - linked };
+}
+
+/** הקלטות במחקר שטרם שויכו לתנאי (ספר ושפה): ממתינות לסיווג. ללא רשומות בארכיון. */
+export function countUnclassifiedRecordings(dataset: StudyDataset): number {
+  return excludeArchived(dataset).recordings.filter((recording) => recording.conditionId === null)
+    .length;
 }

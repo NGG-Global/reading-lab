@@ -18,7 +18,11 @@ export const FUNCTIONS_DIR = join(root, 'supabase', 'functions');
 export const BUNDLE_DIR = join(root, 'supabase', 'dashboard');
 
 /** The functions that get a dashboard bundle. */
-export const EDGE_FUNCTIONS = ['pupil-connection-test'];
+export const EDGE_FUNCTIONS = [
+  'pupil-connection-test',
+  'pupil-discover-recordings',
+  'pupil-sync-recordings',
+];
 
 const IMPORT_STATEMENT = /^import\s+(?:type\s+)?\{[^}]*\}\s+from\s+'([^']+)';[ \t]*\r?\n/gm;
 const ANY_IMPORT = /^\s*import\b|^\s*export\s+(?:\*|\{[^}]*\})\s+from\b|\bimport\s*\(/m;

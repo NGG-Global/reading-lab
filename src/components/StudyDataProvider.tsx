@@ -335,6 +335,15 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
         if (isLocalRepository(repository)) {
           // ייבוא מקומי: מקור הנתונים מסומן כ"מיובא"; כאשר אין נתונים – מערך ריק.
           const current = await repository.getDataset();
+          // השלמת מידע לנבדקים קיימים: כל רשומה מתעדכנת רק בגרסה שממנה התחילה
+          // הבדיקה, בדיוק כמו בשמירה למסד הנתונים.
+          const expected = Object.entries(changes.expectedVersions ?? {});
+          if (expected.length > 0) {
+            const snapshot = await repository.getSnapshot();
+            for (const [id, version] of expected) {
+              if (snapshot?.versions[id] !== version) throw new WriteError('conflict', id);
+            }
+          }
           if (current) {
             await repository.applyChanges(changes);
           } else {
@@ -343,7 +352,8 @@ export function StudyDataProvider({ repository, children }: StudyDataProviderPro
           }
           return {};
         }
-        // מסד הנתונים: רשומות חדשות בלבד, כולן או אף אחת. מקור הנתונים של המחקר אינו משתנה.
+        // מסד הנתונים: רשומות חדשות, ועדכונים מול הגרסה שממנה התחילה הבדיקה – כולם או
+        // אף אחד. מקור הנתונים של המחקר אינו משתנה.
         const { origin: _origin, ...records } = changes;
         const receipt = await repository.save(plan(records));
         return receipt.createdIds;

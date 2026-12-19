@@ -246,8 +246,12 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
       </div>
 
       {unassigned.length > 0 ? (
-        <section aria-label="הקלטות שלא שויכו לתנאי" className="rounded-lg border border-line p-4">
-          <h3 className="text-sm font-semibold text-ink">הקלטות שלא שויכו לתנאי</h3>
+        <section aria-label="הקלטות הממתינות לסיווג ספר" className="rounded-lg border border-line p-4">
+          <h3 className="text-sm font-semibold text-ink">הקלטות הממתינות לסיווג ספר</h3>
+          <p className="mt-1 text-xs leading-relaxed text-ink-2">
+            ההקלטות שויכו למפגש וטרם סווגו לתנאי. הסיווג נעשה ידנית, בחלונית ההקלטה בעמוד
+            ההקלטות.
+          </p>
           <ul className="mt-3 grid gap-3 lg:grid-cols-3">
             {unassigned.map((recording) => (
               <RecordingItem

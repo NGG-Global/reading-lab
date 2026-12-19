@@ -1,9 +1,19 @@
 import type {
+  DiscoveryProgress,
   PupilCloudFailure,
   PupilCloudFeatures,
-  PupilCloudRecordingCandidate,
   PupilCloudStatus,
+  PupilServiceReason,
+  RecordingDiscovery,
+  RecordingSyncRequest,
+  RecordingSyncResult,
 } from '../models';
+
+/** אפשרויות הגילוי: דיווח התקדמות, וביטול כאשר המסך נסגר או ההתחברות הסתיימה. */
+export interface DiscoveryOptions {
+  onProgress?: (progress: DiscoveryProgress) => void;
+  signal?: AbortSignal;
+}
 
 /**
  * הגישה ל-Pupil Cloud.
@@ -14,13 +24,14 @@ import type {
  * בלבד. מצב ההדגמה משתמש במימוש מדומה עם נתונים סינתטיים בלבד
  * (`MockPupilCloudGateway`). `NotConfiguredPupilCloudGateway` אינו שולח בקשות כלל.
  *
- * השער מחזיר מטא־נתונים בלבד. הוא אינו כותב לנתוני המחקר: שיוך הקלטה לנבדק
- * נשמר דרך מאגר הנתונים, ורק לאחר אישור פרטני של חוקר/ת.
+ * השער מחזיר מטא־נתונים בלבד: מזהה הקלטה, קוד נבדק/ת משם ה-Wearer, מועד, משך
+ * ומצב. בשער החי הסנכרון נשמר בצד השרת (`synchronize`), שקורא מחדש את הפרטים
+ * ב-Pupil Cloud; בהדגמה הוא נשמר במאגר המקומי. בשני המקרים – רק לאחר אישור מפורש.
  */
 export interface PupilCloudGateway {
   /** `demo` – נתונים סינתטיים בזיכרון; `live` – השירות בצד השרת. */
   readonly mode: 'demo' | 'live';
-  /** הפעולות שהשער תומך בהן. בשער החי – בדיקת חיבור בלבד בשלב זה. */
+  /** הפעולות שהשער תומך בהן. */
   readonly features: PupilCloudFeatures;
   /** המצב הידוע האחרון, ללא בדיקה חדשה. */
   getStatus(): Promise<PupilCloudStatus>;
@@ -29,20 +40,37 @@ export interface PupilCloudGateway {
    * מוצג רק כאשר השירות בצד השרת אימת גם את פרויקט המחקר.
    */
   checkConnection(): Promise<PupilCloudStatus>;
-  /** ההקלטות שנמצאו בפרויקט המחקר. נכשל ב-`PupilCloudError`. */
-  listRecordings(): Promise<PupilCloudRecordingCandidate[]>;
-  /** מתעד סנכרון שהושלם: ההקלטות שאושרו ונשמרו כהפניות במחקר. */
-  recordSynchronization(linkedCloudIds: readonly string[]): Promise<void>;
+  /**
+   * גילוי ההקלטות בפרויקט המחקר, בקבוצות. גילוי שנעצר באמצע מוחזר כחלקי ומסומן
+   * ככזה; כישלון לפני שנבדקה הקלטה כלשהי נדחה ב-`PupilCloudError`.
+   */
+  discoverRecordings(options?: DiscoveryOptions): Promise<RecordingDiscovery>;
+  /**
+   * בקשת סנכרון אחת לשירות בצד השרת (רק כאשר `features.serverSync`). תשובה שאינה
+   * תוצאה – הרשאה, הגדרות, תקלה – נדחית ב-`PupilCloudError`.
+   */
+  synchronize(request: RecordingSyncRequest): Promise<RecordingSyncResult>;
+  /** מתעד סנכרון שהושלם בהפעלה זו (מועד הסנכרון האחרון). אינו שולח דבר. */
+  recordSynchronization(): Promise<void>;
 }
 
 /** פעולה מול Pupil Cloud שנכשלה. ההודעה טכנית ואינה מוצגת. */
 export class PupilCloudError extends Error {
   readonly reason: PupilCloudFailure;
+  /** קוד הסיבה מהשירות בצד השרת, אם התקבל. */
+  readonly detail: PupilServiceReason | null;
+  readonly retryAfterSeconds: number | null;
 
-  constructor(reason: PupilCloudFailure) {
+  constructor(
+    reason: PupilCloudFailure,
+    detail: PupilServiceReason | null = null,
+    retryAfterSeconds: number | null = null,
+  ) {
     super(reason);
     this.name = 'PupilCloudError';
     this.reason = reason;
+    this.detail = detail;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -51,6 +79,11 @@ export function toPupilCloudFailure(error: unknown): PupilCloudFailure {
   if (error instanceof PupilCloudError) return error.reason;
   if (error instanceof TypeError) return 'unavailable';
   return 'failed';
+}
+
+/** קוד הסיבה מהשירות, אם השגיאה נושאת כזה. */
+export function toPupilServiceReason(error: unknown): PupilServiceReason | null {
+  return error instanceof PupilCloudError ? error.detail : null;
 }
 
 /** מצב התחלתי: אין בדיקה, אין סנכרון. */
@@ -70,7 +103,11 @@ export const EMPTY_PUPIL_CLOUD_STATUS: PupilCloudStatus = {
  */
 export class NotConfiguredPupilCloudGateway implements PupilCloudGateway {
   readonly mode = 'live';
-  readonly features: PupilCloudFeatures = { connectionTest: false, discovery: false };
+  readonly features: PupilCloudFeatures = {
+    connectionTest: false,
+    discovery: false,
+    serverSync: false,
+  };
 
   getStatus(): Promise<PupilCloudStatus> {
     return Promise.resolve({ ...EMPTY_PUPIL_CLOUD_STATUS, connection: 'not_configured' });
@@ -80,11 +117,15 @@ export class NotConfiguredPupilCloudGateway implements PupilCloudGateway {
     return this.getStatus();
   }
 
-  listRecordings(): Promise<PupilCloudRecordingCandidate[]> {
+  discoverRecordings(_options?: DiscoveryOptions): Promise<RecordingDiscovery> {
     return Promise.reject(new PupilCloudError('not_configured'));
   }
 
-  recordSynchronization(_linkedCloudIds: readonly string[]): Promise<void> {
+  synchronize(_request: RecordingSyncRequest): Promise<RecordingSyncResult> {
+    return Promise.reject(new PupilCloudError('not_configured'));
+  }
+
+  recordSynchronization(): Promise<void> {
     return Promise.reject(new PupilCloudError('not_configured'));
   }
 }

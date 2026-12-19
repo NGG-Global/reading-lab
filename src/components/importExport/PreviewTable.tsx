@@ -1,6 +1,7 @@
-import type { ImportedBook, ImportedQuestionnaire, Story } from '../../models';
+import type { ImportedBook, ImportedQuestionnaire, ImportMode, Story } from '../../models';
 import type { ImportPreviewRow } from '../../services/importPlan';
-import { formatAgeMonths, formatNumber } from '../../utils/format';
+import type { ParticipantCompletion } from '../../services/importReconciliation';
+import { formatAgeMonths, formatCount, formatNumber } from '../../utils/format';
 import { IMPORT_ISSUE_LABELS, PRINTED_LANGUAGE_LABELS, SEX_LABELS } from '../../utils/labels';
 import { LtrText } from '../ui/LtrText';
 import { MissingValue } from '../ui/MissingValue';
@@ -46,11 +47,30 @@ function describeBook(book: ImportedBook, stories: readonly Story[]) {
   }
 }
 
-function describeOutcome(row: ImportPreviewRow): string {
+function describeCompletion(completion: ParticipantCompletion | undefined): string {
+  if (!completion) return 'אין מידע להשלמה';
+  if (completion.notes.includes('participant_archived')) return 'לא יושלם דבר – הנבדק/ת בארכיון';
+  const fills = completion.fields.filter((field) => field.kind === 'fill').length;
+  const conflicts = completion.fields.length - fills;
+  if (fills === 0 && conflicts === 0) return 'אין מידע להשלמה';
+  const parts = [
+    ...(fills > 0 ? [formatCount(fills, 'שדה אחד להשלמה', 'שדות להשלמה')] : []),
+    ...(conflicts > 0 ? [formatCount(conflicts, 'התנגשות אחת להחלטה', 'התנגשויות להחלטה')] : []),
+  ];
+  return parts.join(', ');
+}
+
+function describeOutcome(
+  row: ImportPreviewRow,
+  mode: ImportMode,
+  completions: ReadonlyMap<number, ParticipantCompletion> | undefined,
+): string {
   if (row.status === 'existing') {
+    if (mode !== 'create') return describeCompletion(completions?.get(row.lineNumber));
     return row.existingHasSession ? 'לא ייווצר דבר – כבר רשום מפגש' : 'לא ייווצר דבר';
   }
   if (row.status !== 'ready' && row.status !== 'review') return 'לא ייווצר דבר';
+  if (mode === 'complete') return 'לא ייווצר דבר – נבחרה השלמה בלבד';
   return row.suggestedSession === 'completed'
     ? 'נבדק ומפגש שהתקיים, השתתפות לא ידועה'
     : 'נבדק ומפגש מתוכנן, ללא תאריך';
@@ -59,13 +79,17 @@ function describeOutcome(row: ImportPreviewRow): string {
 interface PreviewTableProps {
   rows: readonly ImportPreviewRow[];
   stories: readonly Story[];
+  /** אופן הייבוא שנבחר. ברירת המחדל – יצירת נבדקים חדשים. */
+  mode?: ImportMode;
+  /** השלמת המידע לנבדקים הקיימים, לפי מספר השורה בקובץ. */
+  completions?: ReadonlyMap<number, ParticipantCompletion>;
 }
 
 /**
  * טבלת התצוגה המקדימה. מוצגים רק ערכים של שדות מותרים, לאחר נרמול; תוכן של תא
  * שלא זוהה ותוכן של עמודות שאינן ממופות אינם מוצגים.
  */
-export function PreviewTable({ rows, stories }: PreviewTableProps) {
+export function PreviewTable({ rows, stories, mode = 'create', completions }: PreviewTableProps) {
   const visibleRows = rows.slice(0, MAX_PREVIEW_ROWS);
 
   return (
@@ -116,9 +140,11 @@ export function PreviewTable({ rows, stories }: PreviewTableProps) {
                 <td className="px-3 py-2.5 whitespace-nowrap">
                   {QUESTIONNAIRE_LABELS[row.questionnaire]}
                 </td>
-                <td className="min-w-40 px-3 py-2.5">{describeOutcome(row)}</td>
+                <td className="min-w-40 px-3 py-2.5">
+                  {describeOutcome(row, mode, completions)}
+                </td>
                 <td className="px-3 py-2.5">
-                  <RowStatusBadge status={row.status} />
+                  <RowStatusBadge status={row.status} mode={mode} />
                 </td>
                 <td className="min-w-56 px-3 py-2.5">
                   {row.issues.length === 0 ? (

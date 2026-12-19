@@ -130,7 +130,7 @@ describe('pupil-connection-test – administrator, fully configured', () => {
     expect(urls).toEqual([
       `${SUPABASE_URL}/auth/v1/user`,
       `${SUPABASE_URL}/rest/v1/study_members?select=role,status&study_id=eq.${STUDY_ID}&user_id=eq.${USERS.admin.id}`,
-      `${SUPABASE_URL}/rest/v1/studies?select=id,archived_at&id=eq.${STUDY_ID}`,
+      `${SUPABASE_URL}/rest/v1/studies?select=id,archived_at,data_origin&id=eq.${STUDY_ID}`,
     ]);
     for (const request of upstream.supabaseRequests) {
       expect(request.headers.authorization).toBe(`Bearer ${USERS.admin.jwt}`);
@@ -213,7 +213,11 @@ describe('authentication and study membership', () => {
   });
 
   it('rejects an administrator of an archived study', async () => {
-    upstream.studies.set(STUDY_ID, { id: STUDY_ID, archived_at: '2026-06-01T00:00:00Z' });
+    upstream.studies.set(STUDY_ID, {
+      id: STUDY_ID,
+      archived_at: '2026-06-01T00:00:00Z',
+      data_origin: 'study',
+    });
     const { status, result } = await run();
     expect(status).toBe(403);
     expect(result.reason).toBe('study_archived');

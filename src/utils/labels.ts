@@ -2,6 +2,8 @@ import type {
   AoiAnnotationStatus,
   AttentionKey,
   BackupErrorCode,
+  CompletionField,
+  CompletionNote,
   ConditionType,
   CounterbalancingOrder,
   DataIssueCode,
@@ -9,6 +11,7 @@ import type {
   ImportField,
   ImportFileErrorCode,
   ImportIssueCode,
+  ImportMode,
   ImportRowStatus,
   InterruptionReason,
   MappingErrorCode,
@@ -46,9 +49,17 @@ import type {
   PupilConnectionReason,
   RecordingGrouping,
   RecordingRowScope,
-  SyncDecision,
-  SyncPreviewCategory,
-  SyncPreviewReason,
+  DiscoveredAvailability,
+  DiscoveredProcessing,
+  DiscoveryIssue,
+  DiscoveryStopReason,
+  OnboardingRecordingState,
+  ParticipantResolution,
+  PupilServiceReason,
+  RecordingClassification,
+  RecordingSyncIssue,
+  SessionResolution,
+  SimilarCodeReason,
 } from '../models';
 import type { SupabaseConfigProblem } from './supabaseConfig';
 
@@ -418,6 +429,50 @@ export const IMPORT_ROW_STATUS_LABELS: Record<ImportRowStatus, string> = {
   invalid: 'לא תקין – לא ייובא',
 };
 
+/** תווית שורה כאשר אופן הייבוא כולל השלמת מידע לנבדקים קיימים. */
+export const IMPORT_ROW_STATUS_LABELS_WITH_COMPLETION: Partial<Record<ImportRowStatus, string>> = {
+  existing: 'נבדק קיים – השלמת מידע חסר',
+};
+
+/** תווית שורה של נבדק/ת חדש/ה כאשר נבחרה השלמה בלבד. */
+export const IMPORT_ROW_STATUS_LABELS_COMPLETION_ONLY: Partial<Record<ImportRowStatus, string>> = {
+  ready: 'נבדק חדש – לא ייווצר',
+  review: 'נבדק חדש – לא ייווצר',
+  existing: 'נבדק קיים – השלמת מידע חסר',
+};
+
+export const IMPORT_MODE_LABELS: Record<ImportMode, { label: string; description: string }> = {
+  create: {
+    label: 'יצירת נבדקים חדשים',
+    description: 'נבדקים שאינם קיימים במערכת ייווצרו. נבדקים קיימים אינם משתנים.',
+  },
+  complete: {
+    label: 'השלמת מידע חסר לנבדקים קיימים',
+    description:
+      'שדות ריקים של נבדקים קיימים יושלמו מהקובץ, לפי התאמה מדויקת של מספר הנבדק. לא ייווצרו נבדקים.',
+  },
+  both: {
+    label: 'יצירה והשלמה',
+    description: 'נבדקים חדשים ייווצרו, ושדות ריקים של נבדקים קיימים יושלמו – בשמירה אחת.',
+  },
+};
+
+export const COMPLETION_FIELD_LABELS: Record<CompletionField, string> = {
+  sex: 'מין',
+  ageMonths: 'גיל בחודשים במפגש',
+  firstBook: 'ספר ראשון',
+  secondBook: 'ספר שני',
+  questionnaire: 'שאלון CDI-III',
+};
+
+export const COMPLETION_NOTE_LABELS: Record<CompletionNote, string> = {
+  participant_archived: 'הנבדק/ת בארכיון – המידע לא יושלם.',
+  no_session: 'לא רשום מפגש – הגיל והספרים לא יושלמו.',
+  several_sessions:
+    'רשומים כמה מפגשים – הגיל והספרים לא יושלמו, משום שלא ידוע לאיזה מפגש הם שייכים.',
+  several_questionnaires: 'רשומים כמה שאלוני CDI-III – מצב השאלון לא יושלם.',
+};
+
 export const BACKUP_ERROR_LABELS: Record<BackupErrorCode, string> = {
   too_large: 'קובץ הגיבוי גדול מדי.',
   not_json: 'הקובץ אינו קובץ JSON תקין.',
@@ -468,7 +523,8 @@ export const SUPABASE_CONFIG_PROBLEM_LABELS: Record<SupabaseConfigProblem, strin
 
 /** מצב החיבור והסנכרון עם מסד הנתונים, כפי שהוא מוצג בכותרת. */
 export const SYNC_STATUS_LABELS: Record<SyncStatus, string> = {
-  connected: 'מחובר',
+  // "מחובר" לבדו עלול להתפרש כחיבור ל-Pupil Cloud; כאן מדובר במסד הנתונים בלבד.
+  connected: 'מסד הנתונים מחובר',
   syncing: 'מסנכרן',
   saved: 'נשמר בהצלחה',
   save_error: 'שגיאה בשמירה',
@@ -604,54 +660,128 @@ export const PUPIL_CHECK_OUTCOME_LABELS: Record<PupilCheckOutcome, string> = {
 export const PUPIL_CLOUD_FAILURE_MESSAGES: Record<PupilCloudFailure, string> = {
   not_configured:
     'החיבור ל-Pupil Cloud טרם הוגדר. החיבור יפעל דרך שירות מאובטח בצד השרת, לאחר אישור הצוות.',
-  not_enabled: 'גילוי הקלטות וסנכרון מ-Pupil Cloud אינם פעילים בשלב זה.',
+  not_enabled: 'הפעולה אינה זמינה בסביבת עבודה זו.',
   unavailable: 'השירות אינו זמין כעת, ולא התקבלו נתונים. אפשר לנסות שוב מאוחר יותר.',
-  unauthorized: 'השירות דחה את הבקשה: אין הרשאה לפרויקט המחקר.',
+  unauthorized: 'השירות דחה את הבקשה: חסרה הרשאה.',
+  project_not_verified: 'פרויקט המחקר ב-Pupil Cloud לא אומת, ולכן לא התקבלו נתונים.',
+  refused: 'השירות דחה את הבקשה, ודבר לא נשמר.',
+  conflict: 'הנתונים במחקר השתנו במקביל, ודבר לא נשמר בבקשה זו. אפשר לרענן ולנסות שוב.',
   failed: 'הפעולה נכשלה, ולא התקבלו נתונים. אפשר לנסות שוב.',
 };
 
-export const SYNC_PREVIEW_CATEGORY_LABELS: Record<SyncPreviewCategory, string> = {
-  new: 'הקלטות חדשות',
-  linked: 'הקלטות שכבר מקושרות',
-  duplicate: 'כפילויות אפשריות',
-  unmatched_participant: 'נבדקים שלא נמצאו',
-  ambiguous: 'התאמות עמומות',
-  metadata_conflict: 'סתירות בפרטי ההקלטה',
+/**
+ * הסבר לקוד סיבה מהשירותים בצד השרת (בדיקת חיבור, גילוי, סנכרון). אינו מצטט את
+ * השרת ואינו כולל מזהים.
+ */
+export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> = {
+  ...PUPIL_CONNECTION_REASON_MESSAGES,
+  function_not_deployed: 'השירות (Supabase Edge Function) טרם הותקן בפרויקט.',
+  not_admin: 'הפעולה זמינה למנהלי המחקר בלבד.',
+  not_writer: 'הפעולה זמינה לחוקרים ולמנהלי המחקר בלבד.',
+  study_archived: 'המחקר הועבר לארכיון, ולכן הפעולה אינה זמינה.',
+  service_unreachable: 'לא ניתן היה להגיע לשירות בצד השרת.',
+  membership_unverifiable: 'Pupil Cloud לא החזיר את רשימת ההקלטות של הפרויקט, ולכן לא ניתן לאמת שייכות.',
+  project_too_large: 'בפרויקט יותר הקלטות ממה שהשירות מעבד בשלב זה (2,000).',
+  synthetic_study:
+    'המחקר מסווג כנתונים סינתטיים. ייבוא הקלטות אמיתיות חסום עד לאישור סקירת האבטחה והאתיקה ולשינוי הסיווג.',
+  study_not_authorized:
+    'סיווג המחקר אינו "נתוני מחקר", ולכן ייבוא הקלטות מ-Pupil Cloud חסום.',
+  recording_refused: 'אחת ההקלטות או יותר לא אושרו לשמירה, ולכן דבר לא נשמר בבקשה זו.',
+  metadata_unavailable: 'פרטי אחת ההקלטות או יותר לא נקראו מחדש ב-Pupil Cloud, ולכן דבר לא נשמר.',
+  migration_missing: 'מסד הנתונים אינו מעודכן: יש להריץ את מיגרציה 0007 לפני הסנכרון.',
+  study_data_unavailable: 'לא ניתן היה לקרוא את נתוני המחקר במסד. אפשר לנסות שוב.',
+  concurrent_change: 'הנתונים במחקר השתנו במקביל (למשל סנכרון של חוקר/ת אחר/ת). דבר לא נשמר בבקשה זו.',
+  save_rejected: 'מסד הנתונים דחה את השמירה. דבר לא נשמר.',
+  save_outcome_unknown:
+    'לא התקבל אישור לשמירה, וייתכן שנשמרה. הנתונים נטענים מחדש; סנכרון חוזר בטוח ואינו יוצר כפילויות.',
+  listing_changed: 'רשימת ההקלטות בפרויקט השתנתה במהלך הגילוי. יש לחפש שוב.',
 };
 
-export const SYNC_PREVIEW_CATEGORY_DESCRIPTIONS: Record<SyncPreviewCategory, string> = {
-  new: 'התאמה מדויקת לנבדק, למפגש ולתנאי. ניתן לאשר או לדחות כל הקלטה בנפרד.',
-  linked: 'מזהה ההקלטה כבר רשום במחקר, והפרטים תואמים. לא יבוצע שינוי.',
-  duplicate: 'ההקלטה חוזרת ברשימה או תואמת הפניה קיימת. לא תיווצר הפניה נוספת.',
-  unmatched_participant: 'קוד הנבדק שבהקלטה אינו רשום במחקר. לא יבוצע שיוך.',
-  ambiguous: 'לא ניתן לשייך בוודאות. השיוך אינו נעשה אוטומטית ויש לבדוק ידנית.',
-  metadata_conflict: 'ההקלטה מקושרת, אך פרטיה בענן שונים מהרשום במחקר. דבר אינו מתוקן אוטומטית.',
+/** ממצא על הקלטה שנמצאה. */
+export const DISCOVERY_ISSUE_LABELS: Record<DiscoveryIssue, string> = {
+  recording_not_in_project: 'ההקלטה אינה ברשימת פרויקט המחקר',
+  recording_not_found: 'ההקלטה לא נמצאה ב-Pupil Cloud',
+  access_denied: 'אין הרשאה לקרוא את ההקלטה',
+  scope_mismatch: 'ההקלטה שייכת לסביבת עבודה אחרת',
+  fetch_timeout: 'Pupil Cloud לא השיב בזמן',
+  fetch_failed: 'קריאת הפרטים נכשלה',
+  wearer_missing: 'להקלטה אין Wearer',
+  wearer_unavailable: 'פרטי ה-Wearer לא נקראו',
+  wearer_name_invalid: 'שם ה-Wearer אינו קוד נבדק/ת תקין (השם אינו מוצג)',
+  recorded_at_missing: 'מועד ההקלטה אינו ידוע',
+  duration_missing: 'משך ההקלטה אינו ידוע',
 };
 
-export const SYNC_PREVIEW_REASON_LABELS: Record<SyncPreviewReason, string> = {
-  exact_match: 'קוד הנבדק, תאריך המפגש והתנאי תואמים במדויק',
-  condition_has_other_recordings: 'לתנאי יש כבר הקלטות אחרות (למשל הקלטה שנקטעה)',
-  already_linked: 'מזהה ההקלטה כבר רשום במחקר',
-  repeated_in_listing: 'אותה הקלטה מופיעה ברשימה יותר מפעם אחת',
-  matches_existing_recording: 'לתנאי יש הפניה קיימת באותו משך',
-  participant_label_missing: 'בהקלטה לא נרשם קוד נבדק',
-  participant_not_found: 'קוד הנבדק אינו רשום במחקר',
-  code_differs_by_case: 'הקוד שונה מקוד רשום באותיות גדולות/קטנות בלבד',
-  code_differs_by_leading_zeros: 'הקוד שונה מקוד רשום באפסים מובילים',
-  twin_suffix_missing: 'חסרה סיומת התאומים (למשל A או B)',
-  recording_date_missing: 'תאריך ההקלטה אינו ידוע',
-  no_session_on_date: 'אין לנבדק/ת מפגש בתאריך ההקלטה',
-  several_sessions_on_date: 'לנבדק/ת כמה מפגשים בתאריך ההקלטה',
-  condition_not_tagged: 'בהקלטה לא סומן תנאי ניסוי',
-  condition_not_in_session: 'התנאי שסומן אינו רשום במפגש',
-  participant_differs: 'קוד הנבדק שונה מהרשום במחקר',
-  date_differs: 'התאריך שונה מתאריך המפגש',
-  condition_differs: 'התנאי שונה מהרשום במחקר',
-  duration_differs: 'המשך שונה מהרשום במחקר',
+/** סיבת דחייה של הקלטה בסנכרון. */
+export const SYNC_ISSUE_LABELS: Record<RecordingSyncIssue, string> = {
+  ...DISCOVERY_ISSUE_LABELS,
+  not_attempted: 'לא נבדקה',
+  recording_trashed: 'ההקלטה בסל המחזור של Pupil Cloud',
+  participant_mismatch: 'שם ה-Wearer אינו תואם את קוד הנבדק/ת',
+  date_mismatch: 'תאריך ההקלטה אינו תואם את תאריך המפגש',
+  participant_not_found: 'הנבדק/ת לא נמצא/ה במחקר',
+  participant_archived: 'הנבדק/ת הועבר/ה לארכיון',
+  session_not_found: 'המפגש לא נמצא במחקר',
+  session_ambiguous: 'לנבדק/ת כמה מפגשים בתאריך ההקלטה',
+  code_conflict: 'מספר הצמד כבר בשימוש; יש לרענן ולנסות שוב',
 };
 
-export const SYNC_DECISION_LABELS: Record<SyncDecision | 'pending', string> = {
-  approved: 'אושרה',
-  rejected: 'נדחתה',
-  pending: 'ממתינה להחלטה',
+export const DISCOVERY_STOP_LABELS: Record<DiscoveryStopReason, string> = {
+  rate_limited: 'Pupil Cloud הגביל זמנית את מספר הבקשות',
+  time_limit: 'הגילוי לא הושלם בזמן שהוקצב',
+  listing_changed: 'רשימת ההקלטות בפרויקט השתנתה במהלך הגילוי',
+  service_error: 'השירות הפסיק להשיב במהלך הגילוי',
+};
+
+export const DISCOVERED_PROCESSING_LABELS: Record<DiscoveredProcessing, string> = {
+  processed: 'עובדה',
+  processing: 'בעיבוד',
+  error: 'שגיאת עיבוד',
+  unknown: 'לא ידוע',
+};
+
+export const DISCOVERED_AVAILABILITY_LABELS: Record<DiscoveredAvailability, string> = {
+  available: 'זמינה',
+  upload_incomplete: 'ההעלאה לא הושלמה',
+  trashed: 'בסל המחזור',
+};
+
+export const SIMILAR_CODE_REASON_LABELS: Record<SimilarCodeReason, string> = {
+  code_differs_by_case: 'קוד רשום שונה באותיות גדולות/קטנות בלבד',
+  code_differs_by_leading_zeros: 'קוד רשום שונה באפסים מובילים',
+  twin_suffix_missing: 'במחקר רשום קוד זה עם סיומת תאומים',
+  twin_suffix_added: 'במחקר רשום קוד זה ללא סיומת התאומים',
+};
+
+/** שיוך הנבדק/ת בשלב "זיהוי נבדקים". */
+export const PARTICIPANT_RESOLUTION_LABELS: Record<ParticipantResolution['kind'], string> = {
+  existing: 'נבדק/ת קיים/ת',
+  create: 'ייווצר נבדק/ת חדש/ה',
+  awaiting_approval: 'נבדק/ת חדש/ה – ממתין לאישור יצירה',
+  needs_review: 'נדרשת בדיקה ידנית',
+  unresolved: 'נבדק לא נמצא',
+  blocked: 'הנבדק/ת הועבר/ה לארכיון',
+};
+
+/** שיוך המפגש בשלב "שיוך למפגשים". */
+export const SESSION_RESOLUTION_LABELS: Record<SessionResolution['kind'], string> = {
+  existing: 'מפגש קיים',
+  create: 'ייווצר מפגש חדש',
+  awaiting_approval: 'מפגש חדש מוצע – ממתין לאישור',
+  choose: 'נדרשת בחירת מפגש',
+  pending_participant: 'ממתין לשיוך הנבדק/ת',
+  blocked: 'תאריך ההקלטה אינו ידוע – לא ניתן ליצור מפגש',
+};
+
+export const ONBOARDING_RECORDING_STATE_LABELS: Record<OnboardingRecordingState, string> = {
+  candidate: 'טרם סונכרנה',
+  synced: 'כבר סונכרנה',
+  trashed: 'בסל המחזור של Pupil Cloud',
+  retrieval_failed: 'הפרטים לא נקראו',
+};
+
+/** סיווג ההקלטה לספר ולשפה (תנאי ניסוי). הקלטה ללא סיווג היא רשומה תקינה. */
+export const RECORDING_CLASSIFICATION_LABELS: Record<RecordingClassification, string> = {
+  classified: 'סווגה',
+  awaiting: 'ממתינה לסיווג ספר',
 };

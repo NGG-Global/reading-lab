@@ -1,5 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PupilCloudRecordingCandidate, StudyDataset, SyncDecision } from '../models';
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  DiscoveredRecording,
+  OnboardingDecisions,
+  OnboardingParticipant,
+  OnboardingPlan,
+  RecordingDiscovery,
+  StudyDataset,
+} from '../models';
 import {
   InMemoryStudyRepository,
   MockPupilCloudGateway,
@@ -7,338 +14,599 @@ import {
   PupilCloudError,
   toPupilCloudFailure,
 } from '../repositories';
+import { validateDataset } from '../services/datasetValidation';
 import { generateDemoDataset } from '../services/demoData';
-import { buildDemoCloudListing } from '../services/pupilCloudDemoListing';
+import { listChildren } from '../services/participants';
 import {
-  buildSyncChanges,
-  buildSyncPreview,
+  buildDemoCloudListing,
+  DEMO_NEW_PARTICIPANT_CODES,
+  DEMO_SHARED_WEARER_CODE,
+} from '../services/pupilCloudDemoListing';
+import {
+  buildOnboardingChanges,
+  buildOnboardingPlan,
+  buildSyncBatches,
   cloudIdKey,
-  countByCategory,
   countCloudLinks,
-  isApprovable,
-  listApprovedKeys,
+  countUnclassifiedRecordings,
+  EMPTY_ONBOARDING_DECISIONS,
+  listCandidates,
+  selectAllSafe,
+  setMapValue,
+  SYNC_BATCH_LIMIT,
+  toggleKey,
 } from '../services/pupilCloudSync';
-import { child, conditionsFor, datasetOf, recording, session } from './fixtures';
+import { caregiver, child, conditionsFor, datasetOf, recording, session } from './fixtures';
 
 /*
- * מחקר בדוי: תאומים 007A ו-007B, ילד 012, ילד 020 בארכיון.
- * למפגש של 012 יש הקלטה מקושרת בתנאי הכתב המומצא, והפניה ללא מזהה ענן בתנאי העברית.
+ * שיוך הקלטות שנמצאו ב-Pupil Cloud לנבדקים ולמפגשים. כל הקודים, המזהים והמועדים
+ * בדויים. קוד הנבדק/ת מגיע משם ה-Wearer; ההשוואה מדויקת תו לתו.
  */
-function buildDataset(): StudyDataset {
+
+const WEARER_A = 'aaaaaaaaaaaaaaaa';
+const WEARER_B = 'bbbbbbbbbbbbbbbb';
+
+function cloudId(n: number): string {
+  return `44444444-4444-4444-8444-${n.toString().padStart(12, '0')}`;
+}
+
+/** הקלטה שנקראה בהצלחה, ב-10 במרץ 2026, 10:15 שעון ישראל. */
+function found(n: number, overrides: Partial<DiscoveredRecording> = {}): DiscoveredRecording {
+  return {
+    cloudId: cloudId(n),
+    retrieval: 'retrieved',
+    issues: [],
+    participantCode: '8775',
+    wearerRef: WEARER_A,
+    recordedAt: '2026-03-10T08:15:30Z',
+    localDate: '2026-03-10',
+    localTime: '10:15:30',
+    durationSeconds: 300,
+    processing: 'processed',
+    availability: 'available',
+    ...overrides,
+  };
+}
+
+function discovery(
+  recordings: DiscoveredRecording[],
+  overrides: Partial<RecordingDiscovery> = {},
+): RecordingDiscovery {
+  return {
+    projectRecordingCount: recordings.length,
+    recordings,
+    complete: true,
+    stopReason: null,
+    stopDetail: null,
+    retryAfterSeconds: null,
+    discoveredAt: '2026-12-18T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+/** מחקר ריק – כמו בתחילת הקליטה. */
+const EMPTY_STUDY = datasetOf();
+
+/**
+ * מחקר קטן: 0123 עם מפגש ב-11 במרץ; 4410 עם שני מפגשים ב-12 במרץ; 9558A; 020 בארכיון.
+ */
+function buildStudy(): StudyDataset {
   return datasetOf({
     participants: [
-      child('RL-C-001', { code: '007A' }),
-      child('RL-C-002', { code: '007B' }),
-      child('RL-C-003', { code: '012' }),
-      child('RL-C-004', { code: '020', archivedOn: '2026-12-10' }),
+      child('RL-C-001', { code: '0123', dyadId: 'RL-D-001' }),
+      caregiver('RL-P-001', { dyadId: 'RL-D-001' }),
+      child('RL-C-002', { code: '4410', dyadId: 'RL-D-002' }),
+      caregiver('RL-P-002', { dyadId: 'RL-D-002' }),
+      child('RL-C-003', { code: '9558A', dyadId: 'RL-D-003' }),
+      caregiver('RL-P-003', { dyadId: 'RL-D-003' }),
+      child('RL-C-004', { code: '020', dyadId: 'RL-D-004', archivedOn: '2026-12-10' }),
+      caregiver('RL-P-004', { dyadId: 'RL-D-004' }),
     ],
     sessions: [
-      session('S-1', 'RL-C-001', { experimentDate: '2026-12-01' }),
-      session('S-2', 'RL-C-002', { experimentDate: '2026-12-01' }),
-      session('S-3', 'RL-C-003', { experimentDate: '2026-12-05' }),
-      session('S-4', 'RL-C-003', { sequence: 2, experimentDate: '2026-12-09' }),
-      session('S-5', 'RL-C-003', { sequence: 3, experimentDate: '2026-12-09' }),
-      session('S-6', 'RL-C-004', { experimentDate: '2026-12-02' }),
+      session('S-1', 'RL-C-001', { experimentDate: '2026-03-11' }),
+      session('S-2', 'RL-C-002', { experimentDate: '2026-03-12' }),
+      session('S-3', 'RL-C-002', { sequence: 2, experimentDate: '2026-03-12' }),
+      session('S-4', 'RL-C-004', { experimentDate: '2026-03-01' }),
     ],
     conditions: [
       ...conditionsFor('S-1', 'A'),
       ...conditionsFor('S-2', 'A'),
       ...conditionsFor('S-3', 'A'),
-      ...conditionsFor('S-6', 'A'),
+      ...conditionsFor('S-4', 'A'),
     ],
     recordings: [
-      recording('R-1', 'S-3', 'S-3:fictional_script', { pupilCloudId: 'cloud-linked', durationSeconds: 300 }),
-      recording('R-2', 'S-3', 'S-3:hebrew', { durationSeconds: 410 }),
+      // הפניה קיימת, עם מזהה באותיות גדולות: אותה הקלטה ב-Pupil Cloud.
+      recording('R-1', 'S-1', 'S-1:hebrew', { pupilCloudId: cloudId(90).toUpperCase() }),
+      // הפניה של נבדק/ת בארכיון.
+      recording('R-2', 'S-4', 'S-4:english', { pupilCloudId: cloudId(91) }),
     ],
   });
 }
 
-function candidate(overrides: Partial<PupilCloudRecordingCandidate>): PupilCloudRecordingCandidate {
-  return {
-    cloudId: 'cloud-new',
-    participantLabel: '007A',
-    recordedOn: '2026-12-01',
-    conditionType: 'english',
-    durationSeconds: 250,
-    ...overrides,
-  };
+function plan(
+  dataset: StudyDataset,
+  recordings: DiscoveredRecording[],
+  decisions: OnboardingDecisions = EMPTY_ONBOARDING_DECISIONS,
+  overrides: Partial<RecordingDiscovery> = {},
+): OnboardingPlan {
+  return buildOnboardingPlan(dataset, discovery(recordings, overrides), decisions);
 }
 
-function classify(...candidates: PupilCloudRecordingCandidate[]) {
-  return buildSyncPreview(buildDataset(), candidates);
+function group(result: OnboardingPlan, code: string | null): OnboardingParticipant {
+  const found = result.participants.find((entry) => entry.code === code);
+  if (!found) throw new Error(`No group for ${String(code)}`);
+  return found;
 }
 
-describe('buildSyncPreview', () => {
-  it('matches a recording only on an exact participant code, session date and condition', () => {
-    const [item] = classify(candidate({}));
-    expect(item).toMatchObject({
-      category: 'new',
-      reasons: ['exact_match'],
-      match: { childId: 'RL-C-001', participantCode: '007A', sessionId: 'S-1', conditionId: 'S-1:english' },
+function decide(overrides: Partial<OnboardingDecisions>): OnboardingDecisions {
+  return { ...EMPTY_ONBOARDING_DECISIONS, ...overrides };
+}
+
+describe('participant matching by wearer name', () => {
+  it('matches an existing participant only on an identical code', () => {
+    const result = plan(buildStudy(), [found(1, { participantCode: '0123', localDate: '2026-03-11' })]);
+    const entry = group(result, '0123');
+    expect(entry.match).toEqual({ kind: 'existing', childId: 'RL-C-001', code: '0123' });
+    expect(entry.resolution).toEqual({
+      kind: 'existing',
+      childId: 'RL-C-001',
+      code: '0123',
+      manual: false,
     });
-    expect(item && isApprovable(item)).toBe(true);
+    expect(entry.reviewRequired).toBe(false);
+    expect(entry.sessions[0]?.resolution).toEqual({ kind: 'existing', sessionId: 'S-1', manual: false });
+    expect(entry.sessions[0]?.recordings[0]).toMatchObject({ ready: true, safe: true, selected: false });
   });
 
-  it('preserves a twin suffix and never matches the other twin', () => {
-    const [first, second] = classify(
-      candidate({ cloudId: 'a', participantLabel: '007A' }),
-      candidate({ cloudId: 'b', participantLabel: '007B' }),
-    );
-    expect(first?.match?.participantCode).toBe('007A');
-    expect(second?.match?.participantCode).toBe('007B');
+  it('keeps leading zeros: 123 is not 0123', () => {
+    const entry = group(plan(buildStudy(), [found(1, { participantCode: '123' })]), '123');
+    expect(entry.match).toEqual({ kind: 'new', code: '123' });
+    expect(entry.similarCodes).toEqual(['0123']);
+    expect(entry.similarReasons).toEqual(['code_differs_by_leading_zeros']);
+    expect(entry.reviewRequired).toBe(true);
+    expect(entry.resolution).toEqual({ kind: 'needs_review' });
+    expect(entry.sessions[0]?.recordings[0]).toMatchObject({ ready: false, safe: false });
   });
 
-  it('marks a code without its twin suffix as ambiguous, listing both twins', () => {
-    const [item] = classify(candidate({ participantLabel: '007' }));
-    expect(item).toMatchObject({
-      category: 'ambiguous',
-      reasons: ['twin_suffix_missing'],
-      possibleCodes: ['007A', '007B'],
-      match: null,
-    });
-    expect(item && isApprovable(item)).toBe(false);
+  it('distinguishes upper and lower case', () => {
+    const entry = group(plan(buildStudy(), [found(1, { participantCode: '9558a' })]), '9558a');
+    expect(entry.match.kind).toBe('new');
+    expect(entry.similarCodes).toEqual(['9558A']);
+    expect(entry.similarReasons).toEqual(['code_differs_by_case']);
+    expect(entry.resolution.kind).toBe('needs_review');
   });
 
-  it('marks codes that differ by case or by leading zeros as ambiguous', () => {
-    const [byCase, byZeros] = classify(
-      candidate({ cloudId: 'a', participantLabel: '007a' }),
-      candidate({ cloudId: 'b', participantLabel: '12', recordedOn: '2026-12-05' }),
-    );
-    expect(byCase).toMatchObject({
-      category: 'ambiguous',
-      reasons: ['code_differs_by_case'],
-      possibleCodes: ['007A'],
+  it('flags twin suffixes in both directions and never matches them', () => {
+    const twins = datasetOf({
+      participants: [child('RL-C-001', { code: '9558a' }), child('RL-C-002', { code: '9558b' })],
     });
-    expect(byZeros).toMatchObject({
-      category: 'ambiguous',
-      reasons: ['code_differs_by_leading_zeros'],
-      possibleCodes: ['012'],
-    });
-  });
+    const missing = group(plan(twins, [found(1, { participantCode: '9558' })]), '9558');
+    expect(missing.match.kind).toBe('new');
+    expect(missing.similarCodes).toEqual(['9558a', '9558b']);
+    expect(missing.similarReasons).toEqual(['twin_suffix_missing']);
 
-  it('reports an unknown, empty or archived participant as unmatched', () => {
-    const items = classify(
-      candidate({ cloudId: 'a', participantLabel: '999' }),
-      candidate({ cloudId: 'b', participantLabel: null }),
-      candidate({ cloudId: 'c', participantLabel: '020', recordedOn: '2026-12-02' }),
-    );
-    expect(items.map((item) => [item.category, item.reasons])).toEqual([
-      ['unmatched_participant', ['participant_not_found']],
-      ['unmatched_participant', ['participant_label_missing']],
-      ['unmatched_participant', ['participant_not_found']],
+    const single = datasetOf({ participants: [child('RL-C-001', { code: '8282' })] });
+    const added = group(plan(single, [found(1, { participantCode: '8282b' })]), '8282b');
+    expect(added.match.kind).toBe('new');
+    expect(added.similarReasons).toEqual(['twin_suffix_added']);
+
+    // שני התאומים במחקר: כל קוד משויך רק לעצמו.
+    const both = plan(twins, [
+      found(2, { participantCode: '9558a', wearerRef: WEARER_A }),
+      found(3, { participantCode: '9558b', wearerRef: WEARER_B }),
     ]);
+    expect(group(both, '9558a').match).toMatchObject({ kind: 'existing', childId: 'RL-C-001' });
+    expect(group(both, '9558b').match).toMatchObject({ kind: 'existing', childId: 'RL-C-002' });
   });
 
-  it('does not guess a session or a condition', () => {
-    const items = classify(
-      candidate({ cloudId: 'a', recordedOn: null }),
-      candidate({ cloudId: 'b', recordedOn: '2026-11-01' }),
-      candidate({ cloudId: 'c', participantLabel: '012', recordedOn: '2026-12-09' }),
-      candidate({ cloudId: 'd', conditionType: null }),
-      candidate({ cloudId: 'e', participantLabel: '012', recordedOn: '2026-12-05', conditionType: null }),
-    );
-    expect(items.map((item) => [item.category, item.reasons[0]])).toEqual([
-      ['ambiguous', 'recording_date_missing'],
-      ['ambiguous', 'no_session_on_date'],
-      ['ambiguous', 'several_sessions_on_date'],
-      ['ambiguous', 'condition_not_tagged'],
-      ['ambiguous', 'condition_not_tagged'],
-    ]);
+  it('marks a wearer without a valid code as not found ("נבדק לא נמצא")', () => {
+    const result = plan(buildStudy(), [found(1, { participantCode: null, issues: ['wearer_name_invalid'] })]);
+    const [entry] = result.participants;
+    expect(entry?.key).toBe(`wearer:${WEARER_A}`);
+    expect(entry?.match).toEqual({ kind: 'unknown' });
+    expect(entry?.resolution).toEqual({ kind: 'unresolved' });
+    expect(entry?.sessions[0]?.resolution).toEqual({ kind: 'pending_participant' });
+    expect(result.counters.unmatchedParticipants).toBe(1);
   });
 
-  it('recognises a recording that is already linked, and flags differing metadata', () => {
-    const linked = { cloudId: 'cloud-linked', participantLabel: '012', recordedOn: '2026-12-05' };
-    const [same, conflict] = classify(
-      candidate({ ...linked, conditionType: 'fictional_script', durationSeconds: 300.4 }),
-      candidate({ ...linked, conditionType: 'hebrew', durationSeconds: 342, participantLabel: '012A' }),
-    );
-    expect(same).toMatchObject({ category: 'linked', existingRecordingId: 'R-1' });
-    // אותו מזהה פעמיים ברשימה: הפריט השני הוא כפילות, לא סתירה.
-    expect(conflict).toMatchObject({ category: 'duplicate', reasons: ['repeated_in_listing'] });
-
-    const [onlyConflict] = classify(
-      candidate({ ...linked, conditionType: 'hebrew', durationSeconds: 342, participantLabel: '012A' }),
-    );
-    expect(onlyConflict).toMatchObject({
-      category: 'metadata_conflict',
-      reasons: ['participant_differs', 'condition_differs', 'duration_differs'],
-      existingRecordingId: 'R-1',
-    });
+  it('lets an authorised user assign an unmatched group to an existing participant', () => {
+    const recordings = [found(1, { participantCode: null, localDate: '2026-03-11' })];
+    const key = `wearer:${WEARER_A}`;
+    const result = plan(buildStudy(), recordings, decide({ assignments: new Map([[key, 'RL-C-001']]) }));
+    const [entry] = result.participants;
+    expect(entry?.resolution).toEqual({ kind: 'existing', childId: 'RL-C-001', code: '0123', manual: true });
+    expect(entry?.sessions[0]?.resolution).toEqual({ kind: 'existing', sessionId: 'S-1', manual: false });
+    expect(entry?.sessions[0]?.recordings[0]).toMatchObject({ ready: true, manual: true, safe: false });
   });
 
-  it('compares cloud identifiers without regard to letter case, like migration 0006', () => {
-    const linked = { participantLabel: '012', recordedOn: '2026-12-05', conditionType: 'fictional_script' as const };
-    const [upper, repeatedLower] = classify(
-      candidate({ ...linked, cloudId: 'CLOUD-LINKED', durationSeconds: 300 }),
-      candidate({ ...linked, cloudId: 'cloud-Linked', durationSeconds: 300 }),
+  it('flags a code shared by several wearers and waits for confirmation', () => {
+    const recordings = [
+      found(1, { participantCode: '8775', wearerRef: WEARER_A }),
+      found(2, { participantCode: '8775', wearerRef: WEARER_B }),
+    ];
+    const pending = plan(EMPTY_STUDY, recordings);
+    const entry = group(pending, '8775');
+    expect(entry.wearerCount).toBe(2);
+    expect(entry.reviewRequired).toBe(true);
+    expect(entry.resolution).toEqual({ kind: 'needs_review' });
+    expect(pending.counters.possibleDuplicates).toBe(1);
+
+    const confirmed = plan(
+      EMPTY_STUDY,
+      recordings,
+      decide({ confirmedGroups: new Set(['code:8775']), approvedParticipants: new Set(['8775']) }),
     );
-    expect(upper).toMatchObject({ category: 'linked', existingRecordingId: 'R-1' });
-    expect(repeatedLower).toMatchObject({ category: 'duplicate', reasons: ['repeated_in_listing'] });
-    expect(cloudIdKey('AbC-1')).toBe('abc-1');
+    expect(group(confirmed, '8775').resolution).toEqual({ kind: 'create', code: '8775' });
   });
 
-  it('detects a probable duplicate of a reference recorded without a cloud identifier', () => {
-    const [item] = classify(
-      candidate({ participantLabel: '012', recordedOn: '2026-12-05', conditionType: 'hebrew', durationSeconds: 410 }),
-    );
-    expect(item).toMatchObject({
-      category: 'duplicate',
-      reasons: ['matches_existing_recording'],
-      existingRecordingId: 'R-2',
-    });
-  });
-
-  it('allows a further recording of a condition that already has one, and says so', () => {
-    const [item] = classify(
-      candidate({ participantLabel: '012', recordedOn: '2026-12-05', conditionType: 'hebrew', durationSeconds: 95 }),
-    );
-    expect(item).toMatchObject({
-      category: 'new',
-      reasons: ['exact_match', 'condition_has_other_recordings'],
-    });
+  it('never re-creates an archived participant', () => {
+    const entry = group(plan(buildStudy(), [found(1, { participantCode: '020' })]), '020');
+    expect(entry.match).toEqual({ kind: 'archived', code: '020' });
+    expect(entry.resolution).toEqual({ kind: 'blocked', reason: 'participant_archived' });
   });
 });
 
-describe('buildSyncChanges', () => {
-  const candidates = [
-    candidate({ cloudId: 'cloud-a' }),
-    candidate({ cloudId: 'cloud-b', participantLabel: '007B' }),
-    candidate({ cloudId: 'cloud-c', participantLabel: '007' }),
+describe('sessions and recordings', () => {
+  it('groups several recordings of one child and date into one session, in chronological order', () => {
+    const result = plan(EMPTY_STUDY, [
+      found(3, { recordedAt: '2026-03-10T08:40:00Z', localTime: '10:40:00' }),
+      found(1, { recordedAt: '2026-03-10T08:15:30Z' }),
+      found(2, { recordedAt: '2026-03-10T08:20:00Z', localTime: '10:20:00', durationSeconds: 61.5 }),
+      found(4, { recordedAt: '2026-03-17T08:00:00Z', localDate: '2026-03-17', localTime: '10:00:00' }),
+    ]);
+    const entry = group(result, '8775');
+    expect(entry.sessions.map((item) => item.localDate)).toEqual(['2026-03-10', '2026-03-17']);
+    expect(entry.sessions[0]?.recordings.map((item) => item.recording.cloudId)).toEqual([
+      cloudId(1),
+      cloudId(2),
+      cloudId(3),
+    ]);
+    expect(result.counters).toMatchObject({ newRecordings: 4, proposedSessions: 2, newParticipants: 1 });
+  });
+
+  it('keeps an interrupted recording and its continuation as separate, unclassified candidates', () => {
+    const result = plan(EMPTY_STUDY, [
+      found(1, { durationSeconds: 61.5, processing: 'processing' }),
+      found(2, { recordedAt: '2026-03-10T08:17:30Z', localTime: '10:17:30', durationSeconds: 412 }),
+    ]);
+    const candidates = listCandidates(result);
+    expect(candidates).toHaveLength(2);
+    expect(candidates.every((entry) => entry.safe)).toBe(true);
+    // אין שדה תנאי בתוכנית: הסיווג לספר ולשפה נעשה ידנית אחר כך.
+    expect(JSON.stringify(result)).not.toMatch(/condition/i);
+  });
+
+  it('proposes a session for an existing participant without one on that date, after approval only', () => {
+    const recordings = [found(1, { participantCode: '0123', localDate: '2026-03-20' })];
+    const pending = group(plan(buildStudy(), recordings), '0123');
+    expect(pending.sessions[0]?.resolution).toEqual({ kind: 'awaiting_approval', localDate: '2026-03-20' });
+    expect(pending.sessions[0]?.recordings[0]).toMatchObject({ ready: false, safe: true });
+
+    const key = 'code:0123|2026-03-20';
+    const approved = group(plan(buildStudy(), recordings, decide({ approvedSessions: new Set([key]) })), '0123');
+    expect(approved.sessions[0]?.resolution).toEqual({ kind: 'create', localDate: '2026-03-20' });
+  });
+
+  it('requires a manual choice when the participant has several sessions on the date', () => {
+    const recordings = [found(1, { participantCode: '4410', localDate: '2026-03-12' })];
+    const pending = group(plan(buildStudy(), recordings), '4410');
+    expect(pending.sessions[0]?.resolution).toEqual({ kind: 'choose' });
+    expect(pending.sessions[0]?.existingOnDate).toEqual(['S-2', 'S-3']);
+    expect(pending.sessions[0]?.recordings[0]).toMatchObject({ ready: false, safe: false });
+
+    const chosen = group(
+      plan(buildStudy(), recordings, decide({ sessionChoices: new Map([['code:4410|2026-03-12', 'S-3']]) })),
+      '4410',
+    );
+    expect(chosen.sessions[0]?.resolution).toEqual({ kind: 'existing', sessionId: 'S-3', manual: true });
+    expect(chosen.sessions[0]?.recordings[0]).toMatchObject({ ready: true, manual: true });
+  });
+
+  it('does not guess a date: an unknown start needs a manual session, or blocks a new participant', () => {
+    const undated = { recordedAt: null, localDate: null, localTime: null, issues: ['recorded_at_missing' as const] };
+    const existing = group(plan(buildStudy(), [found(1, { participantCode: '0123', ...undated })]), '0123');
+    expect(existing.sessions[0]?.resolution).toEqual({ kind: 'choose' });
+
+    const created = group(
+      plan(EMPTY_STUDY, [found(1, undated)], decide({ approvedParticipants: new Set(['8775']) })),
+      '8775',
+    );
+    expect(created.sessions[0]?.resolution).toEqual({ kind: 'blocked', reason: 'date_unknown' });
+  });
+
+  it('never selects a recording before its participant and session are resolved', () => {
+    const recordings = [found(1)];
+    const selected = decide({ selected: new Set([cloudIdKey(cloudId(1))]) });
+    expect(listCandidates(plan(EMPTY_STUDY, recordings, selected))[0]?.selected).toBe(false);
+
+    const approved = decide({
+      ...selected,
+      approvedParticipants: new Set(['8775']),
+      approvedSessions: new Set(['code:8775|2026-03-10']),
+    });
+    const result = plan(EMPTY_STUDY, recordings, approved);
+    expect(listCandidates(result)[0]?.selected).toBe(true);
+    expect(result.selection).toEqual({ recordings: 1, participants: 1, sessions: 1, manual: 0 });
+  });
+});
+
+describe('repeated synchronisation and project scope', () => {
+  it('treats recordings that already have a reference as synchronised, whatever the letter case', () => {
+    const result = plan(buildStudy(), [
+      found(90, { participantCode: '0123', localDate: '2026-03-11' }),
+      found(91, { participantCode: '020' }),
+    ]);
+    expect(result.participants).toEqual([]);
+    expect(result.others.map((entry) => [entry.state, entry.existingRecordingId])).toEqual([
+      ['synced', 'R-1'],
+      ['synced', 'R-2'],
+    ]);
+    expect(result.counters).toMatchObject({ syncedRecordings: 2, newRecordings: 0 });
+    // גם לאחר בחירה מפורשת, הקלטה מסונכרנת אינה נשלחת שוב.
+    const again = plan(
+      buildStudy(),
+      [found(90, { participantCode: '0123', localDate: '2026-03-11' })],
+      decide({ selected: new Set([cloudIdKey(cloudId(90))]) }),
+    );
+    expect(buildSyncBatches(buildStudy(), again)).toEqual([]);
+  });
+
+  it('keeps trashed recordings and failed reads out of the candidates, and counts them', () => {
+    const result = plan(
+      EMPTY_STUDY,
+      [
+        found(1),
+        found(2, { availability: 'trashed' }),
+        found(3, {
+          retrieval: 'failed',
+          issues: ['fetch_timeout'],
+          participantCode: null,
+          wearerRef: null,
+          recordedAt: null,
+          localDate: null,
+          localTime: null,
+          durationSeconds: null,
+          processing: null,
+          availability: null,
+        }),
+      ],
+      EMPTY_ONBOARDING_DECISIONS,
+      // הפרויקט מונה הקלטה נוספת שלא נבדקה (גילוי חלקי).
+      { projectRecordingCount: 4, complete: false, stopReason: 'time_limit' },
+    );
+    expect(result.others.map((entry) => entry.state)).toEqual(['trashed', 'retrieval_failed']);
+    expect(result.counters).toEqual({
+      projectRecordings: 4,
+      uniqueParticipants: 1,
+      newParticipants: 1,
+      existingParticipants: 0,
+      unmatchedParticipants: 1,
+      proposedSessions: 1,
+      newRecordings: 1,
+      syncedRecordings: 0,
+      unassignedRecordings: 0,
+      needsClarification: 1,
+      possibleDuplicates: 0,
+      retrievalErrors: 2,
+    });
+  });
+
+  it('reports an empty project as empty, not as a failure', () => {
+    const result = plan(EMPTY_STUDY, []);
+    expect(result.participants).toEqual([]);
+    expect(result.counters.projectRecordings).toBe(0);
+    expect(result.counters.retrievalErrors).toBe(0);
+  });
+});
+
+describe('selection', () => {
+  const mixed = () => [
+    found(1, { participantCode: '0123', localDate: '2026-03-11' }), // existing participant and session
+    found(2, { participantCode: '7001', wearerRef: WEARER_B }), // new participant
+    found(3, { participantCode: '123', wearerRef: 'cccccccccccccccc' }), // similar to 0123
+    found(4, { participantCode: '4410', localDate: '2026-03-12', wearerRef: 'dddddddddddddddd' }), // two sessions
+    found(5, { participantCode: null, wearerRef: 'eeeeeeeeeeeeeeee' }), // no valid code
   ];
 
-  function decide(entries: [number, SyncDecision][]) {
-    const preview = buildSyncPreview(buildDataset(), candidates);
-    const decisions = new Map(
-      entries.map(([index, decision]) => [preview[index]?.key ?? '', decision] as const),
-    );
-    return listApprovedKeys(preview, decisions);
-  }
+  it('selects all safe matches only, and approves the participants and sessions they need', () => {
+    const initial = plan(buildStudy(), mixed());
+    const decisions = selectAllSafe(initial, EMPTY_ONBOARDING_DECISIONS);
+    expect([...decisions.selected].sort()).toEqual([cloudIdKey(cloudId(1)), cloudIdKey(cloudId(2))]);
+    expect([...decisions.approvedParticipants]).toEqual(['7001']);
+    expect([...decisions.approvedSessions]).toEqual(['code:7001|2026-03-10']);
 
-  it('creates references only for the items approved individually', () => {
-    const approved = decide([
-      [0, 'approved'],
-      [1, 'rejected'],
-    ]);
-    const plan = buildSyncChanges(buildDataset(), candidates, approved);
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
-    expect(plan.cloudIds).toEqual(['cloud-a']);
-    expect(plan.changes).toEqual({
+    const result = plan(buildStudy(), mixed(), decisions);
+    expect(result.selection).toEqual({ recordings: 2, participants: 1, sessions: 1, manual: 0 });
+    expect(result.counters).toMatchObject({
+      newRecordings: 5,
+      unassignedRecordings: 3,
+      unmatchedParticipants: 3,
+      possibleDuplicates: 1,
+    });
+  });
+
+  it('allows deselecting an individual candidate', () => {
+    const decisions = selectAllSafe(plan(buildStudy(), mixed()), EMPTY_ONBOARDING_DECISIONS);
+    const narrowed = { ...decisions, selected: toggleKey(decisions.selected, cloudIdKey(cloudId(2)), false) };
+    expect(plan(buildStudy(), mixed(), narrowed).selection.recordings).toBe(1);
+    expect(decisions.selected.size).toBe(2);
+  });
+
+  it('updates maps and sets without changing the original', () => {
+    const original = new Map([['a', '1']]);
+    expect(setMapValue(original, 'b', '2')).toEqual(new Map([['a', '1'], ['b', '2']]));
+    expect(setMapValue(original, 'a', null)).toEqual(new Map());
+    expect(original).toEqual(new Map([['a', '1']]));
+  });
+});
+
+describe('buildSyncBatches', () => {
+  it('splits a large selection into requests of at most 25 recordings that stand on their own', () => {
+    const recordings = Array.from({ length: 30 }, (_, index) =>
+      found(index + 1, {
+        cloudId: cloudId(index + 1).toUpperCase(),
+        recordedAt: `2026-03-10T08:${String(index).padStart(2, '0')}:00Z`,
+      }),
+    );
+    const decisions = selectAllSafe(plan(EMPTY_STUDY, recordings), EMPTY_ONBOARDING_DECISIONS);
+    const batches = buildSyncBatches(EMPTY_STUDY, plan(EMPTY_STUDY, recordings, decisions));
+    expect(batches.map((batch) => batch.recordings.length)).toEqual([SYNC_BATCH_LIMIT, 5]);
+    for (const batch of batches) {
+      expect(batch.participants).toEqual([{ ref: 'p1', code: '8775', dyadCode: 'RL-D-001' }]);
+      expect(batch.sessions).toEqual([{ ref: 's1', participant: { ref: 'p1' }, localDate: '2026-03-10' }]);
+      expect(batch.recordings.every((entry) => 'ref' in entry.session && entry.session.ref === 's1' && !entry.manual)).toBe(true);
+    }
+    expect(batches[0]?.recordings[0]?.recordingId).toBe(cloudId(1));
+    // אין בבקשה תנאי, ספר או שפה – ואין בה פרטי Pupil Cloud מלבד מזהה ההקלטה.
+    expect(JSON.stringify(batches)).not.toMatch(/condition|story|language|durationSeconds|recordedAt/i);
+  });
+
+  it('refers to existing participants and sessions by identifier', () => {
+    const recordings = [
+      found(1, { participantCode: '0123', localDate: '2026-03-11' }),
+      found(2, { participantCode: '0123', localDate: '2026-03-25' }),
+    ];
+    const decisions = selectAllSafe(plan(buildStudy(), recordings), EMPTY_ONBOARDING_DECISIONS);
+    const [batch] = buildSyncBatches(buildStudy(), plan(buildStudy(), recordings, decisions));
+    expect(batch).toEqual({
+      participants: [],
+      sessions: [{ ref: 's1', participant: { id: 'RL-C-001' }, localDate: '2026-03-25' }],
       recordings: [
-        {
-          id: 'RL-R-0001',
-          pupilCloudId: 'cloud-a',
-          sessionId: 'S-1',
-          conditionId: 'S-1:english',
-          durationSeconds: 250,
-          availability: 'available',
-          qualityReview: 'not_reviewed',
-          mapping: 'not_started',
-          aoiAnnotation: 'not_started',
-          qualityFlags: [],
-        },
+        { recordingId: cloudId(1), session: { id: 'S-1' }, manual: false },
+        { recordingId: cloudId(2), session: { ref: 's1' }, manual: false },
       ],
     });
-    // אין עדכון של רשומה קיימת.
-    expect(plan.changes.expectedVersions).toBeUndefined();
-  });
-
-  it('never approves an ambiguous item, even when asked to', () => {
-    expect(decide([[2, 'approved']])).toEqual([]);
-    const preview = buildSyncPreview(buildDataset(), candidates);
-    const ambiguousKey = preview[2]?.key ?? '';
-    expect(buildSyncChanges(buildDataset(), candidates, [ambiguousKey])).toEqual({
-      ok: false,
-      reason: 'preview_outdated',
-    });
-  });
-
-  it('saves nothing when nothing was approved', () => {
-    expect(buildSyncChanges(buildDataset(), candidates, [])).toEqual({
-      ok: false,
-      reason: 'nothing_approved',
-    });
-  });
-
-  it('saves nothing when an approved item was linked in the meantime', () => {
-    const approved = decide([[0, 'approved']]);
-    const changed = buildDataset();
-    changed.recordings.push(recording('R-9', 'S-1', 'S-1:english', { pupilCloudId: 'cloud-a' }));
-    expect(buildSyncChanges(changed, candidates, approved)).toEqual({
-      ok: false,
-      reason: 'preview_outdated',
-    });
   });
 });
 
-describe('countCloudLinks', () => {
-  it('counts linked and unlinked references, without archived participants', () => {
-    expect(countCloudLinks(buildDataset())).toEqual({ linked: 1, unlinked: 1 });
+describe('buildOnboardingChanges (demo workspace)', () => {
+  it('creates code-only participants, dated sessions and unclassified references – nothing invented', () => {
+    const recordings = [
+      found(1, { participantCode: '0099' }),
+      found(2, { participantCode: '0099', availability: 'upload_incomplete', durationSeconds: null }),
+    ];
+    const decisions = selectAllSafe(plan(EMPTY_STUDY, recordings), EMPTY_ONBOARDING_DECISIONS);
+    const changes = buildOnboardingChanges(EMPTY_STUDY, plan(EMPTY_STUDY, recordings, decisions));
+
+    const [created] = listChildren(changes.participants ?? []);
+    expect(created).toMatchObject({
+      code: '0099',
+      sex: 'unknown',
+      status: 'registered',
+      registeredOn: null,
+      archivedOn: null,
+    });
+    expect(changes.participants?.filter((entry) => entry.role === 'caregiver')).toHaveLength(1);
+    expect(changes.sessions).toEqual([
+      expect.objectContaining({
+        status: 'completed',
+        experimentDate: '2026-03-10',
+        participation: 'unknown',
+        ageMonths: null,
+        researcherId: null,
+        sequence: 1,
+      }),
+    ]);
+    expect(changes.conditions?.map((condition) => [condition.type, condition.storyId, condition.participation])).toEqual([
+      ['fictional_script', null, 'unknown'],
+      ['hebrew', null, 'unknown'],
+      ['english', null, 'unknown'],
+    ]);
+    expect(changes.recordings?.map((entry) => [entry.pupilCloudId, entry.conditionId, entry.availability, entry.durationSeconds, entry.recordedAt])).toEqual([
+      [cloudId(1), null, 'available', 300, '2026-03-10T08:15:30Z'],
+      [cloudId(2), null, 'pending_transfer', null, '2026-03-10T08:15:30Z'],
+    ]);
+  });
+
+  it('numbers a new session after the existing sessions of the participant', () => {
+    const recordings = [found(1, { participantCode: '0123', localDate: '2026-03-25' })];
+    const decisions = selectAllSafe(plan(buildStudy(), recordings), EMPTY_ONBOARDING_DECISIONS);
+    const changes = buildOnboardingChanges(buildStudy(), plan(buildStudy(), recordings, decisions));
+    expect(changes.participants).toBeUndefined();
+    expect(changes.sessions?.[0]).toMatchObject({ childId: 'RL-C-001', sequence: 2 });
+  });
+
+  it('counts unclassified references and cloud links without archived records', () => {
+    const recordings = [found(1), found(2)];
+    const decisions = selectAllSafe(plan(EMPTY_STUDY, recordings), EMPTY_ONBOARDING_DECISIONS);
+    const changes = buildOnboardingChanges(EMPTY_STUDY, plan(EMPTY_STUDY, recordings, decisions));
+    const after = datasetOf({
+      participants: changes.participants ?? [],
+      sessions: changes.sessions ?? [],
+      conditions: changes.conditions ?? [],
+      recordings: changes.recordings ?? [],
+    });
+    expect(countUnclassifiedRecordings(after)).toBe(2);
+    expect(countCloudLinks(after)).toEqual({ linked: 2, unlinked: 0 });
+    expect(countUnclassifiedRecordings(buildStudy())).toBe(0);
   });
 });
 
-describe('buildDemoCloudListing', () => {
-  const dataset = generateDemoDataset({ referenceDate: '2026-12-18' });
+describe('demo listing and gateways', () => {
+  const REFERENCE_DATE = '2026-12-18';
 
-  it('produces an example of every preview category from the demo data, deterministically', () => {
+  it('covers every onboarding case on the synthetic demo data, and its import leaves no validation issue', async () => {
+    const dataset = generateDemoDataset({ referenceDate: REFERENCE_DATE });
     const listing = buildDemoCloudListing(dataset);
-    expect(buildDemoCloudListing(dataset)).toEqual(listing);
-    const counts = countByCategory(buildSyncPreview(dataset, listing));
-    for (const count of Object.values(counts)) expect(count).toBeGreaterThan(0);
-    // מזהים סינתטיים בלבד.
-    expect(listing.every((item) => item.cloudId.startsWith('demo-'))).toBe(true);
+    const initial = buildOnboardingPlan(dataset, discovery(listing), EMPTY_ONBOARDING_DECISIONS);
+
+    for (const code of DEMO_NEW_PARTICIPANT_CODES) {
+      expect(group(initial, code).match.kind).not.toBe('existing');
+    }
+    expect(group(initial, DEMO_SHARED_WEARER_CODE).wearerCount).toBe(2);
+    expect(initial.others.map((entry) => entry.state)).toEqual(
+      expect.arrayContaining(['synced', 'trashed', 'retrieval_failed']),
+    );
+    expect(initial.participants.some((entry) => entry.match.kind === 'unknown')).toBe(true);
+
+    const decisions = selectAllSafe(initial, EMPTY_ONBOARDING_DECISIONS);
+    const ready = buildOnboardingPlan(dataset, discovery(listing), decisions);
+    expect(ready.selection.recordings).toBeGreaterThan(0);
+
+    const repository = new InMemoryStudyRepository(dataset);
+    await repository.applyChanges(buildOnboardingChanges(dataset, ready));
+    const after = await repository.getDataset();
+    expect(after && validateDataset(after)).toEqual([]);
+    // סנכרון חוזר: אין עוד מה להוסיף מההקלטות שנבחרו.
+    const repeated = buildOnboardingPlan(after ?? dataset, discovery(buildDemoCloudListing(after ?? dataset)), decisions);
+    expect(repeated.selection.recordings).toBe(0);
   });
 
-  it('is empty when there is no data', () => {
-    expect(buildDemoCloudListing(datasetOf())).toEqual([]);
-  });
-});
-
-describe('Pupil Cloud gateways', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('reports the not-configured state without sending any request', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const gateway = new NotConfiguredPupilCloudGateway();
-    expect(gateway.mode).toBe('live');
-    await expect(gateway.getStatus()).resolves.toMatchObject({ connection: 'not_configured' });
-    await expect(gateway.checkConnection()).resolves.toMatchObject({ connection: 'not_configured' });
-    await expect(gateway.listRecordings()).rejects.toMatchObject({ reason: 'not_configured' });
-    await expect(gateway.recordSynchronization([])).rejects.toBeInstanceOf(PupilCloudError);
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('simulates in demo mode and never reports a connection', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const dataset = generateDemoDataset({ referenceDate: '2026-12-18' });
+  it('simulates discovery with progress and never reports the demo as connected', async () => {
+    const dataset = generateDemoDataset({ referenceDate: REFERENCE_DATE });
     const gateway = new MockPupilCloudGateway(new InMemoryStudyRepository(dataset), buildDemoCloudListing);
-    expect(gateway.mode).toBe('demo');
-
-    const checked = await gateway.checkConnection();
-    expect(checked.connection).toBe('simulated');
-    expect(checked.checkedAt).not.toBeNull();
-    expect(await gateway.listRecordings()).toEqual(buildDemoCloudListing(dataset));
-
-    expect((await gateway.getStatus()).lastSyncedAt).toBeNull();
-    await gateway.recordSynchronization(['demo-cloud-0001']);
+    const onProgress = vi.fn();
+    const result = await gateway.discoverRecordings({ onProgress });
+    expect(result.complete).toBe(true);
+    expect(result.projectRecordingCount).toBe(result.recordings.length);
+    expect(onProgress).toHaveBeenCalledWith({ processed: 0, total: result.recordings.length });
+    expect(onProgress).toHaveBeenLastCalledWith({
+      processed: result.recordings.length,
+      total: result.recordings.length,
+    });
+    expect((await gateway.getStatus()).connection).toBe('simulated');
+    await expect(gateway.synchronize({ participants: [], sessions: [], recordings: [] })).rejects.toMatchObject({
+      reason: 'not_enabled',
+    });
+    await gateway.recordSynchronization();
     expect((await gateway.getStatus()).lastSyncedAt).not.toBeNull();
-    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('can simulate an unavailable service for tests', async () => {
+  it('reports a simulated failure as a failure, not as an empty project', async () => {
     const gateway = new MockPupilCloudGateway(new InMemoryStudyRepository(null), buildDemoCloudListing);
     gateway.failNext('unavailable');
-    await expect(gateway.listRecordings()).rejects.toMatchObject({ reason: 'unavailable' });
-    await expect(gateway.listRecordings()).resolves.toEqual([]);
+    await expect(gateway.discoverRecordings()).rejects.toBeInstanceOf(PupilCloudError);
+    expect(await gateway.discoverRecordings()).toMatchObject({ projectRecordingCount: 0, complete: true });
   });
 
-  it('classifies unknown errors without quoting them', () => {
-    expect(toPupilCloudFailure(new PupilCloudError('unauthorized'))).toBe('unauthorized');
-    expect(toPupilCloudFailure(new TypeError('Failed to fetch'))).toBe('unavailable');
-    expect(toPupilCloudFailure(new Error('anything'))).toBe('failed');
+  it('sends nothing when the integration is not configured', async () => {
+    const gateway = new NotConfiguredPupilCloudGateway();
+    expect(gateway.features).toEqual({ connectionTest: false, discovery: false, serverSync: false });
+    expect((await gateway.getStatus()).connection).toBe('not_configured');
+    await expect(gateway.discoverRecordings()).rejects.toMatchObject({ reason: 'not_configured' });
+    await expect(gateway.synchronize({ participants: [], sessions: [], recordings: [] })).rejects.toMatchObject({
+      reason: 'not_configured',
+    });
+    expect(toPupilCloudFailure(new Error('x'))).toBe('failed');
   });
 });

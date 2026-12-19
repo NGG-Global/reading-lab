@@ -66,7 +66,7 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
       interruption_reason: null,
     })),
     recordings: [
-      { id: RECORDING, ...inStudy, session_id: SESSION, condition_id: uuid(5), pupil_cloud_recording_id: null, duration_seconds: 300, availability: 'available', quality_review: 'not_reviewed', mapping_status: 'not_started', aoi_status: 'not_started', quality_flags: [] },
+      { id: RECORDING, ...inStudy, session_id: SESSION, condition_id: uuid(5), pupil_cloud_recording_id: null, duration_seconds: 300, recorded_at: null, availability: 'available', quality_review: 'not_reviewed', mapping_status: 'not_started', aoi_status: 'not_started', quality_flags: [] },
     ],
     questionnaires: [],
     tasks: [],
@@ -376,6 +376,23 @@ describe('SupabaseStudyRepository – saving', () => {
       ]),
     ).rejects.toMatchObject({ reason: 'conflict' });
     expect(tables.participants?.map((row) => row.status)).toEqual(['active', 'active']);
+  });
+
+  it('sends the condition of a recording on every update, so classification can be set or cleared', async () => {
+    const { repository, fake } = setup();
+    const snapshot = await repository.getSnapshot();
+    const [recording] = snapshot.dataset.recordings;
+    if (!recording) throw new Error('fixture has no recording');
+
+    await repository.save([
+      { kind: 'update', entity: 'recording', record: { ...recording, conditionId: null }, expectedVersion: 1 },
+    ]);
+    const [update] = fake.rpcCalls[0]?.args.p_operations as RpcOperation[];
+    expect(update).toMatchObject({ entity: 'recording', kind: 'update', id: RECORDING, version: 1 });
+    expect(update?.values).toHaveProperty('condition_id', null);
+    // מועד ההתחלה מגיע מ-Pupil Cloud בלבד: עדכון אינו שולח אותו.
+    expect(update?.values).not.toHaveProperty('recorded_at');
+    expect(update?.values).not.toHaveProperty('session_id');
   });
 
   it('archives a recording reference instead of deleting it', async () => {

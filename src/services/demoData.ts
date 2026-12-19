@@ -705,6 +705,22 @@ function sessionParticipation(
 }
 
 /** מזהה בדוי בתבנית שאינה דומה למזהה אמיתי של Pupil Cloud. */
+/**
+ * מועד התחלה סינתטי (UTC) ביום המפגש: שעת הפתיחה נגזרת ממספר המפגש, וכל תנאי
+ * וכל הקלטה נוספת מתחילים מאוחר יותר. בשעות אלה התאריך בירושלים זהה לתאריך המפגש.
+ */
+function demoRecordedAt(
+  experimentDate: IsoDate,
+  sessionIndex: number,
+  presentationOrder: number | null,
+  recordingIndex: number,
+): string {
+  const minutes =
+    (6 + (sessionIndex % 5)) * 60 + ((presentationOrder ?? 4) - 1) * 12 + recordingIndex * 5;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${experimentDate}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00Z`;
+}
+
 function demoCloudId(random: SeededRandom): string {
   return `demo-${random.int(0, 0xffffff).toString(16).padStart(6, '0')}`;
 }
@@ -813,17 +829,27 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
         };
         conditions.push(condition);
 
-        for (const recording of conditionPlan.recordings) {
+        conditionPlan.recordings.forEach((recording, recordingIndex) => {
           recordings.push({
             id: code('R', recordings.length + 1, 4),
             pupilCloudId: recording.inCloud ? demoCloudId(random) : null,
             sessionId,
             conditionId: condition.id,
             durationSeconds: recording.durationSeconds,
+            // מועד התחלה רק להקלטה שבענן, ממוקם ביום המפגש ללא שימוש במחולל האקראי –
+            // כך שאר ערכי הדמו אינם משתנים.
+            recordedAt: recording.inCloud
+              ? demoRecordedAt(
+                  sessionPlan.experimentDate,
+                  sessions.length,
+                  conditionPlan.presentationOrder,
+                  recordingIndex,
+                )
+              : null,
             availability: recording.availability,
             ...draftProcessing(recording, daysSinceSession, random),
           });
-        }
+        });
         return condition;
       });
 

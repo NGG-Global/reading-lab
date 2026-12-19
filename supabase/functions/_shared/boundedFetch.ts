@@ -5,7 +5,13 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export type JsonFetchResult =
   | { kind: 'ok'; body: unknown }
-  | { kind: 'http_error'; status: number; retryAfterSeconds: number | null }
+  | {
+      kind: 'http_error';
+      status: number;
+      retryAfterSeconds: number | null;
+      /** Only from `postJson`: the PostgreSQL error code (SQLSTATE) of a Data API error. */
+      errorCode?: string | null;
+    }
   | { kind: 'timeout' }
   | { kind: 'network_error' }
   | { kind: 'malformed' };
@@ -17,6 +23,7 @@ export const MAX_RESPONSE_BYTES = 1_048_576;
 const MAX_RETRY_AFTER_SECONDS = 3600;
 
 class ResponseTooLarge extends Error {}
+
 
 /** Accepts only the delay-seconds form of `Retry-After`. */
 export function parseRetryAfter(value: string | null): number | null {
@@ -32,7 +39,7 @@ async function discardBody(response: Response): Promise<void> {
   }
 }
 
-async function readTextWithLimit(response: Response, maxBytes: number): Promise<string> {
+export async function readTextWithLimit(response: Response, maxBytes: number): Promise<string> {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new ResponseTooLarge();
   if (!response.body) return '';

@@ -30,7 +30,13 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export type JsonFetchResult =
   | { kind: 'ok'; body: unknown }
-  | { kind: 'http_error'; status: number; retryAfterSeconds: number | null }
+  | {
+      kind: 'http_error';
+      status: number;
+      retryAfterSeconds: number | null;
+      /** Only from `postJson`: the PostgreSQL error code (SQLSTATE) of a Data API error. */
+      errorCode?: string | null;
+    }
   | { kind: 'timeout' }
   | { kind: 'network_error' }
   | { kind: 'malformed' };
@@ -42,6 +48,7 @@ export const MAX_RESPONSE_BYTES = 1_048_576;
 const MAX_RETRY_AFTER_SECONDS = 3600;
 
 class ResponseTooLarge extends Error {}
+
 
 /** Accepts only the delay-seconds form of `Retry-After`. */
 export function parseRetryAfter(value: string | null): number | null {
@@ -57,7 +64,7 @@ async function discardBody(response: Response): Promise<void> {
   }
 }
 
-async function readTextWithLimit(response: Response, maxBytes: number): Promise<string> {
+export async function readTextWithLimit(response: Response, maxBytes: number): Promise<string> {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new ResponseTooLarge();
   if (!response.body) return '';
@@ -253,17 +260,23 @@ export function preflightResponse(): Response {
 /** Requests larger than this are rejected without parsing. */
 export const MAX_REQUEST_BYTES = 1024;
 
-/** Reads a small JSON request body; `undefined` when it is missing, too large or invalid. */
-export async function readSmallJsonBody(request: Request): Promise<unknown> {
+/**
+ * Reads a small JSON request body; `undefined` when it is missing, too large or
+ * invalid. The limit is 1 KiB unless a function states a larger one.
+ */
+export async function readSmallJsonBody(
+  request: Request,
+  maxBytes: number = MAX_REQUEST_BYTES,
+): Promise<unknown> {
   const declared = Number(request.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > MAX_REQUEST_BYTES) return undefined;
+  if (Number.isFinite(declared) && declared > maxBytes) return undefined;
   let text: string;
   try {
     text = await request.text();
   } catch {
     return undefined;
   }
-  if (text.length === 0 || new TextEncoder().encode(text).byteLength > MAX_REQUEST_BYTES) {
+  if (text.length === 0 || new TextEncoder().encode(text).byteLength > maxBytes) {
     return undefined;
   }
   try {
@@ -378,18 +391,37 @@ export function checkProject(result: unknown, expectedProjectId: string): Projec
 
 export const PUPIL_CLOUD_API_BASE = 'https://api.cloud.pupil-labs.com/v2';
 
-/** The two documented GET endpoints the connection test uses, and nothing else. */
+/**
+ * The documented GET endpoints the functions use, and nothing else:
+ * the workspace and the project (connection test, discovery, synchronisation), and a
+ * single recording or wearer of the workspace (discovery, synchronisation – only for
+ * recordings the verified project lists). The workspace recordings listing is not
+ * among them and cannot be requested.
+ */
 export type PupilEndpoint =
   | { kind: 'workspace'; workspaceId: string }
-  | { kind: 'project'; workspaceId: string; projectId: string };
+  | { kind: 'project'; workspaceId: string; projectId: string }
+  | { kind: 'recording'; workspaceId: string; recordingId: string }
+  | { kind: 'wearer'; workspaceId: string; wearerId: string };
+
+function checkedUuid(value: string, what: string): string {
+  if (!isUuid(value)) throw new Error(`invalid ${what} identifier`);
+  return value.toLowerCase();
+}
 
 /** Builds the URL of an allowed endpoint. Throws for anything but valid UUIDs. */
 export function pupilEndpointUrl(endpoint: PupilEndpoint): string {
-  if (!isUuid(endpoint.workspaceId)) throw new Error('invalid workspace identifier');
-  const workspace = `/workspaces/${endpoint.workspaceId.toLowerCase()}`;
-  if (endpoint.kind === 'workspace') return PUPIL_CLOUD_API_BASE + workspace;
-  if (!isUuid(endpoint.projectId)) throw new Error('invalid project identifier');
-  return `${PUPIL_CLOUD_API_BASE}${workspace}/projects/${endpoint.projectId.toLowerCase()}`;
+  const workspace = `${PUPIL_CLOUD_API_BASE}/workspaces/${checkedUuid(endpoint.workspaceId, 'workspace')}`;
+  switch (endpoint.kind) {
+    case 'workspace':
+      return workspace;
+    case 'project':
+      return `${workspace}/projects/${checkedUuid(endpoint.projectId, 'project')}`;
+    case 'recording':
+      return `${workspace}/recordings/${checkedUuid(endpoint.recordingId, 'recording')}`;
+    case 'wearer':
+      return `${workspace}/wearers/${checkedUuid(endpoint.wearerId, 'wearer')}`;
+  }
 }
 
 /**
@@ -486,17 +518,23 @@ export interface SupabaseAccessSettings {
   publishableKey: string;
 }
 
+/** Roles of an active study membership (study_members.role). */
+export type StudyRole = 'admin' | 'researcher' | 'viewer';
+
+/** Classification of a study (studies.data_origin); only `study` may hold real data. */
+export type StudyDataOrigin = 'synthetic' | 'imported' | 'study';
+
+export type MembershipFailure =
+  | 'not_authenticated'
+  | 'not_member'
+  | 'not_admin'
+  | 'not_writer'
+  | 'study_archived'
+  | 'membership_check_unavailable';
+
 export type MembershipOutcome =
-  | { ok: true }
-  | {
-      ok: false;
-      reason:
-        | 'not_authenticated'
-        | 'not_member'
-        | 'not_admin'
-        | 'study_archived'
-        | 'membership_check_unavailable';
-    };
+  | { ok: true; role: StudyRole; dataOrigin: StudyDataOrigin }
+  | { ok: false; reason: MembershipFailure };
 
 const HEADER_SAFE = /^[\x21-\x7e]{1,4096}$/;
 const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
@@ -565,7 +603,7 @@ export function readBearerToken(header: string | null): string | null {
   return token;
 }
 
-interface StudyAdminRequest {
+interface StudyAccessRequest {
   settings: SupabaseAccessSettings;
   accessToken: string;
   /** A validated UUID. */
@@ -574,20 +612,22 @@ interface StudyAdminRequest {
   timeoutMs: number;
 }
 
+const STUDY_ROLES: readonly StudyRole[] = ['admin', 'researcher', 'viewer'];
+const DATA_ORIGINS: readonly StudyDataOrigin[] = ['synthetic', 'imported', 'study'];
+
 /**
  * 1. `GET /auth/v1/user` – the session is valid and belongs to a signed-in,
  *    non-anonymous user. Only the user id is read.
  * 2. `study_members` – the caller's own membership in the requested study is active
- *    and has the role `admin`.
- * 3. `studies` – the study is readable and not archived.
+ *    and its role is one of `allowedRoles`.
+ * 3. `studies` – the study is readable and not archived; its data classification is
+ *    returned for the caller to decide on.
  */
-export async function verifyStudyAdmin({
-  settings,
-  accessToken,
-  studyId,
-  fetchFn,
-  timeoutMs,
-}: StudyAdminRequest): Promise<MembershipOutcome> {
+export async function verifyStudyMembership(
+  { settings, accessToken, studyId, fetchFn, timeoutMs }: StudyAccessRequest,
+  allowedRoles: readonly StudyRole[],
+  refusal: 'not_admin' | 'not_writer',
+): Promise<MembershipOutcome> {
   const headers = {
     apikey: settings.publishableKey,
     authorization: `Bearer ${accessToken}`,
@@ -617,11 +657,13 @@ export async function verifyStudyAdmin({
   const [membership] = members.body as unknown[];
   if (members.body.length > 1 || !isJsonObject(membership)) return unavailable;
   if (membership.status !== 'active') return notMember;
-  if (membership.role !== 'admin') return { ok: false, reason: 'not_admin' };
+  const role = STUDY_ROLES.find((candidate) => candidate === membership.role);
+  if (role === undefined) return unavailable;
+  if (!allowedRoles.includes(role)) return { ok: false, reason: refusal };
 
   const studies = await fetchJson(
     fetchFn,
-    `${settings.url}/rest/v1/studies?select=id,archived_at&id=eq.${studyId}`,
+    `${settings.url}/rest/v1/studies?select=id,archived_at,data_origin&id=eq.${studyId}`,
     headers,
     timeoutMs,
   );
@@ -632,7 +674,19 @@ export async function verifyStudyAdmin({
   if (studies.body.length > 1 || !isJsonObject(study) || !isUuid(study.id)) return unavailable;
   if (!sameUuid(study.id, studyId)) return unavailable;
   if (study.archived_at !== null) return { ok: false, reason: 'study_archived' };
-  return { ok: true };
+  const dataOrigin = DATA_ORIGINS.find((candidate) => candidate === study.data_origin);
+  if (dataOrigin === undefined) return unavailable;
+  return { ok: true, role, dataOrigin };
+}
+
+/** The connection test: active administrators only. */
+export function verifyStudyAdmin(request: StudyAccessRequest): Promise<MembershipOutcome> {
+  return verifyStudyMembership(request, ['admin'], 'not_admin');
+}
+
+/** Discovery and synchronisation: members who may change the study's data. */
+export function verifyStudyWriter(request: StudyAccessRequest): Promise<MembershipOutcome> {
+  return verifyStudyMembership(request, ['admin', 'researcher'], 'not_writer');
 }
 
 // ---- supabase/functions/_shared/connectionTest.ts ----------------------------
@@ -743,7 +797,12 @@ export async function handleConnectionTest(
           return finish('error', 'membership_check_unavailable', 503);
         default:
           checks.membership = 'failed';
-          return finish('unauthorized', membership.reason, 403);
+          // verifyStudyAdmin refuses other roles as not_admin; not_writer cannot occur here.
+          return finish(
+            'unauthorized',
+            membership.reason === 'not_writer' ? 'not_admin' : membership.reason,
+            403,
+          );
       }
     }
     checks.membership = 'passed';

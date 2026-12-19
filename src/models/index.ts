@@ -9,6 +9,7 @@ export type * from './protocol';
 export type * from './pupilCloud';
 export type * from './questionnaire';
 export type * from './recording';
+export type * from './recordingOnboarding';
 export type * from './session';
 export type * from './study';
 export type * from './sync';

@@ -1,19 +1,29 @@
+import type { ImportMode } from '../../models';
 import type { ImportPreviewCounts } from '../../services/importPlan';
 import { formatNumber } from '../../utils/format';
 
 interface PreviewCountsProps {
   counts: ImportPreviewCounts;
+  /** אופן הייבוא שנבחר. ברירת המחדל – יצירת נבדקים חדשים. */
+  mode?: ImportMode;
 }
 
 /** סיכום התצוגה המקדימה של הייבוא. */
-export function PreviewCounts({ counts }: PreviewCountsProps) {
+export function PreviewCounts({ counts, mode = 'create' }: PreviewCountsProps) {
   const items: { label: string; value: number; hint: string }[] = [
     { label: 'רשומות תקינות', value: counts.valid, hint: 'שורות עם מספר נבדק תקין' },
-    { label: 'נבדקים חדשים', value: counts.newParticipants, hint: 'אינם קיימים במערכת' },
+    {
+      label: 'נבדקים חדשים',
+      value: counts.newParticipants,
+      hint: mode === 'complete' ? 'אינם קיימים במערכת – לא ייווצרו' : 'אינם קיימים במערכת',
+    },
     {
       label: 'נבדקים קיימים',
       value: counts.existingParticipants,
-      hint: 'הרשומות הקיימות אינן משתנות',
+      hint:
+        mode === 'create'
+          ? 'הרשומות הקיימות אינן משתנות'
+          : 'מספר נבדק זהה בדיוק – יושלם מידע חסר בלבד',
     },
     { label: 'רשומות כפולות', value: counts.duplicates, hint: 'אותו מספר נבדק חוזר בקובץ' },
     { label: 'חסר שדה חובה', value: counts.missingRequired, hint: 'ללא מספר נבדק תקין' },

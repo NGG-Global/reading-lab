@@ -115,6 +115,7 @@ export function recording(
     sessionId,
     conditionId,
     durationSeconds: 300,
+    recordedAt: null,
     availability: 'available',
     qualityReview: 'not_reviewed',
     mapping: 'not_started',

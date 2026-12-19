@@ -88,6 +88,7 @@ erDiagram
         string sessionId FK
         string conditionId FK "nullable"
         decimal durationSeconds "nullable"
+        string recordedAt "nullable"
         enum availability
         enum qualityReview
         enum mapping
@@ -195,9 +196,24 @@ discriminated union on `role`.
 - `pupilCloudId` is an opaque optional string. It is never parsed or rewritten;
   for duplicate detection it is compared without regard to letter case, the
   rule of migration 0006 (unique per study among non-archived references).
-  Recording discovery from Pupil Cloud is not enabled; the synchronisation
-  preview and its matching rules are described in
+  Discovery and synchronisation from Pupil Cloud (Phase 10A) and their
+  matching rules are described in
   [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+- `recordedAt` is the start of the recording exactly as Pupil Cloud reported it
+  (RFC 3339 with an offset), or `null`. It is never rewritten. The local date and
+  start time shown in the interface are derived from it in `Asia/Jerusalem`
+  (`utils/researchTime.ts`); after midnight local time the local date is the next
+  day even when the UTC date is not.
+- **Classification is separate from participant matching.** A recording linked
+  to a verified participant and session but to no condition (`conditionId =
+  null`) is **awaiting book classification** ("ממתינה לסיווג ספר"). That is a
+  valid research record, not an invalid or unusable one. The condition is chosen
+  manually from the three conditions of the recording's own session; nothing
+  assigns it automatically by duration or order, and a condition may have
+  several recordings. A presented condition with no available recording is still
+  reported as a missing expected recording; the row notes how many recordings of
+  the session await classification, so a reviewer can tell an unclassified
+  recording from a missing one.
 
 ### Missing expected recordings
 
@@ -409,15 +425,40 @@ the cell.
 ### Import rules
 
 `buildImportPreview` compares the file with the existing records and changes
-nothing; `buildImportChanges` builds one `DatasetChanges` batch that is applied
-only after explicit confirmation. The rules:
+nothing; `buildCompletionPlan` lists what the file could complete for existing
+participants, also without changing anything; `buildReconciledImport` builds
+one `DatasetChanges` batch (new records from `buildImportChanges` plus the
+chosen completions) that is applied only after explicit confirmation. The
+rules:
 
 - **Codes are strings.** `007`, `0012` and `003a` are kept as written. Twins
   with letter suffixes are two children; no family link is inferred from a code.
-- **Existing participants are never updated.** A row whose code already exists
-  is reported as existing and skipped. A code that appears twice in the file is
+- **Three import modes.** The researcher chooses in the validation step:
+  "יצירת נבדקים חדשים" (the default), "השלמת מידע חסר לנבדקים קיימים" or
+  "יצירה והשלמה". In the default mode a row whose code already exists is
+  reported as existing and skipped. A code that appears twice in the file is
   imported once. A code that differs from another only by leading zeros or
-  letter case is a conflict and is not imported.
+  letter case is a conflict, is not imported and completes nothing.
+- **Completion never overwrites silently (Phase 10A).** Only a row whose code
+  is identical to an existing child's code completes that child. Per field:
+  - an empty stored value is filled: sex `unknown`; the session's
+    `ageMonths` when `null`; the missing parts (story, printed language,
+    position) of the condition of the book's printed language; a completed
+    CDI-III record (no date, no scores) when the child has none;
+  - a different stored value is a **conflict**. The stored value is kept unless
+    the researcher ticks that conflict; the choice is bound to the value shown,
+    so it no longer applies if the stored value changes. Replacing a
+    questionnaire changes its status only;
+  - an identical value is left alone, and "לא", empty or unreadable cells
+    change nothing.
+  Age and books belong to a session, so they are completed only when the child
+  has exactly one session; with none or several, the preview says so and
+  nothing is guessed. Several CDI-III records, or an archived child, are
+  reported and left unchanged. Every replacement is listed again in the
+  confirmation step. Each updated record carries the version it was read at,
+  in the demo as in the database, so a change made in the meantime is never
+  overwritten: nothing is saved, the preview is recomputed and the replacement
+  choices are reset.
 - **Unreadable values stay missing.** An age that is not a positive decimal
   number, an unrecognised sex, book or questionnaire value is stored as `null`
   or `unknown` and the row is flagged for review. An empty numeric cell is
@@ -466,10 +507,12 @@ exports, is available in the demo workspace only.
 
 ### JSON backup
 
-`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 2,
-exportedAt, dataset }`. Version 2 adds the assignee and the child and recording
-links of tasks; a version 1 file is still accepted and its tasks are read
-without links. Restoring validates the whole file against a strict Zod
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 3,
+exportedAt, dataset }`. Version 3 adds `recordedAt` to recordings; version 2
+added the assignee and the child and recording links of tasks. Version 2 and 1
+files are still accepted: their recordings are read with `recordedAt: null`, and
+version 1 tasks without links. A version 2 file that carries `recordedAt` is
+rejected (unknown key). Restoring validates the whole file against a strict Zod
 schema of the permitted model before anything is loaded:
 
 - A file that is not JSON, is not a Reading Lab backup, has another
@@ -574,15 +617,27 @@ These points were decided provisionally and should be confirmed:
 23. **Pupil Cloud matching.** See the open decisions in
     [`pupil-cloud-integration.md`](pupil-cloud-integration.md): uniqueness of
     the Pupil Cloud identifier (migration 0006: archived references excluded,
-    case-insensitive), the status of a synchronised reference, the duration
-    tolerance and the research project.
+    case-insensitive), the status of a synchronised reference and the research
+    project.
 24. **Pupil Cloud connection (Phase 9C).** The study is scoped to the Pupil
     Cloud project `daniel test` by its UUID; the connection test is limited to
-    administrators; a renamed project fails the check. Where the lab records
-    the participant code and the condition in Pupil Cloud is still unknown and
-    blocks recording discovery. See
+    administrators; a renamed project fails the check. See
     [`pupil-connection-test.md`](pupil-connection-test.md) and
     [`pupil-cloud-api.md`](pupil-cloud-api.md).
+25. **Recording onboarding (Phase 10A).** The participant code is the wearer
+    name, read only when it contains a digit; a session created from
+    recordings is `completed` with participation `unknown`; recordings are
+    imported without a condition and classified manually. See the open
+    decisions in [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+26. **Research analysis.** The hypotheses, derived variables, eligibility and
+    exports for JASP are specified in
+    [`research-analysis-specification.md`](research-analysis-specification.md);
+    its section 9 lists the decisions needed before any of it is built.
+27. **CSV completion of existing participants (Phase 10A).** Sex `unknown`
+    counts as empty; age and books are completed only for a child with exactly
+    one session; "כן" creates a completed CDI-III record only when none exists,
+    and replacing a "sent" or "not sent" record with "completed" is a conflict
+    for the researcher to decide; the default mode remains create-only.
 
 ## מילון נתונים
 
@@ -680,8 +735,9 @@ These points were decided provisionally and should be confirmed:
 | `id`              | מחרוזת           | כן   | מזהה ההקלטה המקומי, למשל `RL-R-0310`.                                                                             |
 | `pupilCloudId`    | מחרוזת או `null` | לא   | מזהה ההקלטה ב-Pupil Cloud, אם קיים.                                                                               |
 | `sessionId`       | מחרוזת           | כן   | המפגש שבו בוצעה ההקלטה.                                                                                           |
-| `conditionId`     | מחרוזת או `null` | לא   | תנאי הניסוי שההקלטה שייכת לו. ייתכנו כמה הקלטות לאותו תנאי.                                                       |
+| `conditionId`     | מחרוזת או `null` | לא   | תנאי הניסוי שההקלטה שייכת לו. ייתכנו כמה הקלטות לאותו תנאי. `null` – ממתינה לסיווג ספר (מצב תקין). |
 | `durationSeconds` | מספר או `null`   | לא   | משך ההקלטה בשניות. `null` – לא ידוע.                                                                              |
+| `recordedAt`      | מחרוזת או `null` | לא   | מועד תחילת ההקלטה כפי שדווח ב-Pupil Cloud (RFC 3339 עם היסט). התאריך והשעה המקומיים מחושבים בשעון ישראל. `null` – לא ידוע. |
 | `availability`    | ערך מרשימה       | כן   | זמינות הקובץ: `available` – זמינה, `pending_transfer` – ממתינה להעברה, `missing` – חסר, `corrupted` – פגום.       |
 | `qualityReview`   | ערך מרשימה       | כן   | בקרת איכות: `not_reviewed` – טרם נבדקה, `approved` – אושרה, `requires_review` – דורשת בדיקה, `unusable` – אינה שמישה. |
 | `mapping`         | ערך מרשימה       | כן   | מיפוי: `not_started` – טרם התחיל, `in_progress` – בתהליך, `completed` – הושלם, `failed` – נכשל, `not_applicable` – לא רלוונטי. |

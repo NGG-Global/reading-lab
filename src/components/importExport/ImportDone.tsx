@@ -1,10 +1,14 @@
 import { CircleCheck, Undo2 } from 'lucide-react';
 import { Link } from 'react-router';
-import { formatCount } from '../../utils/format';
+import type { ImportMode } from '../../models';
+import { formatCount, formatNumber } from '../../utils/format';
 import { Button } from '../ui/Button';
 
 interface ImportDoneProps {
   importedCount: number;
+  /** נבדקים קיימים שהושלם להם מידע. */
+  completedCount?: number;
+  mode?: ImportMode;
   /** הרשומות נשמרו במסד הנתונים המשותף. */
   isShared?: boolean;
   /** הייבוא הוא עדיין השינוי האחרון, ולכן ניתן לבטל אותו. */
@@ -17,6 +21,8 @@ interface ImportDoneProps {
 /** סיום האשף: אישור שהייבוא בוצע, ואפשרות לבטל אותו. */
 export function ImportDone({
   importedCount,
+  completedCount = 0,
+  mode = 'create',
   isShared = false,
   canUndo,
   isBusy,
@@ -32,7 +38,16 @@ export function ImportDone({
         <CircleCheck size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
         <p>
           <strong className="font-semibold">הייבוא הושלם.</strong>{' '}
-          {formatCount(importedCount, 'נוסף נבדק אחד', 'נבדקים נוספו')}.{' '}
+          {mode === 'complete'
+            ? null
+            : `${formatCount(importedCount, 'נוסף נבדק אחד', 'נבדקים נוספו')}. `}
+          {mode === 'create'
+            ? null
+            : `${
+                completedCount === 1
+                  ? 'הושלם מידע לנבדק קיים אחד'
+                  : `הושלם מידע ל-${formatNumber(completedCount)} נבדקים קיימים`
+              }. `}
           {isShared
             ? 'מסד הנתונים אישר את השמירה, והרשומות זמינות לכל צוות המחקר.'
             : 'הנתונים מוחזקים בזיכרון הדפדפן בלבד; כדי לשמור אותם יש להוריד גיבוי מלא.'}

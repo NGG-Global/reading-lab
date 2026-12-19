@@ -236,10 +236,15 @@ export function buildRpcChangeSet(
         return { entity: 'condition', ...target, values: conditionValues(operation.record) };
       }
       case 'recording': {
-        const values: Record<string, unknown> = recordingValues(operation.record);
+        // התנאי נשלח תמיד: בעדכון הוא הסיווג הידני (מיגרציה 0007). המפגש ומועד
+        // ההתחלה נקבעים ביצירה בלבד.
+        const values: Record<string, unknown> = {
+          ...recordingValues(operation.record),
+          condition_id: optionalRef(operation.record.conditionId),
+        };
         if (isCreate) {
           values.session_id = ref(operation.record.sessionId);
-          values.condition_id = optionalRef(operation.record.conditionId);
+          values.recorded_at = operation.record.recordedAt;
         }
         affected.recordings.push(target.id);
         return { entity: 'recording', ...target, values };

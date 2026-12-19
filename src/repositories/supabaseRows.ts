@@ -192,7 +192,7 @@ export const COLUMNS = {
   conditions:
     'id, session_id, condition_type, story_id, printed_language, presentation_order, participation, spreads_presented, interruption_reason, version',
   recordings:
-    'id, session_id, condition_id, pupil_cloud_recording_id, duration_seconds, availability, quality_review, mapping_status, aoi_status, quality_flags, archived_at, version',
+    'id, session_id, condition_id, pupil_cloud_recording_id, duration_seconds, recorded_at, availability, quality_review, mapping_status, aoi_status, quality_flags, archived_at, version',
   questionnaires:
     'id, participant_id, session_id, questionnaire_type, questionnaire_version, status, completed_on, vocabulary_score, grammatical_complexity_score, language_use_score, archived_at, version',
   tasks:
@@ -350,6 +350,7 @@ const recordingRow = z.object({
   condition_id: z.string().nullable(),
   pupil_cloud_recording_id: z.string().nullable(),
   duration_seconds: nullableNumber,
+  recorded_at: z.string().nullable(),
   availability,
   quality_review: qualityReview,
   mapping_status: mappingStatus,
@@ -546,6 +547,7 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       sessionId: row.session_id,
       conditionId: row.condition_id,
       durationSeconds: row.duration_seconds,
+      recordedAt: row.recorded_at,
       availability: row.availability,
       qualityReview: row.quality_review,
       mapping: row.mapping_status,
