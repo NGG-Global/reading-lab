@@ -11,8 +11,9 @@ children with Pupil Labs eye tracking.
 > sign-in, no network request. When the build is configured with a Supabase
 > project, researchers sign in with email and password (Phase 7) and work on the
 > study their active membership authorizes: viewers read, researchers create and
-> update, administrators also archive (Phase 8). The database may hold synthetic
-> data only until the security and ethics review has approved real data. See
+> update, administrators also archive (Phase 8). Since 19 December 2026 the
+> database may hold real research data in a study classified `study`, under the
+> approval recorded in `CLAUDE.md` ("Review status"); the repository never does. See
 > [`docs/authentication.md`](./docs/authentication.md) and
 > [`docs/shared-data.md`](./docs/shared-data.md). Pupil Cloud is reached only
 > through a server-side connection test (Phase 9C, a Supabase Edge Function that
@@ -198,7 +199,8 @@ the build is configured (see [Connecting the application](#connecting-the-applic
   [`docs/database-schema.md`](./docs/database-schema.md).
 
 The SQL is run by hand in the Supabase SQL Editor. No key, password or
-connection string belongs in this repository. Use synthetic data only.
+connection string belongs in this repository. Develop and test with synthetic
+data only; real data stays in the Supabase project.
 
 ```bash
 npm run build:supabase-setup   # regenerate supabase/setup.sql after editing a migration
@@ -367,8 +369,12 @@ does not generate source maps.
 The repository is currently public, and a GitHub Pages site is publicly
 reachable. The published files contain no study data: in database mode the data
 is fetched only after sign-in and an active membership, under Row Level Security.
-The database may nevertheless hold synthetic data only until the security and
-ethics review has approved real data, including this hosting arrangement.
+Real research data may be stored in the database since the approval recorded in
+`CLAUDE.md` ("Review status", 19 December 2026), in a study classified `study`
+only. It never enters the repository, the published files, tests or
+screenshots. The one binding restriction of the approval: the system must never
+delete, modify or otherwise harm the original recordings in Pupil Cloud; every
+request to Pupil Cloud is a read (`GET`) made by a server-side Edge Function.
 
 ## Project structure
 

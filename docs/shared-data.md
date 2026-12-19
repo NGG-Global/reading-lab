@@ -11,8 +11,9 @@ described in [`database-schema.md`](database-schema.md); sign-in and access in
 [`authentication.md`](authentication.md). The Hebrew manual acceptance checklist
 is [`acceptance-phase8.md`](acceptance-phase8.md).
 
-> The database may hold **synthetic data only** until the security and ethics
-> review has approved real data. Phase 8 does not change that rule.
+> Since 19 December 2026 the database may hold real research data in a study
+> classified `study`, under the approval recorded in `CLAUDE.md` ("Review
+> status"). Development and tests still use synthetic data only.
 
 ## 1. What changed
 
@@ -260,8 +261,8 @@ In the database workspace:
 3. Create two test accounts with active memberships in the same synthetic study
    (one `researcher`, one `admin`; optionally a `viewer`) and go through
    [`acceptance-phase8.md`](acceptance-phase8.md).
-4. The repository variables for the published site remain unset until the
-   security and ethics review has approved writing from the frontend.
+4. The repository variables for the published site may be set since the
+   approval recorded in `CLAUDE.md` ("Review status", 19 December 2026).
 
 ## 11. Open decisions
 

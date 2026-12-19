@@ -8,11 +8,14 @@ synchronisation** (`pupil-sync-recordings`), the four-step onboarding wizard,
 and manual classification of recordings by condition. The browser still sends
 no request to Pupil Cloud and holds no Pupil Labs token.
 
-> The database may hold synthetic data only until the security and ethics
-> review has approved real data. Synchronisation therefore refuses a study
-> whose `data_origin` is not `study`, on the server and in the interface;
-> discovery (read only) is allowed. Entering a Pupil Labs token and enabling
-> the live connection require the same review.
+> Since 19 December 2026 the live connection may be enabled and real data
+> stored, under the approval recorded in `CLAUDE.md` ("Review status").
+> Synchronisation still refuses a study whose `data_origin` is not `study`, on
+> the server and in the interface; discovery (read only) is allowed in any
+> study. **Binding: the system never deletes, modifies or otherwise harms the
+> original recordings in Pupil Cloud.** Every Pupil Cloud request is a `GET`
+> made by an Edge Function; there is no create, update, delete or upload
+> request, and a bundle test fails if one appears.
 
 Related documents: [`pupil-cloud-api.md`](pupil-cloud-api.md) (the official API
 and the endpoints used), [`pupil-connection-test.md`](pupil-connection-test.md)

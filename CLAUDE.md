@@ -23,8 +23,9 @@ create and update, administrators also archive, each save one transaction with
 optimistic locking. Read `docs/authentication.md` before changing anything under
 `src/components/auth/` or the build configuration, and `docs/shared-data.md`
 before changing the Supabase repositories, the provider's save path or the
-forms. The database may hold synthetic data only until the security and ethics
-review has approved real data.
+forms. Since 19 December 2026 the database may hold real research data in a
+study classified `study` (see "Review status" under "Incremental development
+strategy"); the repository never holds any.
 
 Phase 9B adds the recordings workspace (`#/recordings`) and the integrations
 page (`#/integrations`). It works without any connection to Pupil Cloud: the
@@ -50,8 +51,9 @@ onboarding wizard on the integrations page, migration 0007
 recordings by condition in the recordings workspace. The participant code is
 the Pupil Cloud **wearer name**; recordings are linked to a participant and
 session first and classified by book and language manually afterwards.
-Synchronisation saves only into a study classified `study`; the current study
-is synthetic, so import stays blocked until the security and ethics review.
+Synchronisation saves only into a study classified `study`; the team
+reclassifies a study by hand (`docs/pupil-recording-sync-setup.md`, section ח),
+and import stays blocked in a study classified `synthetic`.
 Read `docs/pupil-cloud-integration.md` and `docs/pupil-recording-sync-setup.md`
 before changing the discovery, the synchronisation or the wizard. Phase 10A
 also lets the CSV import complete missing information of existing participants
@@ -63,7 +65,8 @@ the participant card, the model `PageTurnCoding`, migration 0008
 (`page_turn_codings`) and backup version 4. It stores what a coder observed in
 the fictional-script book and derives `hebrew_consistent` on screen only;
 eligibility and exports are not built. It was developed on synthetic data and
-mocks only, and migration 0008 has not been run on the Supabase project. Read
+mocks only; the project owner reported running migration 0008 on the Supabase
+project. Read
 `docs/data-model.md` ("Page-turn coding") and section 4 of
 `docs/research-analysis-specification.md` before changing it.
 
@@ -490,9 +493,10 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   `npm run test:db`. Tests use synthetic fixtures and roll back.
 - The frontend reaches Supabase only through `createSupabaseServices` with the
   publishable key, under Row Level Security; it writes only through
-  `save_study_changes`. Setting the repository variables for the published
-  site, storing real data, or relaxing the Content-Security-Policy further
-  requires the security and ethics review noted under Phase 7.
+  `save_study_changes`. The published site may be a configured build and the
+  database may hold real data under the approval recorded in "Review status";
+  relaxing the Content-Security-Policy further requires an explicit decision of
+  the project owner.
 
 ### Edge Functions (Phases 9C and 10A)
 
@@ -598,8 +602,10 @@ path GitHub Pages reports). Reference public assets with a leading slash in
 These rules are binding in the current phase. Changing any of them requires an
 explicit decision by the research team, not a code change alone.
 
-1. **No real participant information and no real research data** anywhere:
-   source, tests, fixtures, screenshots, commit messages, issues.
+1. **No real participant information and no real research data** anywhere in
+   the repository or around it: source, tests, fixtures, screenshots, commit
+   messages, issues, and conversations with AI assistants. Real data lives only
+   in the Supabase project and in Pupil Cloud.
 2. **All mock participants are fictional.** They are generated algorithmically in
    `src/services/demoData.ts` and identified by codes only. The participant
    models deliberately have no name, birth date, contact, address or free-text
@@ -634,20 +640,28 @@ explicit decision by the research team, not a code change alone.
    committed, placed in a GitHub variable, the frontend or a table, or pasted
    into a chat; `.env*` files are git-ignored. Never ask users to paste a
    token into the frontend, and never add a request from the browser to
-   Pupil Cloud. Entering the token and enabling the integration on a real
-   project require the security and ethics review. Revised for Phase 10A:
-   the Edge Functions may read recording metadata of the authorized project
-   and the wearer name as the participant code, and save references to the
-   study, which requires the study to be classified `study` (only after the
-   review). Any download of recordings, video, audio, gaze or fixation data is
-   not part of 10A.
+   Pupil Cloud. Revised for Phase 10A: the Edge Functions may read recording
+   metadata of the authorized project and the wearer name as the participant
+   code, and save references to the study, which requires the study to be
+   classified `study`. Any download of recordings, video, audio, gaze or
+   fixation data is not part of 10A. Revised on 19 December 2026: the token may
+   be entered and the integration enabled on the real project (see "Review
+   status"). **Binding: nothing may delete, modify or otherwise harm the
+   original recordings in Pupil Cloud.** Every request to Pupil Cloud is a
+   `GET` (`fetchJson`, `supabase/functions/_shared/boundedFetch.ts`); never add
+   a create, update, delete or upload request to Pupil Cloud, from the server
+   or the browser.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
-9. **Database: synthetic data only.** The frontend-only restriction was revised
-   by the project owner for the Supabase integration; all other rules stand. A Supabase project may hold synthetic data only (`studies.data_origin
-   = 'synthetic'`) until the security and ethics review has approved real data.
-   No database password, service-role key or other secret is ever committed,
-   pasted into a chat, or placed in frontend code.
+9. **Database: real data only in a study classified `study`.** The
+   frontend-only restriction was revised by the project owner for the Supabase
+   integration, and on 19 December 2026 for real data (see "Review status");
+   all other rules stand. Real research data is stored only in a study whose
+   `data_origin` is `study`; the team sets that by hand, never code. Synthetic
+   and test records belong in a separate study classified `synthetic`, so they
+   cannot mix with research data. No database password, service-role key or
+   other secret is ever committed, pasted into a chat, or placed in frontend
+   code.
 
 In the demo workspace the UI always shows a demo-mode indicator in the header and
 a data-origin notice (`DataOriginNotice`) on every page that displays records:
@@ -776,8 +790,8 @@ or analysis exports.
   participant identifiers as text (leading zeros and twin suffixes kept).
 - Until a phase changes them deliberately, the existing rules stand: no
   attention metrics or eye-tracking measures on screen, no questionnaire
-  scoring, and no download of gaze or fixation data without the security and
-  ethics review.
+  scoring, and no download of gaze or fixation data until a phase introduces it
+  deliberately with an explicit decision of the project owner.
 
 ## Testing
 
@@ -889,7 +903,7 @@ cannot be verified that way, it is not ready.
 - **Live paths are off by default** and fail closed when unconfigured
   (`NotConfiguredPupilCloudGateway`, `PUPIL_INTEGRATION_ENABLED`). A feature
   that would read new data from Pupil Cloud is built against mocks and stays
-  disabled until the review approves it.
+  disabled until the project owner enables it.
 - **Synthetic identifiers only:** participant codes from the generator or
   written by hand in tests, and UUIDs that are visibly synthetic. Never copy an
   identifier, code, count or file from the real project into the repository.
@@ -925,8 +939,6 @@ membership-based access, and role-based shared editing through
 `save_study_changes`, tested against mocks and a local PostgreSQL only.
 Migration 0004 must be run on the Supabase project (`docs/supabase-setup.md`,
 section 11) and the two-account checklist in `docs/acceptance-phase8.md` passed.
-Both phases must pass the security and ethics review before the repository
-variables are set for the published site, and before any real data is stored.
 Phase 9B was implemented on the same branch; migration 0005 must be run on the
 Supabase project (`docs/supabase-setup.md`, section 12). Phase 9C added the
 connection test and migration 0006; neither has been deployed or run on the
@@ -936,31 +948,43 @@ connection test has since succeeded against the real project. Phase 10A added
 discovery, synchronisation and migration 0007 (`docs/pupil-recording-sync-setup.md`);
 the project owner reported running migration 0007 on the Supabase project.
 Importing real recordings requires the study to be reclassified `study`, which
-requires the same review. Phase 11 added page-turn coding and migration 0008,
-built on synthetic data and mocks only; 0008 has not been run on the Supabase
-project (`docs/supabase-setup.md`, section 15) and must run before a configured
-Phase 11 build is used, because that build reads `page_turn_codings`. The
-current `rls-tests.sql` assumes all eight migrations.
+the team does by hand. Phase 11 added page-turn coding and migration 0008,
+built on synthetic data and mocks only; the project owner reported running
+0008 on the Supabase project on 19 December 2026 (`docs/supabase-setup.md`,
+section 15). A configured build of Phase 11 or later reads `page_turn_codings`
+and cannot load the study without it. The current `rls-tests.sql` assumes all
+eight migrations.
 
-**Review status (19 December 2026, corrected).** The security and ethics
-review has **not** been confirmed. An earlier note in this file, written the
-same day, recorded an approval to connect the published site to the Supabase
-project; the project owner has since stated that the review is not yet
-confirmed, and that note is withdrawn. The research team handles the
-institutional approval separately. Until it confirms in writing that the
-approval covers this architecture:
+**Review status (19 December 2026, updated).** Earlier the same day this file
+recorded that the security and ethics review had not been confirmed. The
+project owner has since reported a final approval by the head of the lab to
+make the interface live and working with real research data. The repository
+holds no copy of the approval; institutional approvals that apply to the study
+remain the responsibility of the research team. Accordingly:
 
-- the published site stays a demo-only build: the two repository variables
-  stay unset;
-- the live Pupil Cloud integration stays disabled: the Edge Function secret
-  `PUPIL_INTEGRATION_ENABLED` is not `true`, and no Pupil Labs token is entered
-  for a real project;
+- the published site may be a configured build (the two repository variables
+  set), and real research data may be stored in the Supabase project, in a
+  study classified `study` only;
+- the live Pupil Cloud integration may be enabled (`PUPIL_INTEGRATION_ENABLED`
+  is `true`, the Pupil Labs token is entered as an Edge Function secret only);
+- **the one restriction of the approval is binding: the system must never
+  delete, modify or otherwise harm the original recordings in Pupil Cloud.**
+  It holds because the browser never calls Pupil Cloud (the
+  Content-Security-Policy allows only the site and the Supabase project), the
+  token exists only in the Edge Function secrets, every Pupil Cloud request is
+  a `GET` (`fetchJson`, `supabase/functions/_shared/boundedFetch.ts`), and
+  `scripts/edge-functions.test.mjs` fails on any `PUT`, `PATCH` or `DELETE`
+  method or any write call other than `save_study_changes`. Keep it that way,
+  and create the token in an account with the lowest workspace role that can
+  read (Viewer, `docs/pupil-edge-functions-setup.md`, section ה);
 - no code, migration, function or script changes a study's `data_origin`
   (the database refuses it through the API, `private.guard_study`, test 618 in
-  `rls-tests.sql`); reclassifying the study is a manual decision of the team
-  after the approval;
-- development continues on synthetic data and mocked responses only (see
-  "Developing without real data" below).
+  `rls-tests.sql`); reclassifying a study is a manual step of the team;
+- everything else stands: no real data in the repository, tests, fixtures,
+  screenshots, commit messages, issues or conversations with AI assistants;
+  development and tests on synthetic data and mocked responses only (see
+  "Developing without real data" below); manual deployment of SQL and Edge
+  Functions.
 
 Merging a phase into `main` still requires an explicit instruction. A
 configured build of Phase 10A may be published only after migration 0007 has

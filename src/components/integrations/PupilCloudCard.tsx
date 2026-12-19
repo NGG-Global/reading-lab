@@ -402,7 +402,7 @@ export function PupilCloudCard() {
             {reasonText ? <p className="mt-1">{reasonText}</p> : null}
             <p className="mt-1">
               החיבור פועל דרך שירותים מאובטחים בצד השרת (Supabase Edge Functions) בלבד, ומופעל
-              לאחר סקירת האבטחה והאתיקה. עד אז לא נשלחת אף בקשה ל-Pupil Cloud.
+              בהגדרות השרת. עד אז לא נשלחת אף בקשה ל-Pupil Cloud.
             </p>
           </div>
         ) : null}

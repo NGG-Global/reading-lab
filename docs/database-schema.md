@@ -38,11 +38,13 @@ the schema implements is described in [`data-model.md`](data-model.md).
 - **Phase 11 adds raw page-turn coding (H3)** (migration 0008; see
   [below](#page-turn-coding-migration-0008)): one table, its policies, grants,
   triggers and audit, and two entity branches in `save_study_changes`. No
-  existing row is changed. Built and tested on synthetic data only; it has not
-  been run on the Supabase project.
-- **Synthetic data only.** Every study is created with `data_origin =
-  'synthetic'`, and the API cannot change that value. Real research data requires
-  the security and ethics review named in `CLAUDE.md`.
+  existing row is changed. Built and tested on synthetic data only; the project
+  owner reported running it on the Supabase project on 19 December 2026.
+- **Real data only in a study classified `study`.** Every study is created with
+  `data_origin = 'synthetic'`, and the API cannot change that value; the team
+  reclassifies a study by hand in the SQL Editor. Real research data may be
+  stored since the approval recorded in `CLAUDE.md` ("Review status"), in a
+  study classified `study` only.
 
 ## Files
 

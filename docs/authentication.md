@@ -6,12 +6,11 @@ The database it relies on is described in [`database-schema.md`](database-schema
 the manual setup steps (Hebrew) are in [`supabase-setup.md`](supabase-setup.md),
 section 10.
 
-> **Status.** Implemented on a development branch for review. The database may
-> hold synthetic data only (`studies.data_origin = 'synthetic'`) until the
-> security and ethics review required by `CLAUDE.md` has approved real data.
-> Since Phase 8, researchers and administrators also write to the database
-> ([`shared-data.md`](shared-data.md)); writing from the published site requires
-> the same review.
+> **Status.** Since 19 December 2026 the database may hold real research data
+> in a study classified `study`, and the published site may be a configured
+> build, under the approval recorded in `CLAUDE.md` ("Review status"). Since
+> Phase 8, researchers and administrators also write to the database
+> ([`shared-data.md`](shared-data.md)).
 
 ## 1. Application modes
 

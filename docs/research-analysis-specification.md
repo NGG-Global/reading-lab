@@ -192,7 +192,9 @@ number on screen and in a file can never differ.
   introduces print attention changes them deliberately, with tests, not as a
   side effect.
 - Privacy rule 7: downloading gaze or fixation data from Pupil Cloud is not part
-  of Phase 10A and requires the security and ethics review.
+  of Phase 10A; a later phase introduces it deliberately, with an explicit
+  decision of the project owner, and never changes or deletes anything in Pupil
+  Cloud.
 - The published site may never contain real research data or these exports.
 
 ## 8. Suggested order of later phases
