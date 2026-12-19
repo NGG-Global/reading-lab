@@ -67,6 +67,22 @@ export type ImportedBook =
   | { kind: 'unrecognized' }
   | { kind: 'book'; storyId: string | null; printedLanguage: 'hebrew' | 'english' | null };
 
+/**
+ * אופן הייבוא: יצירת נבדקים חדשים בלבד, השלמת מידע חסר לנבדקים קיימים בלבד, או
+ * שניהם באצווה אחת.
+ */
+export type ImportMode = 'create' | 'complete' | 'both';
+
+/** שדה של נבדק/ת קיים/ת שהקובץ יכול להשלים. */
+export type CompletionField = 'sex' | 'ageMonths' | 'firstBook' | 'secondBook' | 'questionnaire';
+
+/** סיבה לכך שחלק מהשורה של נבדק/ת קיים/ת אינו מושלם. */
+export type CompletionNote =
+  | 'participant_archived'
+  | 'no_session'
+  | 'several_sessions'
+  | 'several_questionnaires';
+
 /** מצב השאלון כפי שעולה מהקובץ. `unknown` – התא ריק או שלא זוהה. */
 export type ImportedQuestionnaire = 'completed' | 'not_completed' | 'unknown';
 

@@ -53,7 +53,10 @@ session first and classified by book and language manually afterwards.
 Synchronisation saves only into a study classified `study`; the current study
 is synthetic, so import stays blocked until the security and ethics review.
 Read `docs/pupil-cloud-integration.md` and `docs/pupil-recording-sync-setup.md`
-before changing the discovery, the synchronisation or the wizard.
+before changing the discovery, the synchronisation or the wizard. Phase 10A
+also lets the CSV import complete missing information of existing participants
+by exact code, with an explicit choice for every conflicting value (see
+"Import, export and backup" below and `docs/data-model.md`).
 
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
@@ -337,8 +340,9 @@ backup"). The points below are binding.
 - **Files stay local.** Files are read with `utils/files.ts` and written with
   `utils/download.ts` (an in-memory `Blob`). No file is uploaded or stored in
   the browser. In the database workspace, only the validated, allowlisted
-  records of the preview are saved to the study, after a second explicit
-  confirmation, in one all-or-nothing call; export and backup stay demo only.
+  records and completions of the preview are saved to the study, after a second
+  explicit confirmation, in one all-or-nothing call; export and backup stay
+  demo only.
 - **Allowlist only.** Importable fields are listed in
   `services/importFields.ts`. A column that is not mapped to one of them is
   never read. Do not add free-text, name, contact or researcher-name fields.
@@ -350,14 +354,28 @@ backup"). The points below are binding.
   and are flagged for review. Imported sessions and registrations have no date
   (`experimentDate` and `registeredOn` are nullable). Import creates no
   recordings and infers neither participation nor family links.
-- **Nothing is overwritten.** Import only adds records; existing participants,
-  duplicates within the file and ambiguous codes are reported and skipped.
-  Nothing is saved before explicit confirmation, and cancelling leaves the
-  dataset untouched.
+- **Nothing is overwritten silently.** The researcher chooses the import mode
+  in the validation step (`ImportMode`, `services/importReconciliation.ts`):
+  create new participants (the default: existing participants are reported and
+  skipped), complete missing information of existing participants, or both in
+  one save. Completion matches an existing child only on an identical code
+  (preview status `existing`); duplicates and ambiguous codes are skipped. An
+  empty stored value (`null`, sex `unknown`, a missing book part, no
+  questionnaire) is filled; a different stored value is a conflict that keeps
+  the stored value unless the researcher ticks it, conflict by conflict. The
+  choice is bound to the value shown (the key includes it). Age and books are
+  completed only when the child has exactly one session, a completed CDI-III is
+  created only when none exists, and archived children are never changed. Every
+  replacement is listed again in the confirmation, and every updated record is
+  saved with the version of the snapshot shown (`expectedVersions`; the demo
+  provider checks it too); a conflict saves nothing and returns to validation
+  with the choices reset. Nothing is saved before explicit confirmation, and
+  cancelling leaves the dataset untouched.
 - **Pipeline:** `parseCsv` → `suggestMapping`/`validateMapping` →
-  `buildImportPreview` (pure, changes nothing) → `buildImportChanges` →
-  `useStudyData().importChanges`. Row values are validated with Zod in
-  `services/importRows.ts`.
+  `buildImportPreview` (pure, changes nothing) → `buildCompletionPlan` (pure)
+  → `buildReconciledImport` (`buildImportChanges` for new records plus the
+  chosen completions) → `useStudyData().importChanges`. Row values are
+  validated with Zod in `services/importRows.ts`.
 - **CSV output** goes through `toCsv` (`services/csv.ts`): UTF-8 byte order
   mark, CRLF, and formula neutralisation of every text cell. Never build CSV
   text by hand. The recordings workspace exports the rows shown
@@ -755,7 +773,12 @@ or analysis exports.
   `participantsPage.test.tsx`; assert on the repository as well as the screen.
 - Import, export and backup rules are covered in `importExport.test.ts`
   (services) and `importExportPage.test.tsx` (wizard, downloads, restore,
-  unexported-change warnings). Test files are built as strings in the test
+  unexported-change warnings). Completing existing participants (exact codes,
+  fill versus conflict, default keep, per-conflict replacement, stale choices,
+  one-session and one-questionnaire rules, archived children, versions) is in
+  `importReconciliation.test.ts`, the wizard in `importExportPage.test.tsx` and
+  the versioned save against another researcher's change in
+  `sharedEditing.test.tsx`. Test files are built as strings in the test
   source; never add `.csv` or `.json` data files. When a rule about ignored
   columns changes, keep the tests that search the preview, the dataset and
   every export for the ignored content.
@@ -831,7 +854,7 @@ branch for review. Nothing is merged automatically.
 | 8     | Shared research data: role-based writes, versions, synchronisation, tasks | In review |
 | 9B    | Recordings workspace, integrations page, sync preview (no live connection) | In review |
 | 9C    | Pupil Cloud API discovery, server-side connection test, migration 0006   | In review |
-| 10A   | Recording discovery, metadata synchronisation, onboarding wizard, manual classification, migration 0007 | In review |
+| 10A   | Recording discovery, metadata synchronisation, onboarding wizard, manual classification, migration 0007, CSV completion of existing participants | In review |
 | 10B   | Video review of recordings                                              | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
@@ -898,6 +921,9 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `unknown`; the 2,000-recording limit; discovery and synchronisation times kept
   in memory only; researchers (not only administrators) may discover and import
   (see `docs/pupil-cloud-integration.md`, section 9).
+- CSV completion (Phase 10A): sex `unknown` treated as empty, age and books
+  completed only for a child with exactly one session, and the questionnaire
+  rule (see `docs/data-model.md`, open question 27).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

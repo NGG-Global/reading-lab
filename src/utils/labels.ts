@@ -2,6 +2,8 @@ import type {
   AoiAnnotationStatus,
   AttentionKey,
   BackupErrorCode,
+  CompletionField,
+  CompletionNote,
   ConditionType,
   CounterbalancingOrder,
   DataIssueCode,
@@ -9,6 +11,7 @@ import type {
   ImportField,
   ImportFileErrorCode,
   ImportIssueCode,
+  ImportMode,
   ImportRowStatus,
   InterruptionReason,
   MappingErrorCode,
@@ -424,6 +427,50 @@ export const IMPORT_ROW_STATUS_LABELS: Record<ImportRowStatus, string> = {
   duplicate: 'כפול בקובץ – לא ייובא',
   conflict: 'קוד לא חד-משמעי – לא ייובא',
   invalid: 'לא תקין – לא ייובא',
+};
+
+/** תווית שורה כאשר אופן הייבוא כולל השלמת מידע לנבדקים קיימים. */
+export const IMPORT_ROW_STATUS_LABELS_WITH_COMPLETION: Partial<Record<ImportRowStatus, string>> = {
+  existing: 'נבדק קיים – השלמת מידע חסר',
+};
+
+/** תווית שורה של נבדק/ת חדש/ה כאשר נבחרה השלמה בלבד. */
+export const IMPORT_ROW_STATUS_LABELS_COMPLETION_ONLY: Partial<Record<ImportRowStatus, string>> = {
+  ready: 'נבדק חדש – לא ייווצר',
+  review: 'נבדק חדש – לא ייווצר',
+  existing: 'נבדק קיים – השלמת מידע חסר',
+};
+
+export const IMPORT_MODE_LABELS: Record<ImportMode, { label: string; description: string }> = {
+  create: {
+    label: 'יצירת נבדקים חדשים',
+    description: 'נבדקים שאינם קיימים במערכת ייווצרו. נבדקים קיימים אינם משתנים.',
+  },
+  complete: {
+    label: 'השלמת מידע חסר לנבדקים קיימים',
+    description:
+      'שדות ריקים של נבדקים קיימים יושלמו מהקובץ, לפי התאמה מדויקת של מספר הנבדק. לא ייווצרו נבדקים.',
+  },
+  both: {
+    label: 'יצירה והשלמה',
+    description: 'נבדקים חדשים ייווצרו, ושדות ריקים של נבדקים קיימים יושלמו – בשמירה אחת.',
+  },
+};
+
+export const COMPLETION_FIELD_LABELS: Record<CompletionField, string> = {
+  sex: 'מין',
+  ageMonths: 'גיל בחודשים במפגש',
+  firstBook: 'ספר ראשון',
+  secondBook: 'ספר שני',
+  questionnaire: 'שאלון CDI-III',
+};
+
+export const COMPLETION_NOTE_LABELS: Record<CompletionNote, string> = {
+  participant_archived: 'הנבדק/ת בארכיון – המידע לא יושלם.',
+  no_session: 'לא רשום מפגש – הגיל והספרים לא יושלמו.',
+  several_sessions:
+    'רשומים כמה מפגשים – הגיל והספרים לא יושלמו, משום שלא ידוע לאיזה מפגש הם שייכים.',
+  several_questionnaires: 'רשומים כמה שאלוני CDI-III – מצב השאלון לא יושלם.',
 };
 
 export const BACKUP_ERROR_LABELS: Record<BackupErrorCode, string> = {

@@ -425,15 +425,40 @@ the cell.
 ### Import rules
 
 `buildImportPreview` compares the file with the existing records and changes
-nothing; `buildImportChanges` builds one `DatasetChanges` batch that is applied
-only after explicit confirmation. The rules:
+nothing; `buildCompletionPlan` lists what the file could complete for existing
+participants, also without changing anything; `buildReconciledImport` builds
+one `DatasetChanges` batch (new records from `buildImportChanges` plus the
+chosen completions) that is applied only after explicit confirmation. The
+rules:
 
 - **Codes are strings.** `007`, `0012` and `003a` are kept as written. Twins
   with letter suffixes are two children; no family link is inferred from a code.
-- **Existing participants are never updated.** A row whose code already exists
-  is reported as existing and skipped. A code that appears twice in the file is
+- **Three import modes.** The researcher chooses in the validation step:
+  "יצירת נבדקים חדשים" (the default), "השלמת מידע חסר לנבדקים קיימים" or
+  "יצירה והשלמה". In the default mode a row whose code already exists is
+  reported as existing and skipped. A code that appears twice in the file is
   imported once. A code that differs from another only by leading zeros or
-  letter case is a conflict and is not imported.
+  letter case is a conflict, is not imported and completes nothing.
+- **Completion never overwrites silently (Phase 10A).** Only a row whose code
+  is identical to an existing child's code completes that child. Per field:
+  - an empty stored value is filled: sex `unknown`; the session's
+    `ageMonths` when `null`; the missing parts (story, printed language,
+    position) of the condition of the book's printed language; a completed
+    CDI-III record (no date, no scores) when the child has none;
+  - a different stored value is a **conflict**. The stored value is kept unless
+    the researcher ticks that conflict; the choice is bound to the value shown,
+    so it no longer applies if the stored value changes. Replacing a
+    questionnaire changes its status only;
+  - an identical value is left alone, and "לא", empty or unreadable cells
+    change nothing.
+  Age and books belong to a session, so they are completed only when the child
+  has exactly one session; with none or several, the preview says so and
+  nothing is guessed. Several CDI-III records, or an archived child, are
+  reported and left unchanged. Every replacement is listed again in the
+  confirmation step. Each updated record carries the version it was read at,
+  in the demo as in the database, so a change made in the meantime is never
+  overwritten: nothing is saved, the preview is recomputed and the replacement
+  choices are reset.
 - **Unreadable values stay missing.** An age that is not a positive decimal
   number, an unrecognised sex, book or questionnaire value is stored as `null`
   or `unknown` and the row is flagged for review. An empty numeric cell is
@@ -608,6 +633,11 @@ These points were decided provisionally and should be confirmed:
     exports for JASP are specified in
     [`research-analysis-specification.md`](research-analysis-specification.md);
     its section 9 lists the decisions needed before any of it is built.
+27. **CSV completion of existing participants (Phase 10A).** Sex `unknown`
+    counts as empty; age and books are completed only for a child with exactly
+    one session; "כן" creates a completed CDI-III record only when none exists,
+    and replacing a "sent" or "not sent" record with "completed" is a conflict
+    for the researcher to decide; the default mode remains create-only.
 
 ## מילון נתונים
 

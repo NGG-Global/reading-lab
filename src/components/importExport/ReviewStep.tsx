@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import type { Story } from '../../models';
+import { useMemo, useState } from 'react';
+import type { ImportMode, Story } from '../../models';
 import type { ImportPreview } from '../../services/importPlan';
+import { includesCompletion, type CompletionPlan } from '../../services/importReconciliation';
 import { formatNumber } from '../../utils/format';
 import { Button } from '../ui/Button';
+import { CompletionReview } from './CompletionReview';
+import { ImportModeChoice } from './ImportModeChoice';
 import { PreviewCounts } from './PreviewCounts';
 import { PreviewTable } from './PreviewTable';
 import { WizardActions } from './WizardActions';
@@ -10,16 +13,36 @@ import { WizardActions } from './WizardActions';
 interface ReviewStepProps {
   preview: ImportPreview;
   stories: readonly Story[];
+  mode: ImportMode;
+  onModeChange: (mode: ImportMode) => void;
+  plan: CompletionPlan;
+  replace: ReadonlySet<string>;
+  onReplaceChange: (key: string, replace: boolean) => void;
   onCancel: () => void;
   onBack: () => void;
   onNext: () => void;
 }
 
 /** שלב 3: בדיקת תקינות. מציג את הסיכום ואת הרשומות; דבר אינו נשמר בשלב זה. */
-export function ReviewStep({ preview, stories, onCancel, onBack, onNext }: ReviewStepProps) {
+export function ReviewStep({
+  preview,
+  stories,
+  mode,
+  onModeChange,
+  plan,
+  replace,
+  onReplaceChange,
+  onCancel,
+  onBack,
+  onNext,
+}: ReviewStepProps) {
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const flaggedRows = preview.rows.filter((row) => row.status !== 'ready');
   const rows = onlyFlagged ? flaggedRows : preview.rows;
+  const completions = useMemo(
+    () => new Map(plan.participants.map((entry) => [entry.lineNumber, entry])),
+    [plan],
+  );
 
   return (
     <div className="space-y-5">
@@ -28,7 +51,18 @@ export function ReviewStep({ preview, stories, onCancel, onBack, onNext }: Revie
         שבמערכת; דבר לא יישמר לפני אישור מפורש בשלב הבא.
       </p>
 
-      <PreviewCounts counts={preview.counts} />
+      <ImportModeChoice value={mode} onChange={onModeChange} />
+
+      <PreviewCounts counts={preview.counts} mode={mode} />
+
+      {includesCompletion(mode) ? (
+        <CompletionReview
+          plan={plan}
+          stories={stories}
+          replace={replace}
+          onReplaceChange={onReplaceChange}
+        />
+      ) : null}
 
       <label className="flex min-h-11 w-fit items-center gap-2 text-sm text-ink">
         <input
@@ -47,7 +81,7 @@ export function ReviewStep({ preview, stories, onCancel, onBack, onNext }: Revie
           אין שורות להצגה.
         </p>
       ) : (
-        <PreviewTable rows={rows} stories={stories} />
+        <PreviewTable rows={rows} stories={stories} mode={mode} completions={completions} />
       )}
 
       <ul className="list-disc space-y-1 ps-5 text-sm text-ink-2 marker:text-ink-3">
@@ -55,6 +89,12 @@ export function ReviewStep({ preview, stories, onCancel, onBack, onNext }: Revie
         <li>מקף בשדה ספר אינו מפורש: ההשתתפות בתנאי נשארת "לא ידוע" והשורה מסומנת לבדיקה.</li>
         <li>שאלון שמולא אינו מעיד על הצלחת מעקב העיניים.</li>
         <li>בגיליון אין תאריכים, ולכן המפגשים נרשמים ללא תאריך. אפשר להשלים אותו בעמוד הנבדקים.</li>
+        {includesCompletion(mode) ? (
+          <li>
+            גיל וספרים מושלמים רק לנבדק/ת שרשום/ה לו/ה מפגש אחד בדיוק; שאלון CDI-III שמולא נוצר רק
+            כשאין שאלון רשום. ציונים ותאריכים אינם נוצרים.
+          </li>
+        ) : null}
       </ul>
 
       <WizardActions onCancel={onCancel} onBack={onBack}>

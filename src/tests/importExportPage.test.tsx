@@ -4,7 +4,16 @@ import { buildBackupExport } from '../services/backup';
 import { generateDemoDataset } from '../services/demoData';
 import { TEMPLATE_HEADERS } from '../services/importFields';
 import { listChildren } from '../services/participants';
-import { AS_OF, at, caregiver, child, conditionsFor, datasetOf, session } from './fixtures';
+import {
+  AS_OF,
+  at,
+  caregiver,
+  child,
+  conditionsFor,
+  datasetOf,
+  session,
+  unobservedConditionsFor,
+} from './fixtures';
 import { renderApp } from './renderApp';
 
 type User = ReturnType<typeof renderApp>['user'];
@@ -207,6 +216,137 @@ describe('import wizard', () => {
     await goToConfirm(user);
     expect(screen.getByText('אין רשומות חדשות לייבוא.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'אין מה לייבא' })).toBeDisabled();
+    expect(await repository.getDataset()).toEqual(existing);
+  });
+
+  it('completes missing information of existing participants and keeps stored values by default', async () => {
+    const existing = datasetOf({
+      participants: [
+        child('RL-C-001', { code: '007', sex: 'unknown' }),
+        caregiver('RL-P-001'),
+        child('RL-C-002', { code: '008', sex: 'male' }),
+        caregiver('RL-P-002'),
+      ],
+      sessions: [session('RL-S-0001', 'RL-C-001', { ageMonths: null })],
+      conditions: unobservedConditionsFor('RL-S-0001', 'unknown'),
+    });
+    const { user, repository } = await openPage({ dataset: existing });
+    await chooseCsv(
+      user,
+      sheet('1,007,33.5,בת,החיבוק הכי שווה (עברית),,כן', '2,008,,בת,,,', '3,0300,30,בן,,,'),
+    );
+    await goToReview(user);
+    expect(screen.getByRole('radio', { name: /יצירת נבדקים חדשים/ })).toBeChecked();
+    expect(screen.getAllByText('נבדק קיים – לא ישתנה')).toHaveLength(2);
+
+    await user.click(screen.getByRole('radio', { name: /השלמת מידע חסר לנבדקים קיימים/ }));
+    expect(countOf('שדות להשלמה')).toBe('4');
+    expect(countOf('התנגשויות')).toBe('1');
+    expect(screen.getByText('נבדק חדש – לא ייווצר')).toBeInTheDocument();
+    const fields = screen.getByRole('region', { name: 'שדות להשלמה ולהחלטה' });
+    const conflictRow = at(within(fields).getAllByRole('row'), 1);
+    expect(conflictRow).toHaveTextContent('008');
+    expect(conflictRow).toHaveTextContent('הערך השמור יישאר');
+    const replace = within(conflictRow).getByRole('checkbox', {
+      name: 'החלפה בערך מהקובץ – מין של נבדק 008',
+    });
+    expect(replace).not.toBeChecked();
+
+    // ללא בחירה מפורשת הערך השמור נשאר.
+    await goToConfirm(user);
+    expect(screen.getByText('יעודכן נבדק קיים אחד.')).toBeInTheDocument();
+    expect(screen.getByText('התנגשויות שבהן יישמר הערך הקיים: 1')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'ערכים קיימים שיוחלפו' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('נבדקים חדשים – לא ייווצרו באופן הייבוא שנבחר: 1'),
+    ).toBeInTheDocument();
+
+    // החלפה נבחרת במפורש, ומפורטת שוב באישור.
+    await user.click(screen.getByRole('button', { name: 'חזרה' }));
+    await user.click(
+      screen.getByRole('checkbox', { name: 'החלפה בערך מהקובץ – מין של נבדק 008' }),
+    );
+    expect(screen.getByText('יוחלף בערך מהקובץ')).toBeInTheDocument();
+    await goToConfirm(user);
+    expect(screen.getByText('2 נבדקים קיימים יעודכנו.')).toBeInTheDocument();
+    const replaced = screen.getByRole('list', { name: 'ערכים קיימים שיוחלפו' });
+    expect(replaced).toHaveTextContent('008');
+    expect(replaced).toHaveTextContent('ערך שמור: בן; ערך חדש מהקובץ: בת');
+    // עד לאישור דבר לא נשמר.
+    expect(await repository.getDataset()).toEqual(existing);
+
+    await user.click(
+      screen.getByRole('button', { name: 'אישור והשלמת מידע ל-2 נבדקים קיימים' }),
+    );
+    const done = (await screen.findByText('הייבוא הושלם.')).closest('[role="status"]');
+    expect(done).toHaveTextContent('הושלם מידע ל-2 נבדקים קיימים');
+    expect(done).not.toHaveTextContent('נוספו');
+    const dataset = await repository.getDataset();
+    expect(listChildren(dataset?.participants ?? []).map((c) => [c.code, c.sex])).toEqual([
+      ['007', 'female'],
+      ['008', 'female'],
+    ]);
+    expect(dataset?.sessions.map((s) => s.ageMonths)).toEqual([33.5]);
+    expect(dataset?.conditions.find((c) => c.type === 'hebrew')?.storyId).toBe('best_hug');
+    expect(dataset?.questionnaires.map((q) => [q.childId, q.status])).toEqual([
+      ['RL-C-001', 'completed'],
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'ביטול הייבוא' }));
+    expect(await screen.findByText('הייבוא בוטל. הנתונים חזרו למצבם הקודם.')).toBeInTheDocument();
+    expect(await repository.getDataset()).toEqual(existing);
+  });
+
+  it('creates new participants and completes existing ones in one save', async () => {
+    const existing = datasetOf({
+      participants: [child('RL-C-001', { code: '007', sex: 'male' }), caregiver('RL-P-001')],
+    });
+    const { user, repository } = await openPage({ dataset: existing });
+    await chooseCsv(user, sheet('1,007,,בת,,,כן', '2,0300,30,בן,,,'));
+    await goToReview(user);
+    await user.click(screen.getByRole('radio', { name: /יצירה והשלמה/ }));
+    expect(screen.getAllByText('נבדק קיים – השלמת מידע חסר')).toHaveLength(1);
+    await goToConfirm(user);
+    expect(screen.getByText('ייווצר נבדק חדש אחד.')).toBeInTheDocument();
+    expect(screen.getByText('יעודכן נבדק קיים אחד.')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'אישור: נבדק חדש אחד והשלמת מידע לנבדק קיים אחד',
+      }),
+    );
+    await screen.findByText('הייבוא הושלם.');
+    const dataset = await repository.getDataset();
+    // המין השמור נשאר (התנגשות ללא בחירה), והשאלון החסר נוצר.
+    expect(listChildren(dataset?.participants ?? []).map((c) => [c.code, c.sex])).toEqual([
+      ['007', 'male'],
+      ['0300', 'male'],
+    ]);
+    expect(dataset?.questionnaires.map((q) => q.childId)).toEqual(['RL-C-001']);
+  });
+
+  it('saves no completion when a record changed after it was read', async () => {
+    const existing = datasetOf({
+      participants: [child('RL-C-001', { code: '007', sex: 'unknown' }), caregiver('RL-P-001')],
+    });
+    const { user, repository } = await openPage({ dataset: existing });
+    await chooseCsv(user, sheet('1,007,,בת,,,'));
+    await goToReview(user);
+    await user.click(screen.getByRole('radio', { name: /השלמת מידע חסר לנבדקים קיימים/ }));
+    await goToConfirm(user);
+
+    // הרשומה השתנתה ברגע האישור: הגרסה השמורה אינה הגרסה שהוצגה.
+    const snapshot = await repository.getSnapshot();
+    if (!snapshot) throw new Error('No snapshot');
+    const changed = { ...snapshot, versions: { ...snapshot.versions, 'RL-C-001': 99 } };
+    const spy = vi.spyOn(repository, 'getSnapshot').mockResolvedValue(changed);
+    await user.click(screen.getByRole('button', { name: 'אישור והשלמת מידע לנבדק קיים אחד' }));
+
+    expect(await screen.findByText(/ולכן דבר לא נשמר/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'שלב 3 מתוך 4: בדיקת תקינות' }),
+    ).toBeInTheDocument();
+    spy.mockRestore();
     expect(await repository.getDataset()).toEqual(existing);
   });
 

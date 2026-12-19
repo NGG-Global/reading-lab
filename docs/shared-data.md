@@ -22,7 +22,7 @@ is [`acceptance-phase8.md`](acceptance-phase8.md).
 | Writes | Rejected by the repository | One transaction per user action through `public.save_study_changes` |
 | Concurrency | – | Optimistic locking on the existing `version` column of every record |
 | Synchronisation | Load once | Manual refresh, targeted re-read after saves, refresh when the browser is back online, status in the header |
-| Import | Demo only | Also into the database, for researchers and admins, create-only, with an extra confirmation |
+| Import | Demo only | Also into the database, for researchers and admins, with an extra confirmation: create new participants, or (Phase 10A) complete missing information of existing participants with versioned updates |
 | Tasks | Read-only list | Create, edit, assign to a researcher code, link to a child and a recording |
 | Export / backup | Demo only | Unchanged: demo only (open decision) |
 
@@ -213,13 +213,20 @@ In the database workspace:
 
 - it is offered to researchers and admins only;
 - the preview is computed against the data loaded in the browser (refresh before
-  importing to include the latest changes of other researchers); existing codes,
-  duplicates within the file and ambiguous codes are reported and skipped;
+  importing to include the latest changes of other researchers); duplicates
+  within the file and ambiguous codes are reported and skipped;
+- the researcher chooses the import mode. By default existing codes are skipped;
+  in the completion modes (Phase 10A) empty fields of existing participants are
+  filled and a differing stored value is replaced only where the researcher
+  ticked that conflict (`docs/data-model.md`, "Import rules");
 - confirming opens a second dialog that states the records are written to the
-  shared database, create only, all or nothing, without undo;
-- the whole import is one call to the database function. If another researcher
-  added the same code in the meantime, the database rejects the call, nothing is
-  saved, the data is re-read and the preview is recomputed;
+  shared database, all or nothing, without undo, and – when completions are
+  included – that stored values are replaced only where chosen;
+- the whole import is one call to the database function. Every updated record is
+  sent with the version it was read at. If another researcher added the same
+  code or changed one of the records in the meantime, the database rejects the
+  call, nothing is saved and the data is re-read; a version conflict returns the
+  wizard to validation with the replacement choices reset;
 - demo data is never uploaded: the demo repository and the database repository
   are separate objects, and there is no action that copies one into the other.
 

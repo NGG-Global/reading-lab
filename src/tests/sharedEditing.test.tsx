@@ -456,6 +456,81 @@ describe('importing into the shared database', () => {
     expect(screen.getByText('נבדקים קיימים – הרשומות אינן משתנות: 1')).toBeInTheDocument();
   });
 
+  it('completes an existing participant against the version it was read at', async () => {
+    const view = renderDatabaseApp({ route: '/import-export' });
+    await signIn(view);
+    await screen.findByRole('heading', { level: 2, name: 'ייבוא מקובץ CSV' });
+    const database = view.databaseOf(STUDY_A.id);
+
+    // הנבדקת 007 רשומה כבת וללא שאלון; הקובץ (בדוי) מציין בן ושאלון שמולא.
+    const text = [TEMPLATE_HEADERS.join(','), '1,007,,בן,,,כן'].join('\r\n');
+    await view.user.upload(
+      screen.getByLabelText('קובץ CSV לייבוא'),
+      new File([`\uFEFF${text}`], 'participants.csv', { type: 'text/csv' }),
+    );
+    await view.user.click(await screen.findByRole('button', { name: 'המשך לבדיקת תקינות' }));
+    await view.user.click(
+      await screen.findByRole('radio', { name: /השלמת מידע חסר לנבדקים קיימים/ }),
+    );
+    const replaceSex = () =>
+      screen.getByRole('checkbox', { name: 'החלפה בערך מהקובץ – מין של נבדק 007' });
+    await view.user.click(replaceSex());
+    await view.user.click(screen.getByRole('button', { name: 'המשך לאישור' }));
+    expect(
+      await screen.findByRole('list', { name: 'ערכים קיימים שיוחלפו' }),
+    ).toHaveTextContent('ערך שמור: בת; ערך חדש מהקובץ: בן');
+
+    // חוקר/ת אחר/ת מעדכן/ת את הנבדקת לפני האישור.
+    const before = await database.snapshot();
+    const stored = before.dataset.participants.find((participant) => participant.id === 'RL-C-007');
+    if (stored?.role !== 'child') throw new Error('Unknown child');
+    await database.saveAsOtherResearcher([
+      {
+        kind: 'update',
+        entity: 'participant',
+        record: { ...stored, registeredOn: '2026-11-15' },
+        expectedVersion: before.versions['RL-C-007'] ?? 0,
+      },
+    ]);
+    const savesBefore = database.saveCount;
+
+    const confirmCompletion = async () => {
+      await view.user.click(
+        screen.getByRole('button', { name: 'אישור והשלמת מידע לנבדק קיים אחד' }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: 'ייבוא למסד הנתונים המשותף' });
+      expect(dialog).toHaveTextContent('ערך קיים מוחלף רק במקום שבו נבחר במפורש');
+      await view.user.click(within(dialog).getByRole('button', { name: 'ייבוא למסד הנתונים' }));
+    };
+    await confirmCompletion();
+
+    // דבר לא נשמר; האשף חוזר לבדיקה מול הגרסה העדכנית, ובחירת ההחלפה מתאפסת.
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'שלב 3 מתוך 4: בדיקת תקינות' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/השתנו מאז שהנתונים נטענו, ולכן דבר לא נשמר/)).toBeInTheDocument();
+    expect(database.saveCount).toBe(savesBefore);
+    expect(replaceSex()).not.toBeChecked();
+    expect((await storedChild(view, 'RL-C-007'))?.sex).toBe('female');
+
+    await view.user.click(replaceSex());
+    await view.user.click(screen.getByRole('button', { name: 'המשך לאישור' }));
+    await screen.findByRole('list', { name: 'ערכים קיימים שיוחלפו' });
+    await confirmCompletion();
+
+    expect(await screen.findByText('הייבוא הושלם.')).toBeInTheDocument();
+    expect(database.saveCount).toBe(savesBefore + 1);
+    // ההחלפה שנבחרה נשמרה, והשינוי של החוקר/ת האחר/ת לא נדרס.
+    expect(await storedChild(view, 'RL-C-007')).toMatchObject({
+      sex: 'male',
+      registeredOn: '2026-11-15',
+    });
+    const questionnaires = (await database.snapshot()).dataset.questionnaires;
+    expect(questionnaires.map((entry) => [entry.childId, entry.status])).toEqual([
+      ['RL-C-007', 'completed'],
+    ]);
+  });
+
   it('is not offered to a viewer', async () => {
     const view = renderDatabaseApp({ route: '/import-export', auth: asRole('viewer') });
     await signIn(view);

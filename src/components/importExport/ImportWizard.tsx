@@ -3,16 +3,24 @@ import { useStudyData } from '../../hooks/useStudyData';
 import type {
   ColumnMapping,
   ImportFileErrorCode,
+  ImportMode,
   StudyDataset,
   WriteFailureReason,
 } from '../../models';
 import { MAX_IMPORT_FILE_BYTES, parseCsv, type CsvTable } from '../../services/csv';
 import { createEmptyDataset } from '../../services/emptyDataset';
 import { suggestMapping } from '../../services/importFields';
-import { buildImportChanges, buildImportPreview } from '../../services/importPlan';
+import { buildImportPreview } from '../../services/importPlan';
+import {
+  buildCompletionPlan,
+  buildReconciledImport,
+  includesCompletion,
+  type CompletionPlan,
+  type ReconciledImport,
+} from '../../services/importReconciliation';
 import { toIsoDate } from '../../utils/dates';
 import { hasFileType, readTextFile } from '../../utils/files';
-import { formatCount } from '../../utils/format';
+import { formatCount, formatNumber } from '../../utils/format';
 import { SAVE_FAILURE_MESSAGES } from '../../utils/labels';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ConfirmStep } from './ConfirmStep';
@@ -26,6 +34,15 @@ type Step = 'file' | 'mapping' | 'review' | 'confirm' | 'done';
 
 const STEP_INDEX: Record<Step, number> = { file: 0, mapping: 1, review: 2, confirm: 3, done: 4 };
 
+const EMPTY_PLAN: CompletionPlan = {
+  participants: [],
+  fills: 0,
+  conflicts: 0,
+  unchanged: 0,
+  participantsWithChanges: 0,
+  participantsWithNotes: 0,
+};
+
 interface LoadedFile {
   table: CsvTable;
   mapping: ColumnMapping;
@@ -36,15 +53,30 @@ interface ImportWizardProps {
   dataset: StudyDataset | null;
 }
 
+/** תיאור השינוי, כפי שהוא מוצג בביטול ובהודעות. */
+function describeImport(mode: ImportMode, built: ReconciledImport): string {
+  const created = `ייבוא של ${formatCount(built.createdCount, 'נבדק אחד', 'נבדקים')}`;
+  const completed = `השלמת מידע ל${
+    built.completedParticipants === 1
+      ? 'נבדק קיים אחד'
+      : `-${formatNumber(built.completedParticipants)} נבדקים קיימים`
+  }`;
+  if (mode === 'create') return `${created} מקובץ`;
+  if (mode === 'complete') return `${completed} מקובץ`;
+  return `${created} ו${completed} מקובץ`;
+}
+
 /**
  * אשף הייבוא. הקובץ נקרא ומעובד בזיכרון הדפדפן בלבד. עד לאישור בשלב האחרון
  * דבר אינו נשמר, וביטול בכל שלב משאיר את הנתונים כפי שהיו.
  *
- * במסד הנתונים המשותף הייבוא יוצר רשומות חדשות בלבד, בפעולה אחת (הכול או כלום),
- * לאחר תצוגה מקדימה, בדיקה ואישור נוסף; אין לו ביטול.
+ * אופן הייבוא נבחר בשלב הבדיקה: יצירת נבדקים חדשים (ברירת המחדל), השלמת מידע חסר
+ * לנבדקים קיימים, או שניהם. ערך קיים מוחלף רק לפי בחירה מפורשת בכל התנגשות, וכל
+ * עדכון נשמר מול גרסת הרשומה שהוצגה. במסד הנתונים המשותף השמירה היא פעולה אחת
+ * (הכול או כלום), לאחר תצוגה מקדימה, בדיקה ואישור נוסף; אין לה ביטול.
  */
 export function ImportWizard({ dataset }: ImportWizardProps) {
-  const { importChanges, isBusy, actionError, lastChange, undoLastChange, storage } =
+  const { importChanges, isBusy, actionError, lastChange, undoLastChange, storage, versions } =
     useStudyData();
   const isShared = storage === 'shared';
   const [isConfirmingShared, setIsConfirmingShared] = useState(false);
@@ -54,7 +86,15 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
   const [fileError, setFileError] = useState<ImportFileErrorCode | null>(null);
   const [isReading, setIsReading] = useState(false);
   const [includeReviewRows, setIncludeReviewRows] = useState(true);
-  const [result, setResult] = useState<{ count: number; description: string } | null>(null);
+  const [mode, setMode] = useState<ImportMode>('create');
+  // התנגשויות שבהן נבחר במפורש להחליף את הערך השמור. ברירת המחדל – שמירת הערך הקיים.
+  const [replace, setReplace] = useState<ReadonlySet<string>>(new Set());
+  const [result, setResult] = useState<{
+    count: number;
+    completed: number;
+    mode: ImportMode;
+    description: string;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   // ללא נתונים טעונים הייבוא נבנה מול מערך ריק, שכולל את קטלוג ספרי המחקר.
@@ -69,6 +109,8 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
         : null,
     [base, loaded, step],
   );
+  // התוכנית מחושבת מאותה תמונת מצב שממנה נלקחות הגרסאות בשמירה.
+  const plan = useMemo(() => (preview ? buildCompletionPlan(base, preview) : null), [base, preview]);
 
   // במעבר בין שלבים המיקוד עובר לכותרת השלב, כדי שקורא מסך יכריז עליה.
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -86,6 +128,8 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
     setLoaded(null);
     setFileError(null);
     setIncludeReviewRows(true);
+    setMode('create');
+    setReplace(new Set());
     setResult(null);
     setNotice(message);
   };
@@ -118,15 +162,41 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
   };
 
   const confirm = async () => {
-    if (!preview) return;
+    if (!preview || !plan) return;
     setSaveFailure(null);
-    const { changes, importedCount } = buildImportChanges(base, preview, { includeReviewRows });
-    const description = `ייבוא של ${formatCount(importedCount, 'נבדק אחד', 'נבדקים')} מקובץ`;
-    const outcome = await importChanges(changes, description);
+    let built: ReconciledImport;
+    try {
+      built = buildReconciledImport(base, preview, plan, {
+        includeReviewRows,
+        mode,
+        replace,
+        versions,
+      });
+    } catch {
+      // רשומה לעדכון ללא גרסה ידועה: התצוגה אינה תואמת את הנתונים, ודבר אינו נשלח.
+      setSaveFailure('conflict');
+      return;
+    }
+    const description = describeImport(mode, built);
+    const outcome = await importChanges(built.changes, description);
     if (outcome.ok) {
-      setResult({ count: importedCount, description });
+      setResult({
+        count: built.createdCount,
+        completed: built.completedParticipants,
+        mode,
+        description,
+      });
       setLoaded(null);
+      setReplace(new Set());
       setStep('done');
+    } else if (outcome.reason === 'conflict' && includesCompletion(mode)) {
+      // רשומה השתנתה מאז שנטענה: דבר לא נשמר. הנתונים העדכניים נטענו, ההשלמות
+      // מחושבות מחדש מולם, ובחירות ההחלפה מתאפסות כדי שייבחרו שוב מול הערכים העדכניים.
+      setReplace(new Set());
+      setStep('review');
+      setNotice(
+        'נבדק/ת או מפגש השתנו מאז שהנתונים נטענו, ולכן דבר לא נשמר. התצוגה עודכנה לפי הגרסה השמורה ובחירות ההחלפה אופסו; יש לבדוק שוב לפני השמירה.',
+      );
     } else if (outcome.reason !== 'busy') {
       // הקובץ והבחירות נשמרים; אפשר לנסות שוב. כפילות טוענת את הנתונים מחדש,
       // והתצוגה המקדימה מחושבת מחדש מולם.
@@ -186,6 +256,18 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
         <ReviewStep
           preview={preview}
           stories={base.stories}
+          mode={mode}
+          onModeChange={setMode}
+          plan={plan ?? EMPTY_PLAN}
+          replace={replace}
+          onReplaceChange={(key, shouldReplace) => {
+            setReplace((current) => {
+              const next = new Set(current);
+              if (shouldReplace) next.add(key);
+              else next.delete(key);
+              return next;
+            });
+          }}
           onCancel={cancel}
           onBack={() => {
             setStep('mapping');
@@ -199,6 +281,10 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
       {step === 'confirm' && preview ? (
         <ConfirmStep
           preview={preview}
+          stories={base.stories}
+          mode={mode}
+          plan={plan ?? EMPTY_PLAN}
+          replace={replace}
           includeReviewRows={includeReviewRows}
           onIncludeReviewRowsChange={setIncludeReviewRows}
           isBusy={isBusy}
@@ -230,15 +316,17 @@ export function ImportWizard({ dataset }: ImportWizardProps) {
             void confirm();
           }}
         >
-          הרשומות החדשות יישמרו במסד הנתונים של המחקר ויוצגו לכל חברי הצוות. הייבוא יוצר רשומות
-          חדשות בלבד ואינו משנה רשומות קיימות; אם רשומה אחת נדחית, דבר אינו נשמר. לייבוא זה אין
-          ביטול, והרשומות אינן נמחקות לאחר שנשמרו. יש לוודא שהקובץ מכיל נתונים סינתטיים בלבד.
+          {includesCompletion(mode)
+            ? 'הרשומות החדשות וההשלמות שפורטו יישמרו במסד הנתונים של המחקר ויוצגו לכל חברי הצוות. ערך קיים מוחלף רק במקום שבו נבחר במפורש, וכל עדכון נשמר רק אם הרשומה לא השתנתה מאז שנטענה; אם רשומה אחת נדחית, דבר אינו נשמר. לשמירה זו אין ביטול. יש לוודא שהקובץ מכיל נתונים סינתטיים בלבד.'
+            : 'הרשומות החדשות יישמרו במסד הנתונים של המחקר ויוצגו לכל חברי הצוות. הייבוא יוצר רשומות חדשות בלבד ואינו משנה רשומות קיימות; אם רשומה אחת נדחית, דבר אינו נשמר. לייבוא זה אין ביטול, והרשומות אינן נמחקות לאחר שנשמרו. יש לוודא שהקובץ מכיל נתונים סינתטיים בלבד.'}
         </ConfirmDialog>
       ) : null}
 
       {step === 'done' && result ? (
         <ImportDone
           importedCount={result.count}
+          completedCount={result.completed}
+          mode={result.mode}
           isShared={isShared}
           canUndo={!isShared && lastChange === result.description}
           isBusy={isBusy}
