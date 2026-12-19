@@ -13,8 +13,11 @@ import { excludeArchived } from './archive';
 import { createIdAllocator } from './ids';
 import { listChildren } from './participants';
 
-/** תווית המחקר שהשילוב עם Pupil Cloud מורשה עבורו. */
-export const PUPIL_CLOUD_STUDY_LABEL = 'daniel test';
+/**
+ * שם התצוגה של פרויקט המחקר ב-Pupil Cloud. הפרויקט מזוהה בצד השרת לפי המזהה שלו
+ * (`PUPIL_PROJECT_ID`); השם מוצג בממשק ומשמש בשרת כבדיקת עקביות בלבד.
+ */
+export const PUPIL_CLOUD_PROJECT_NAME = 'daniel test';
 
 /** הפרש משך (בשניות) שמתחתיו שתי הקלטות נחשבות שוות לצורך זיהוי כפילות או סתירה. */
 export const DURATION_TOLERANCE_SECONDS = 1;
@@ -99,16 +102,22 @@ interface Lookup {
   recordingsByCloudId: Map<string, Recording[]>;
 }
 
+/**
+ * מפתח ההשוואה של מזהה Pupil Cloud. המזהים הם UUID, ומיגרציה 0006 משווה אותם
+ * ללא הבחנה בין אותיות גדולות לקטנות – ולכן גם התצוגה המקדימה.
+ */
+export function cloudIdKey(cloudId: string): string {
+  return cloudId.toLowerCase();
+}
+
 function createLookup(source: StudyDataset): Lookup {
   const dataset = excludeArchived(source);
   const children = listChildren(dataset.participants);
   const recordingsByCloudId = new Map<string, Recording[]>();
   for (const recording of dataset.recordings) {
     if (recording.pupilCloudId === null) continue;
-    recordingsByCloudId.set(recording.pupilCloudId, [
-      ...(recordingsByCloudId.get(recording.pupilCloudId) ?? []),
-      recording,
-    ]);
+    const cloudKey = cloudIdKey(recording.pupilCloudId);
+    recordingsByCloudId.set(cloudKey, [...(recordingsByCloudId.get(cloudKey) ?? []), recording]);
   }
   return {
     children,
@@ -247,12 +256,14 @@ export function buildSyncPreview(
   const seen = new Set<string>();
   return candidates.map((candidate, index) => {
     const key = `${candidate.cloudId}#${String(index)}`;
-    const repeated = seen.has(candidate.cloudId);
-    seen.add(candidate.cloudId);
+    const cloudKey = cloudIdKey(candidate.cloudId);
+    const repeated = seen.has(cloudKey);
+    seen.add(cloudKey);
+    const linked = lookup.recordingsByCloudId.get(cloudKey);
     const body: ItemBody = repeated
       ? item('duplicate', ['repeated_in_listing'])
-      : lookup.recordingsByCloudId.has(candidate.cloudId)
-        ? compareLinked(lookup, candidate, lookup.recordingsByCloudId.get(candidate.cloudId) ?? [])
+      : linked
+        ? compareLinked(lookup, candidate, linked)
         : matchUnlinked(lookup, candidate);
     return { key, candidate, ...body };
   });

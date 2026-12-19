@@ -6,8 +6,12 @@ import type {
   StudyDataset,
 } from '../models';
 import {
+  EdgeFunctionPupilCloudGateway,
+  EMPTY_PUPIL_CLOUD_STATUS,
   NotConfiguredPupilCloudGateway,
   PupilCloudError,
+  type EdgeFunctionInvoker,
+  type EdgeFunctionResponse,
   type PupilCloudGateway,
 } from '../repositories';
 import { child, conditionsFor, datasetOf, recording, session } from './fixtures';
@@ -23,7 +27,7 @@ import {
 
 /*
  * חיבורי מערכת: Pupil Cloud. במצב הדגמה – שער מדומה מעל נתונים סינתטיים; במסד
- * הנתונים – השער של שירותי מסד הנתונים, שכרגע אינו מוגדר. אין פנייה לרשת.
+ * הנתונים – השער החי (Edge Function), שבדיקות אלה מזינות בתשובות מדומות. אין פנייה לרשת.
  */
 
 // תאומים 007A ו-007B ונבדק 012. לתנאי האנגלית של 007A אין הקלטה – ההקלטה הסינתטית
@@ -76,13 +80,14 @@ async function openPreview(view: { user: ReturnType<typeof renderApp>['user'] })
 }
 
 describe('integrations page (demo)', () => {
-  it('shows a simulated state – never a connection – with the study label and link counts', async () => {
+  it('shows a simulated state – never a connection – with the research project and link counts', async () => {
     await openDemo();
     const card = pupilCloudCard();
     expect(within(card).queryByText('מחובר')).not.toBeInTheDocument();
-    expect(within(card).getByText('daniel test')).toBeInTheDocument();
-    expect(within(card).getByText('סימולציה בנתונים סינתטיים')).toBeInTheDocument();
     const value = (label: string) => within(card).getByText(label).nextElementSibling?.textContent;
+    expect(value('פרויקט מחקר')).toBe('daniel test');
+    expect(value('אימות הפרויקט')).toBe('סימולציה בנתונים סינתטיים – ללא בדיקה מול Pupil Cloud');
+    expect(within(card).queryByText(/תווית/)).not.toBeInTheDocument();
     expect(value('הקלטות מקושרות')).toBe('7');
     expect(value('הקלטות לא מקושרות')).toBe('1');
     expect(value('סנכרון אחרון')).toBe('לא בוצע');
@@ -191,15 +196,11 @@ describe('integrations page (demo)', () => {
   });
 });
 
-/** שער "חי" לבדיקות בלבד, המדמה את השירות העתידי בצד השרת. */
+/** שער "חי" לבדיקות בלבד, המדמה שירות עתידי שגם מאתר הקלטות (שלב 9). */
 class FakeLiveGateway implements PupilCloudGateway {
   readonly mode = 'live';
-  status: PupilCloudStatus = {
-    connection: 'connected',
-    workspace: 'configured',
-    lastSyncedAt: null,
-    checkedAt: null,
-  };
+  readonly features = { connectionTest: true, discovery: true };
+  status: PupilCloudStatus = { ...EMPTY_PUPIL_CLOUD_STATUS, connection: 'connected' };
   listing: PupilCloudRecordingCandidate[] = [];
   failure: PupilCloudError | null = null;
   readonly listRecordings = vi.fn(() =>
@@ -221,7 +222,8 @@ class FakeLiveGateway implements PupilCloudGateway {
 
 async function openDatabase(
   role: 'viewer' | 'researcher' | 'admin',
-  pupilCloud: PupilCloudGateway = new NotConfiguredPupilCloudGateway(),
+  pupilCloud: PupilCloudGateway | ((studyId: string) => PupilCloudGateway) =
+    new NotConfiguredPupilCloudGateway(),
 ) {
   const auth = new FakeAuthRepository();
   auth.memberships = [membershipIn(STUDY_A, { role })];
@@ -241,7 +243,7 @@ describe('integrations page (database)', () => {
     const card = pupilCloudCard();
 
     expect(await within(card).findByText('החיבור ל-Pupil Cloud טרם הוגדר.')).toBeInTheDocument();
-    expect(within(card).getAllByText('לא הוגדר').length).toBeGreaterThan(0);
+    expect(within(card).getAllByText('טרם הוגדר').length).toBeGreaterThan(0);
     expect(within(card).queryByText('מחובר')).not.toBeInTheDocument();
     for (const name of ['בדיקת חיבור', 'חיפוש הקלטות חדשות', 'תצוגה מקדימה', 'סנכרון הקלטות']) {
       expect(within(card).getByRole('button', { name })).toBeDisabled();
@@ -254,12 +256,12 @@ describe('integrations page (database)', () => {
 
   it('reports an unavailable service without showing a connection or substitute data', async () => {
     const gateway = new FakeLiveGateway();
-    gateway.status = { ...gateway.status, connection: 'unavailable', workspace: 'unknown' };
+    gateway.status = { ...gateway.status, connection: 'error', reason: 'upstream_unavailable' };
     gateway.failure = new PupilCloudError('unavailable');
     const view = await openDatabase('researcher', gateway);
     const card = pupilCloudCard();
 
-    expect(await within(card).findByText('השירות אינו זמין', { selector: 'span' })).toBeInTheDocument();
+    expect(await within(card).findByText('שגיאת חיבור', { selector: 'span' })).toBeInTheDocument();
     await view.user.click(within(card).getByRole('button', { name: 'חיפוש הקלטות חדשות' }));
     expect(await within(card).findByRole('alert')).toHaveTextContent(
       'השירות אינו זמין כעת, ולא התקבלו נתונים.',
@@ -304,5 +306,228 @@ describe('integrations page (database)', () => {
       }),
     ).toBeInTheDocument();
     expect(status).not.toHaveBeenCalled();
+  });
+});
+
+const ALL_PASSED = {
+  membership: 'passed',
+  configuration: 'passed',
+  study: 'passed',
+  token: 'passed',
+  workspace: 'passed',
+  project: 'passed',
+} as const;
+
+/** תשובה מדומה של `pupil-connection-test` (קודים בלבד, כמו בשרת). */
+function serverAnswer(body: Record<string, unknown>, status = 200): EdgeFunctionResponse {
+  return {
+    kind: 'response',
+    status,
+    body: {
+      state: 'connected',
+      reason: null,
+      checks: ALL_PASSED,
+      projectRecordingCount: null,
+      retryAfterSeconds: null,
+      checkedAt: '2026-12-18T10:00:00.000Z',
+      ...body,
+    },
+  };
+}
+
+function liveGateway(answer: () => EdgeFunctionResponse | Promise<EdgeFunctionResponse>) {
+  const invoke = vi.fn<EdgeFunctionInvoker>(() => Promise.resolve(answer()));
+  const created: string[] = [];
+  const factory = (studyId: string) => {
+    created.push(studyId);
+    return new EdgeFunctionPupilCloudGateway(invoke, studyId);
+  };
+  return { invoke, factory, created };
+}
+
+function rowValue(card: HTMLElement, label: string) {
+  return within(card).getByText(label).nextElementSibling?.textContent;
+}
+
+async function runCheck(view: { user: ReturnType<typeof renderApp>['user'] }) {
+  await view.user.click(within(pupilCloudCard()).getByRole('button', { name: 'בדיקת חיבור' }));
+  return within(pupilCloudCard()).findByText(/^תוצאת הבדיקה/);
+}
+
+describe('integrations page (database, live connection test)', () => {
+  it('starts unchecked, sends nothing on its own and keeps discovery disabled', async () => {
+    const live = liveGateway(() => serverAnswer({ projectRecordingCount: 3 }));
+    await openDatabase('admin', live.factory);
+    const card = pupilCloudCard();
+
+    expect(await within(card).findByText('טרם נבדק', { selector: 'span' })).toBeInTheDocument();
+    expect(live.created).toEqual([STUDY_A.id]);
+    expect(live.invoke).not.toHaveBeenCalled();
+    expect(rowValue(card, 'פרויקט מחקר')).toBe('daniel test');
+    expect(rowValue(card, 'אימות הפרויקט')).toBe('טרם אומת');
+    expect(within(card).getByRole('button', { name: 'בדיקת חיבור' })).toBeEnabled();
+    for (const name of ['חיפוש הקלטות חדשות', 'תצוגה מקדימה', 'סנכרון הקלטות']) {
+      expect(within(card).getByRole('button', { name })).toBeDisabled();
+    }
+    expect(within(card).getByText('גילוי הקלטות וסנכרון מ-Pupil Cloud אינם פעילים בשלב זה.')).toBeInTheDocument();
+    expect(within(card).queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('reports a connection only after the server verified the research project', async () => {
+    const live = liveGateway(() => serverAnswer({ projectRecordingCount: 12 }));
+    const view = await openDatabase('admin', live.factory);
+    const card = pupilCloudCard();
+
+    expect(await runCheck(view)).toHaveTextContent(
+      'תוצאת הבדיקה: מחובר. אסימון הגישה, סביבת העבודה ופרויקט המחקר אומתו בצד השרת.',
+    );
+    expect(within(card).getByText('מחובר', { selector: 'span' })).toBeInTheDocument();
+    expect(rowValue(card, 'אימות הפרויקט')).toBe('אומת בצד השרת');
+    expect(rowValue(card, 'הקלטות בפרויקט')).toBe('12');
+    const steps = within(card).getByRole('region', { name: 'שלבי הבדיקה האחרונה' });
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(steps).getAllByText('– עבר')).toHaveLength(6);
+    // הדפדפן שולח את מזהה המחקר בלבד – לא סביבת עבודה, לא פרויקט ולא כתובת.
+    expect(live.invoke).toHaveBeenCalledTimes(1);
+    expect(live.invoke).toHaveBeenCalledWith('pupil-connection-test', { studyId: STUDY_A.id });
+    // גם לאחר חיבור מאומת, גילוי הקלטות וסנכרון אינם פעילים בשלב זה.
+    expect(within(card).getByRole('button', { name: 'חיפוש הקלטות חדשות' })).toBeDisabled();
+  });
+
+  it.each([
+    [
+      'partial',
+      { state: 'partial', reason: 'upstream_timeout', checks: { ...ALL_PASSED, project: 'incomplete' } },
+      'חיבור חלקי',
+      'Pupil Cloud לא השיב בזמן. אפשר לנסות שוב.',
+      'האימות לא הושלם',
+    ],
+    [
+      'project_not_verified',
+      { state: 'project_not_verified', reason: 'project_name_mismatch', checks: { ...ALL_PASSED, project: 'failed' } },
+      'פרויקט המחקר לא אומת',
+      'שם הפרויקט שהוגדר אינו daniel test. ייתכן שהוגדר מזהה של פרויקט של מחקר אחר.',
+      'לא אומת',
+    ],
+    [
+      'unauthorized',
+      {
+        state: 'unauthorized',
+        reason: 'token_rejected',
+        checks: { ...ALL_PASSED, token: 'failed', workspace: 'not_run', project: 'not_run' },
+      },
+      'הרשאה חסרה',
+      'Pupil Cloud דחה את אסימון הגישה שהוגדר בשרת.',
+      'טרם אומת',
+    ],
+    [
+      'error',
+      {
+        state: 'error',
+        reason: 'upstream_unavailable',
+        checks: { ...ALL_PASSED, token: 'incomplete', workspace: 'incomplete', project: 'not_run' },
+      },
+      'שגיאת חיבור',
+      'Pupil Cloud אינו זמין כעת.',
+      'טרם אומת',
+    ],
+  ])('shows the %s state with its reason and never "connected"', async (_name, body, label, message, verification) => {
+    const live = liveGateway(() => serverAnswer(body));
+    const view = await openDatabase('admin', live.factory);
+    const card = pupilCloudCard();
+    const result = await runCheck(view);
+
+    expect(result).toHaveTextContent(`תוצאת הבדיקה: ${label}.`);
+    expect(result).toHaveTextContent(message);
+    expect(within(card).getByText(label, { selector: 'span' })).toBeInTheDocument();
+    expect(rowValue(card, 'אימות הפרויקט')).toBe(verification);
+    expect(rowValue(card, 'הקלטות בפרויקט')).toBe('–');
+    expect(within(card).queryByText('מחובר')).not.toBeInTheDocument();
+  });
+
+  it('reports a disabled integration as not configured', async () => {
+    const live = liveGateway(() =>
+      serverAnswer({
+        state: 'not_configured',
+        reason: 'integration_disabled',
+        checks: { ...ALL_PASSED, configuration: 'failed', study: 'not_run', token: 'not_run', workspace: 'not_run', project: 'not_run' },
+      }),
+    );
+    const view = await openDatabase('admin', live.factory);
+    await view.user.click(within(pupilCloudCard()).getByRole('button', { name: 'בדיקת חיבור' }));
+    const card = pupilCloudCard();
+    expect(await within(card).findByText('טרם הוגדר', { selector: 'span' })).toBeInTheDocument();
+    expect(within(card).getByText('החיבור ל-Pupil Cloud טרם הוגדר.')).toBeInTheDocument();
+    expect(
+      within(card).getByText('השילוב עם Pupil Cloud מושבת בהגדרות השרת (ברירת המחדל). לא נשלחה בקשה ל-Pupil Cloud.'),
+    ).toBeInTheDocument();
+    // מנהל/ת יכול/ה לבדוק שוב לאחר שההגדרות יושלמו.
+    expect(within(card).getByRole('button', { name: 'בדיקת חיבור' })).toBeEnabled();
+  });
+
+  it('reports a function that is not deployed as not configured', async () => {
+    const live = liveGateway(() => ({ kind: 'response', status: 404, body: null }));
+    const view = await openDatabase('admin', live.factory);
+    await view.user.click(within(pupilCloudCard()).getByRole('button', { name: 'בדיקת חיבור' }));
+    expect(
+      await within(pupilCloudCard()).findByText('שירות בדיקת החיבור (Supabase Edge Function) טרם הותקן בפרויקט.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the retry delay after a rate limit', async () => {
+    const live = liveGateway(() =>
+      serverAnswer({
+        state: 'error',
+        reason: 'rate_limited',
+        retryAfterSeconds: 120,
+        checks: { ...ALL_PASSED, token: 'incomplete', workspace: 'incomplete', project: 'not_run' },
+      }),
+    );
+    const view = await openDatabase('admin', live.factory);
+    expect(await runCheck(view)).toHaveTextContent(
+      'תוצאת הבדיקה: שגיאת חיבור. Pupil Cloud הגביל זמנית את מספר הבקשות. יש להמתין לפני בדיקה נוספת. אפשר לנסות שוב בעוד 120 שניות.',
+    );
+  });
+
+  it('rejects an inconsistent "connected" answer and a network failure', async () => {
+    let answer: EdgeFunctionResponse = serverAnswer({ checks: { ...ALL_PASSED, project: 'failed' } });
+    const live = liveGateway(() => answer);
+    const view = await openDatabase('admin', live.factory);
+    expect(await runCheck(view)).toHaveTextContent('התקבלה תשובה בלתי צפויה, ולכן ההגדרות לא אומתו.');
+    expect(within(pupilCloudCard()).queryByText('מחובר')).not.toBeInTheDocument();
+
+    answer = { kind: 'network_error' };
+    await view.user.click(within(pupilCloudCard()).getByRole('button', { name: 'בדיקת חיבור' }));
+    expect(
+      await within(pupilCloudCard()).findByText(/לא ניתן היה להגיע לשירות בדיקת החיבור\./),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the checking state while the server works', async () => {
+    let release: (value: EdgeFunctionResponse) => void = () => undefined;
+    const live = liveGateway(
+      () =>
+        new Promise<EdgeFunctionResponse>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const view = await openDatabase('admin', live.factory);
+    await view.user.click(within(pupilCloudCard()).getByRole('button', { name: 'בדיקת חיבור' }));
+    const card = pupilCloudCard();
+    expect(await within(card).findByText('בודק חיבור', { selector: 'span' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'בדיקת חיבור' })).toBeDisabled();
+    release(serverAnswer({ projectRecordingCount: 0 }));
+    expect(await within(card).findByText('מחובר', { selector: 'span' })).toBeInTheDocument();
+  });
+
+  it.each(['researcher', 'viewer'] as const)('offers the check to administrators only (%s)', async (role) => {
+    const live = liveGateway(() => serverAnswer({}));
+    await openDatabase(role, live.factory);
+    const card = pupilCloudCard();
+    const check = within(card).getByRole('button', { name: 'בדיקת חיבור' });
+    expect(check).toBeDisabled();
+    expect(within(card).getByText(/בדיקת החיבור זמינה למנהלי המחקר בלבד\./)).toBeInTheDocument();
+    expect(await within(card).findByText('טרם נבדק', { selector: 'span' })).toBeInTheDocument();
+    expect(live.invoke).not.toHaveBeenCalled();
   });
 });

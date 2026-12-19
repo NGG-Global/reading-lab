@@ -1,0 +1,8 @@
+# Supabase CLI configuration – Edge Functions only.
+#
+# The team deploys from the Supabase Dashboard (docs/pupil-edge-functions-setup.md);
+# this file documents the required setting and applies it to any CLI deployment.
+# JWT verification must stay enabled: the function serves signed-in users only.
+
+[functions.pupil-connection-test]
+verify_jwt = true

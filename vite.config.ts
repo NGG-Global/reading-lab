@@ -151,7 +151,11 @@ export default defineConfig(({ command, isPreview }) => ({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/tests/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
+    include: [
+      'src/**/*.test.{ts,tsx}',
+      'scripts/**/*.test.mjs',
+      'supabase/functions/**/*.test.ts',
+    ],
     css: false,
     restoreMocks: true,
   },

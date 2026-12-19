@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0004).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0006).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -631,6 +631,29 @@ begin
         (920, '9. Data integrity', 'a quality flag outside the vocabulary is refused', 'researcher_a', null,
           $t$update public.recordings set quality_flags = array['excluded_from_research'] where id = '{recording_a}'$t$,
           'error=23514'),
+        (921, '9. Data integrity', 'migration 0006: the unique index on Pupil Cloud identifiers exists as specified', 'owner', null,
+          $t$select count(*) from pg_indexes where schemaname = 'public' and tablename = 'recordings' and indexname = 'recordings_pupil_cloud_recording_unique' and indexdef like 'CREATE UNIQUE INDEX%(study_id, lower(pupil_cloud_recording_id))%WHERE ((pupil_cloud_recording_id IS NOT NULL) AND (archived_at IS NULL))'$t$,
+          'count=1'),
+        (922, '9. Data integrity', 'a Pupil Cloud identifier cannot be linked twice in a study', 'researcher_a', null,
+          $t$insert into public.recordings (study_id, session_id, condition_id, pupil_cloud_recording_id, availability) values ('{study_a}', '{session_a}', '{cond_a_english}', 'rls-test-rec-a', 'available')$t$,
+          'error=23505'),
+        (923, '9. Data integrity', 'the same Pupil Cloud identifier in capitals is a duplicate', 'researcher_a', null,
+          $t$insert into public.recordings (study_id, session_id, condition_id, pupil_cloud_recording_id, availability) values ('{study_a}', '{session_a}', '{cond_a_english}', 'RLS-TEST-REC-A', 'available')$t$,
+          'error=23505'),
+        (924, '9. Data integrity', 'another study may reference the same Pupil Cloud identifier', 'owner', null,
+          $t$insert into public.recordings (study_id, session_id, condition_id, pupil_cloud_recording_id, availability) values ('{study_b}', '{session_b}', null, 'rls-test-rec-a', 'available')$t$,
+          'affected=1'),
+        (925, '9. Data integrity', 'references without a Pupil Cloud identifier are not limited', 'owner', null,
+          $t$insert into public.recordings (study_id, session_id, condition_id, pupil_cloud_recording_id, availability) values ('{study_a}', '{session_a}', '{cond_a_english}', null, 'missing'), ('{study_a}', '{session_a}', '{cond_a_english}', null, 'missing')$t$,
+          'affected=2'),
+        (926, '9. Data integrity', 'an archived reference does not block a corrected one', 'owner',
+          $t$update public.recordings set archived_at = now() where id = '{recording_a}'$t$,
+          $t$insert into public.recordings (study_id, session_id, condition_id, pupil_cloud_recording_id, availability) values ('{study_a}', '{session_a}', '{cond_a_english}', 'rls-test-rec-a', 'available')$t$,
+          'affected=1'),
+        (927, '9. Data integrity', 'restoring an archived reference whose identifier is in use again is refused', 'owner',
+          $t$update public.recordings set archived_at = now() where id = '{recording_a}'; insert into public.recordings (study_id, session_id, condition_id, pupil_cloud_recording_id, availability) values ('{study_a}', '{session_a}', '{cond_a_english}', 'rls-test-rec-a', 'available')$t$,
+          $t$update public.recordings set archived_at = null where id = '{recording_a}'$t$,
+          'error=23505'),
 
         -- ---------------------------------------------------------------- 10
         (1000, '10. Saving changes', 'save_study_changes is SECURITY INVOKER with an empty search_path', 'owner', null,
@@ -698,7 +721,13 @@ begin
         (1031, '10. Saving changes', 'a questionnaire update with the current version keeps raw scores as entered', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "questionnaire", "kind": "update", "id": "{questionnaire_a}", "version": 1, "values": {"questionnaire_version": "1.0", "status": "completed", "completed_on": "2026-02-03", "vocabulary_score": 41.5, "grammatical_complexity_score": null, "language_use_score": 0}}]')$t$,
           $t$select count(*) from public.questionnaires where id = '{questionnaire_a}' and vocabulary_score = 41.5 and grammatical_complexity_score is null and language_use_score = 0$t$, 'count=1'),
         (1032, '10. Saving changes', 'the audit log records a change made through save_study_changes', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "update", "id": "{task_a}", "version": 1, "values": {"title": "rls test task", "category": "mapping", "status": "done", "due_on": null, "assignee_member_id": null, "participant_id": "{child_a}", "recording_id": null}}]')$t$,
-          $t$select count(*) from public.audit_log where record_id = '{task_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns = array['status']$t$, 'count=1')
+          $t$select count(*) from public.audit_log where record_id = '{task_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns = array['status']$t$, 'count=1'),
+        (1033, '10. Saving changes', 'a second reference to a linked Pupil Cloud recording rolls the change set back', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id2}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}, {"entity": "recording", "kind": "create", "id": "{new_id}", "values": {"session_id": "{session_a}", "condition_id": "{cond_a_english}", "pupil_cloud_recording_id": "rls-test-rec-a", "duration_seconds": null, "availability": "available", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": []}}]')$t$,
+          'error=23505'),
+        (1034, '10. Saving changes', 'after a refused duplicate nothing of the change set remains', 'researcher_a',
+          $t$do $d$ begin perform public.save_study_changes('{study_a}', '[{"entity": "task", "kind": "create", "id": "{new_id2}", "values": {"title": "rls test", "category": "mapping", "status": "open"}}, {"entity": "recording", "kind": "create", "id": "{new_id}", "values": {"session_id": "{session_a}", "condition_id": "{cond_a_english}", "pupil_cloud_recording_id": "rls-test-rec-a", "duration_seconds": null, "availability": "available", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": []}}]'); exception when unique_violation then null; end $d$$t$,
+          $t$select count(*) from public.tasks where id = '{new_id2}'$t$, 'count=0')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

@@ -18,8 +18,8 @@ export interface DatabaseServices {
     onAccessLost: (reason: AccessLostReason) => void,
   ): SessionScopedStudyRepository;
   /**
-   * הגישה ל-Pupil Cloud דרך השירות המאובטח בצד השרת. כל עוד השירות לא הוגדר –
-   * `NotConfiguredPupilCloudGateway`, שאינו שולח בקשות.
+   * הגישה ל-Pupil Cloud של מחקר מורשה, דרך השירות המאובטח בצד השרת (Edge Function).
+   * נוצרת לכל הפעלה של מחקר; הדפדפן שולח את מזהה המחקר בלבד.
    */
-  pupilCloud: PupilCloudGateway;
+  createPupilCloudGateway(studyId: string): PupilCloudGateway;
 }

@@ -50,13 +50,14 @@ const buildDemoListing: SyntheticListingBuilder = async (dataset) => {
   return buildDemoCloudListing(dataset);
 };
 
-// שער מדומה אחד לכל מאגר הדגמה, כך שמצבו נשמר לאורך ההפעלה ונמחק איתו.
+// שער אחד לכל מאגר (הדגמה או מחקר), כך שמצבו נשמר לאורך ההפעלה ונמחק איתו.
 const demoGateways = new WeakMap<StudyRepository, PupilCloudGateway>();
+const databaseGateways = new WeakMap<StudyRepository, PupilCloudGateway>();
 
 /**
  * השער ל-Pupil Cloud נבחר כאן בלבד: במצב הדגמה – מימוש מדומה מעל נתוני ההדגמה;
- * במסד הנתונים – השער של שירותי מסד הנתונים. מצב הדגמה לעולם אינו מקבל את השער
- * החי, ומסד הנתונים לעולם אינו מקבל את המדומה.
+ * במסד הנתונים – השער של שירותי מסד הנתונים למחקר המורשה (Edge Function). מצב
+ * הדגמה לעולם אינו מקבל את השער החי, ומסד הנתונים לעולם אינו מקבל את המדומה.
  */
 function demoPupilCloud(repository: StudyRepository): PupilCloudGateway {
   let gateway = demoGateways.get(repository);
@@ -65,6 +66,19 @@ function demoPupilCloud(repository: StudyRepository): PupilCloudGateway {
       delayMs: DEMO_PUPIL_CLOUD_DELAY_MS,
     });
     demoGateways.set(repository, gateway);
+  }
+  return gateway;
+}
+
+function databasePupilCloud(
+  services: DatabaseServices,
+  repository: StudyRepository,
+  studyId: string,
+): PupilCloudGateway {
+  let gateway = databaseGateways.get(repository);
+  if (!gateway) {
+    gateway = services.createPupilCloudGateway(studyId);
+    databaseGateways.set(repository, gateway);
   }
   return gateway;
 }
@@ -96,7 +110,9 @@ export function App({ mode }: AppProps) {
                 repository={repository}
                 workspace={workspace}
                 pupilCloud={
-                  workspace.kind === 'database' ? services.pupilCloud : demoPupilCloud(repository)
+                  workspace.kind === 'database'
+                    ? databasePupilCloud(services, repository, workspace.study.studyId)
+                    : demoPupilCloud(repository)
                 }
               />
             )}

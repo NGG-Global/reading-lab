@@ -4,13 +4,27 @@ export { AccessError, ReadOnlyRepositoryError } from './AccessError';
 export type { AuthRepository, SignInResult } from './AuthRepository';
 export type { DatabaseServices } from './DatabaseServices';
 export { InMemoryStudyRepository } from './InMemoryStudyRepository';
+export {
+  EdgeFunctionPupilCloudGateway,
+  PUPIL_CONNECTION_TEST_FUNCTION,
+  type EdgeFunctionInvoker,
+} from './EdgeFunctionPupilCloudGateway';
 export { MockPupilCloudGateway, type SyntheticListingBuilder } from './MockPupilCloudGateway';
 export {
+  EMPTY_PUPIL_CLOUD_STATUS,
   NotConfiguredPupilCloudGateway,
   PupilCloudError,
   toPupilCloudFailure,
   type PupilCloudGateway,
 } from './PupilCloudGateway';
+export {
+  interpretConnectionTestResponse,
+  parseConnectionTestBody,
+  PUPIL_CONNECTION_CHECKS,
+  SERVER_CONNECTION_REASONS,
+  SERVER_CONNECTION_STATES,
+  type EdgeFunctionResponse,
+} from './pupilConnectionResponse';
 export { isLocalRepository } from './StudyRepository';
 export type {
   LocalStudyRepository,

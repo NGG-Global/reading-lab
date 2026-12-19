@@ -12,6 +12,7 @@ import { buildDemoCloudListing } from '../services/pupilCloudDemoListing';
 import {
   buildSyncChanges,
   buildSyncPreview,
+  cloudIdKey,
   countByCategory,
   countCloudLinks,
   isApprovable,
@@ -163,6 +164,17 @@ describe('buildSyncPreview', () => {
       reasons: ['participant_differs', 'condition_differs', 'duration_differs'],
       existingRecordingId: 'R-1',
     });
+  });
+
+  it('compares cloud identifiers without regard to letter case, like migration 0006', () => {
+    const linked = { participantLabel: '012', recordedOn: '2026-12-05', conditionType: 'fictional_script' as const };
+    const [upper, repeatedLower] = classify(
+      candidate({ ...linked, cloudId: 'CLOUD-LINKED', durationSeconds: 300 }),
+      candidate({ ...linked, cloudId: 'cloud-Linked', durationSeconds: 300 }),
+    );
+    expect(upper).toMatchObject({ category: 'linked', existingRecordingId: 'R-1' });
+    expect(repeatedLower).toMatchObject({ category: 'duplicate', reasons: ['repeated_in_listing'] });
+    expect(cloudIdKey('AbC-1')).toBe('abc-1');
   });
 
   it('detects a probable duplicate of a reference recorded without a cloud identifier', () => {

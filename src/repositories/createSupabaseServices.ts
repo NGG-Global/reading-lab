@@ -1,9 +1,42 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js';
 import type { SupabaseConfig } from '../utils/supabaseConfig';
 import type { DatabaseServices } from './DatabaseServices';
+import {
+  EdgeFunctionPupilCloudGateway,
+  type EdgeFunctionInvoker,
+} from './EdgeFunctionPupilCloudGateway';
+import type { EdgeFunctionResponse } from './pupilConnectionResponse';
 import { SupabaseAuthRepository } from './SupabaseAuthRepository';
-import { NotConfiguredPupilCloudGateway } from './PupilCloudGateway';
 import { SupabaseStudyRepository } from './SupabaseStudyRepository';
+
+/** זמן ההמתנה המרבי לתשובה של פונקציית Edge Function. */
+const EDGE_FUNCTION_TIMEOUT_MS = 30_000;
+
+/**
+ * קריאה לפונקציה בפרויקט Supabase שהוגדר (אותו מקור שכבר מותר ב-CSP), עם אסימון
+ * ההתחברות שבזיכרון. שגיאות מסווגות לפי קוד בלבד; הודעת השרת אינה נשמרת.
+ */
+export function edgeFunctionInvoker(client: Pick<SupabaseClient, 'functions'>): EdgeFunctionInvoker {
+  return async (name, body): Promise<EdgeFunctionResponse> => {
+    try {
+      const result = await client.functions.invoke<unknown>(name, {
+        body,
+        timeout: EDGE_FUNCTION_TIMEOUT_MS,
+      });
+      // supabase-js types the error as `any`; it is narrowed explicitly below.
+      const error: unknown = result.error;
+      if (error === null) return { kind: 'response', status: 200, body: result.data };
+      if (error instanceof FunctionsHttpError && error.context instanceof Response) {
+        const response = error.context;
+        const parsed: unknown = await response.json().catch(() => null);
+        return { kind: 'response', status: response.status, body: parsed };
+      }
+      return { kind: 'network_error' };
+    } catch {
+      return { kind: 'network_error' };
+    }
+  };
+}
 
 /**
  * יוצר את לקוח Supabase של הדפדפן ואת המאגרים שמעליו.
@@ -32,7 +65,8 @@ export function createSupabaseServices(config: SupabaseConfig): DatabaseServices
     auth: new SupabaseAuthRepository(client),
     createStudyRepository: (scope, onAccessLost) =>
       new SupabaseStudyRepository(client, scope, onAccessLost),
-    // השירות בצד השרת (Edge Function) טרם הוגדר: אין בקשות ל-Pupil Cloud, ישירות או בעקיפין.
-    pupilCloud: new NotConfiguredPupilCloudGateway(),
+    // Pupil Cloud דרך Edge Function בלבד; הדפדפן אינו פונה ל-Pupil Cloud ואינו מחזיק אסימון.
+    createPupilCloudGateway: (studyId) =>
+      new EdgeFunctionPupilCloudGateway(edgeFunctionInvoker(client), studyId),
   };
 }

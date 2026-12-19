@@ -9,13 +9,16 @@
 # Supabase and needs no credentials of any hosted project.
 #
 # What it verifies
-#   1. Migrations 0001-0005 apply cleanly, as a non-superuser owner role.
+#   1. Migrations 0001-0006 apply cleanly, as a non-superuser owner role.
 #   2. After 0001 alone the API roles have no access (no window between files).
 #   3. supabase/setup.sql produces exactly the same schema as the migrations.
 #   4. supabase/tests/rls-tests.sql passes on both installations.
 #   5. A user created by the auth service role receives a profile.
 #   6. supabase/bootstrap-admin.example.sql: placeholder refusal, first
 #      administrator, idempotence, refusal of a second run for another user.
+#   7. Migration 0006 and its read-only preflight: the preflight lists planted
+#      duplicates, 0006 then fails without changing anything, and the preflight
+#      is empty on the migrated databases.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,6 +26,7 @@ cd "$(dirname "$0")/.."
 OWNER=reading_lab_test_owner
 DB_MIGRATIONS=reading_lab_test_migrations
 DB_SETUP=reading_lab_test_setup
+DB_PREFLIGHT=reading_lab_test_preflight
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -59,15 +63,17 @@ alter role service_role bypassrls;
 grant anon, authenticated, service_role to $OWNER;
 drop database if exists $DB_MIGRATIONS;
 drop database if exists $DB_SETUP;
+drop database if exists $DB_PREFLIGHT;
 create database $DB_MIGRATIONS owner $OWNER;
 create database $DB_SETUP owner $OWNER;
+create database $DB_PREFLIGHT owner $OWNER;
 SQL
 
-for db in "$DB_MIGRATIONS" "$DB_SETUP"; do
+for db in "$DB_MIGRATIONS" "$DB_SETUP" "$DB_PREFLIGHT"; do
   super -d "$db" -f supabase/tests/local/supabase-shim.sql
 done
 
-echo "== 1. Applying migrations 0001-0005"
+echo "== 1. Applying migrations 0001-0006"
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0001_initial_schema.sql
 
 echo "== 2. Access of the API roles after 0001 alone"
@@ -81,6 +87,7 @@ as_owner "$DB_MIGRATIONS" -f supabase/migrations/0002_security_policies.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0003_audit_and_indexes.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0004_transactional_writes.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0005_recording_quality_flags.sql
+as_owner "$DB_MIGRATIONS" -f supabase/migrations/0006_unique_pupil_recording_ids.sql
 
 echo "== 3. setup.sql against the migrations"
 as_owner "$DB_SETUP" -f supabase/setup.sql
@@ -140,5 +147,45 @@ as_owner "$DB_SETUP" -At -F ' | ' -f supabase/tests/rls-tests.sql > "$WORK/resul
 grep -qv ' | PASS$' "$WORK/results-after-bootstrap.txt" && fail "database tests failed on a database with existing data"
 echo "   $(grep '^0 | SUMMARY' "$WORK/results-after-bootstrap.txt") (with existing data)"
 
-super -d postgres -c "drop database $DB_MIGRATIONS" -c "drop database $DB_SETUP"
+echo "== 7. Migration 0006 and its read-only preflight"
+PREFLIGHT=supabase/preflight/0006_duplicate_pupil_recording_ids.sql
+for db in "$DB_MIGRATIONS" "$DB_SETUP"; do
+  rows="$(as_owner "$db" -At -f "$PREFLIGHT" | grep -c '|' || true)"
+  [ "$rows" = "0" ] || fail "the preflight reports conflicts on $db"
+done
+for migration in 0001_initial_schema 0002_security_policies 0003_audit_and_indexes \
+                 0004_transactional_writes 0005_recording_quality_flags; do
+  as_owner "$DB_PREFLIGHT" -f "supabase/migrations/$migration.sql"
+done
+# Synthetic references: two active ones share an identifier (one in capitals),
+# a third pair shares one with an archived reference only.
+as_owner "$DB_PREFLIGHT" -f - <<'SQL'
+insert into public.studies (id, name) values ('0a000000-0000-4000-8000-000000000001', 'preflight test');
+insert into public.participants (id, study_id, role, participant_code, dyad_code, sex, language_exposure)
+  values ('0a000000-0000-4000-8000-000000000002', '0a000000-0000-4000-8000-000000000001', 'child', 'P-001', 'D-001', 'unknown', '[]');
+insert into public.sessions (id, study_id, participant_id, sequence_number, status)
+  values ('0a000000-0000-4000-8000-000000000003', '0a000000-0000-4000-8000-000000000001', '0a000000-0000-4000-8000-000000000002', 1, 'completed');
+insert into public.recordings (study_id, session_id, pupil_cloud_recording_id, availability, archived_at) values
+  ('0a000000-0000-4000-8000-000000000001', '0a000000-0000-4000-8000-000000000003', 'preflight-dup', 'available', null),
+  ('0a000000-0000-4000-8000-000000000001', '0a000000-0000-4000-8000-000000000003', 'PREFLIGHT-DUP', 'available', null),
+  ('0a000000-0000-4000-8000-000000000001', '0a000000-0000-4000-8000-000000000003', 'preflight-archived', 'available', null),
+  ('0a000000-0000-4000-8000-000000000001', '0a000000-0000-4000-8000-000000000003', 'preflight-archived', 'available', now());
+SQL
+before="$(super -d "$DB_PREFLIGHT" -At -c "select count(*) || '/' || sum(version) from public.recordings")"
+as_owner "$DB_PREFLIGHT" -At -F '|' -f "$PREFLIGHT" > "$WORK/preflight.txt"
+grep -q '^t|0a000000-0000-4000-8000-000000000001|preflight-dup|2|2|' "$WORK/preflight.txt" \
+  || fail "the preflight did not report the blocking duplicate"
+grep -q '^f|0a000000-0000-4000-8000-000000000001|preflight-archived|1|2|' "$WORK/preflight.txt" \
+  || fail "the preflight did not report the archived duplicate for information"
+[ "$(grep -c '|' "$WORK/preflight.txt")" = "2" ] || fail "the preflight reported unexpected rows"
+if as_owner "$DB_PREFLIGHT" -f supabase/migrations/0006_unique_pupil_recording_ids.sql > /dev/null 2>&1; then
+  fail "migration 0006 succeeded although duplicates exist"
+fi
+after="$(super -d "$DB_PREFLIGHT" -At -c "select count(*) || '/' || sum(version) from public.recordings")"
+[ "$before" = "$after" ] || fail "the failed migration changed recording references ($before -> $after)"
+index="$(super -d "$DB_PREFLIGHT" -At -c "select count(*) from pg_indexes where indexname = 'recordings_pupil_cloud_recording_unique'")"
+[ "$index" = "0" ] || fail "the failed migration left the unique index behind"
+echo "   preflight lists blocking and archived duplicates; 0006 fails on duplicates and changes nothing"
+
+super -d postgres -c "drop database $DB_MIGRATIONS" -c "drop database $DB_SETUP" -c "drop database $DB_PREFLIGHT"
 echo "All database checks passed."

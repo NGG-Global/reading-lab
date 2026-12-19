@@ -34,6 +34,16 @@ synchronisation preview runs on a synthetic listing in the demo only. Read
 `src/components/integrations/`, the `PupilCloudGateway` implementations or
 `services/pupilCloudSync.ts`.
 
+Phase 9C adds a server-side connection test: the Supabase Edge Function
+`pupil-connection-test` (`supabase/functions/`), called by
+`EdgeFunctionPupilCloudGateway` in the database workspace. It is limited to
+study administrators, scoped to one Pupil Cloud **project** (`daniel test`,
+identified by UUID in a server-side secret), disabled by default, and reads
+two documented resources only. Recording discovery and synchronisation against
+the live service are not enabled. Read `docs/pupil-cloud-api.md` and
+`docs/pupil-connection-test.md` before changing anything under
+`supabase/functions/` or the live gateway.
+
 ## Tech stack
 
 | Area      | Choice                                                        |
@@ -66,6 +76,7 @@ npm run validate:dist  # check that dist/ is safe to publish (run after build;
                        # set VITE_SUPABASE_URL as for the build)
 npm run preview    # serve the production build at /reading-lab/, as on GitHub Pages
 npm run build:supabase-setup  # regenerate supabase/setup.sql from the migrations
+npm run build:edge-functions  # regenerate supabase/dashboard/*.ts from supabase/functions/
 npm run test:db    # database tests on a disposable local PostgreSQL (not in CI)
 ```
 
@@ -84,8 +95,9 @@ src/
   repositories/   StudyRepository and AuthRepository interfaces; InMemoryStudyRepository
                   (demo); Supabase implementations, imported only by
                   createSupabaseServices.ts, which main.tsx loads lazily;
-                  PupilCloudGateway with NotConfiguredPupilCloudGateway
-                  (database) and MockPupilCloudGateway (demo).
+                  PupilCloudGateway with EdgeFunctionPupilCloudGateway
+                  (database), MockPupilCloudGateway (demo) and
+                  NotConfiguredPupilCloudGateway (sends nothing).
   services/       Pure functions over models (summaries, sorting, demo data).
   hooks/          React hooks and the study-data context.
   components/     Reusable UI.
@@ -104,12 +116,22 @@ src/
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random).
   tests/          All tests and test helpers (`fixtures.ts` builds test records).
-scripts/          Node scripts run in CI (build validation, setup.sql generator)
-                  and their tests; `test-database.sh` for local database tests.
-supabase/         Database: migrations, generated setup.sql, bootstrap example, tests.
+scripts/          Node scripts run in CI (build validation, setup.sql and Edge
+                  Function bundle generators) and their tests;
+                  `test-database.sh` for local database tests.
+supabase/         Database: migrations, generated setup.sql, preflight queries,
+                  bootstrap example, tests.
+  functions/      Edge Functions (Deno): one folder per function, `_shared/`
+                  modules, `_tests/` (Vitest, mocked upstreams), `_types/`
+                  (type shim for tsc). Type-checked by `tsconfig.functions.json`.
+  dashboard/      Generated single-file bundles for deployment from the
+                  Supabase Dashboard. Never edit by hand.
+  config.toml     `verify_jwt = true` for each function.
 docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `supabase-setup.md`, `authentication.md`, `shared-data.md`,
-                  `acceptance-phase8.md`, `pupil-cloud-integration.md`).
+                  `acceptance-phase8.md`, `pupil-cloud-integration.md`,
+                  `pupil-cloud-api.md`, `pupil-connection-test.md`,
+                  `pupil-edge-functions-setup.md`).
 ```
 
 Dependency direction: `App/ResearchApp → pages → components → hooks → services →
@@ -185,12 +207,16 @@ The rules below are binding.
 - **Pupil Cloud gateway.** Components reach Pupil Cloud only through
   `usePupilCloud()` (`PupilCloudGateway`). The gateway is chosen in `App.tsx`
   only: `MockPupilCloudGateway` (synthetic listing from
-  `buildDemoCloudListing`) for the demo, `DatabaseServices.pupilCloud`
-  (`NotConfiguredPupilCloudGateway`, which sends no request) for the database.
-  The browser never calls Pupil Cloud and never holds a Pupil Labs token; the
-  future live gateway calls Supabase Edge Functions only. Never show
-  `connected` unless a real server-side check returned it; the demo reports
-  `simulated`.
+  `buildDemoCloudListing`) for the demo,
+  `DatabaseServices.createPupilCloudGateway(studyId)`
+  (`EdgeFunctionPupilCloudGateway`) for the database. The browser never calls
+  Pupil Cloud and never holds a Pupil Labs token; the live gateway calls
+  Supabase Edge Functions only, sends `{ studyId }` and nothing else, and parses
+  the answer strictly (`parseConnectionTestBody`). Never show `connected` unless
+  the server returned it with every check passed; the demo reports
+  `simulated`. `features.discovery` is `false` for the live gateway: listing
+  and synchronisation reject with `not_enabled`. The connection test is offered
+  to administrators only (`canTestIntegrations`).
 - **Matching never guesses.** `buildSyncPreview` matches a participant label to
   a child only on an identical code with no similar code in the study (case,
   leading zeros, twin suffix); otherwise the item is ambiguous and can only be
@@ -351,6 +377,10 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   (`npm run build:supabase-setup`); never edit it by hand. A test fails when it
   is out of date. Once a migration has been run on a real project, do not edit
   it – add a new numbered migration.
+- **Constraints over existing data** come with a read-only preflight query in
+  `supabase/preflight/` (one `select`, not part of `setup.sql`) that lists the
+  rows that would block them. A migration never deletes, merges or rewrites
+  existing records to make a constraint pass.
 - **Every table**: `study_id` (except `profiles`), Row Level Security enabled in
   the migration that creates it, explicit grants, no privilege for `anon`, no
   `DELETE` or `TRUNCATE` for any API role. Relationships between study-owned
@@ -376,6 +406,40 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   `save_study_changes`. Setting the repository variables for the published
   site, storing real data, or relaxing the Content-Security-Policy further
   requires the security and ethics review noted under Phase 7.
+
+### Edge Functions (Phase 9C)
+
+Description: `docs/pupil-connection-test.md`; API sources:
+`docs/pupil-cloud-api.md`; deployment (Hebrew): `docs/pupil-edge-functions-setup.md`.
+The points below are binding.
+
+- **Manual deployment only**, from the Supabase Dashboard editor, using the
+  generated bundle in `supabase/dashboard/` (`npm run build:edge-functions`;
+  `scripts/edge-functions.test.mjs` fails when it is out of date). No workflow
+  deploys functions, and nothing is deployed automatically.
+- **Secrets only on the server.** Pupil settings are the Edge Function secrets
+  `PUPIL_CLOUD_TOKEN`, `PUPIL_WORKSPACE_ID`, `PUPIL_PROJECT_ID`,
+  `PUPIL_AUTHORIZED_STUDY_ID` and `PUPIL_INTEGRATION_ENABLED` (exactly `true`
+  enables). Never put their values, or real workspace or project identifiers,
+  in the repository, a test, a document or the frontend.
+- **Fail closed.** `verify_jwt = true`; the function re-checks the user with
+  their own JWT, then an active `admin` membership and a non-archived study
+  under RLS (publishable key only – never a secret or service-role key), then
+  the configured study. The browser cannot supply a workspace, project, label,
+  recording or URL; only `{ studyId }` is accepted.
+- **Project scoping.** The research scope is the Pupil Cloud project, by UUID,
+  read only through `/workspaces/{ws}/projects/{pid}`; its name must be exactly
+  `daniel test`. Never call the workspace recordings listing. Recording labels,
+  AOI labels and projects are different objects.
+- **Documented endpoints only**, on the fixed origin
+  `https://api.cloud.pupil-labs.com/v2`: `GET` only, bounded timeouts, a 1 MiB
+  response cap, no redirects, no automatic retries, at most two Pupil requests
+  per test. Nothing is created, changed, deleted or downloaded in Pupil Cloud.
+- **Sanitised output.** Fixed state and reason codes, per-check outcomes and a
+  count. Never return upstream bodies, names, identifiers or tokens. No
+  `console` output (tests assert it).
+- `recordingScope.ts` (future discovery checks) is tested but must not be part
+  of a deployed function until discovery is reviewed.
 
 ### Routing
 
@@ -450,12 +514,17 @@ explicit decision by the research team, not a code change alone.
    request to the site's own origin and, in a configured build, the configured
    Supabase project origin. `scripts/validate-dist.mjs` blocks publication of
    data files, media, secrets, privileged keys and source maps.
-7. **No Pupil Labs API integration and no API tokens** in this phase. Never
-   commit secrets; `.env*` files are git-ignored. Phase 9B adds only the
-   `PupilCloudGateway` interface, a not-configured implementation that sends no
-   request, and a demo mock over synthetic data. Never ask users to paste a
+7. **No Pupil Labs token outside the server, and no browser request to Pupil
+   Cloud.** Revised by the project owner for Phase 9C: a Supabase Edge Function
+   may hold the Pupil Labs token as a server-side secret and read the
+   configured workspace and project to test the connection. The token is never
+   committed, placed in a GitHub variable, the frontend or a table, or pasted
+   into a chat; `.env*` files are git-ignored. Never ask users to paste a
    token into the frontend, and never add a request from the browser to
-   Pupil Cloud.
+   Pupil Cloud. Entering the token and enabling the integration on a real
+   project require the security and ethics review. Recording discovery,
+   synchronisation and any download of recordings, video, gaze or fixation
+   data are not part of 9C.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
 9. **Database: synthetic data only.** The frontend-only restriction was revised
@@ -597,7 +666,16 @@ The visual system is defined as tokens in `src/index.css`:
   `pupilCloudSync.test.ts`; the integrations page (not-configured and
   unavailable states, permission-based actions, demo versus live separation) in
   `integrationsPage.test.tsx`. `renderDatabaseApp` takes a `pupilCloud`
-  gateway option (default: not configured).
+  gateway or gateway factory option (default: not configured).
+- Pupil Cloud connection (Phase 9C): the Edge Function in
+  `supabase/functions/_tests/` (`// @vitest-environment node`, `FakeUpstream`
+  mocks Supabase and Pupil Cloud with synthetic identifiers; every security
+  case, no leakage, no console output); the bundle in
+  `scripts/edge-functions.test.mjs`; the frontend contract, parser, gateway and
+  invoker in `pupilConnection.test.ts`; the live states and roles in
+  `integrationsPage.test.tsx`. Migration 0006 in `rls-tests.sql` and step 7 of
+  `test-database.sh` (preflight on planted duplicates). Never contact Pupil
+  Cloud or a real Supabase project from a test.
 
 ## Incremental development strategy
 
@@ -616,6 +694,7 @@ branch for review. Nothing is merged automatically.
 | 7     | Connecting the application: authentication, Supabase repository (read)  | In review |
 | 8     | Shared research data: role-based writes, versions, synchronisation, tasks | In review |
 | 9B    | Recordings workspace, integrations page, sync preview (no live connection) | In review |
+| 9C    | Pupil Cloud API discovery, server-side connection test, migration 0006   | In review |
 | 9     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
@@ -628,9 +707,12 @@ section 11) and the two-account checklist in `docs/acceptance-phase8.md` passed.
 Both phases must pass the security and ethics review before the repository
 variables are set for the published site, and before any real data is stored.
 Phase 9B was implemented on the same branch; migration 0005 must be run on the
-Supabase project (`docs/supabase-setup.md`, section 12). Phase 9 – the live
-Pupil Cloud connection through Supabase Edge Functions – requires the same
-review before implementation.
+Supabase project (`docs/supabase-setup.md`, section 12). Phase 9C added the
+connection test and migration 0006; neither has been deployed or run on the
+Supabase project (`docs/supabase-setup.md`, section 13;
+`docs/pupil-edge-functions-setup.md`). Entering the token, enabling the
+integration and Phase 9 – recording discovery and synchronisation through
+Supabase Edge Functions – require the same review.
 
 ### Open questions for the research team
 
@@ -667,5 +749,10 @@ These were decided provisionally in Phase 1 and should be confirmed:
   recording, uniqueness of the Pupil Cloud identifier, the status given to a
   synchronised reference, the 1-second duration tolerance and the study label
   (see `docs/pupil-cloud-integration.md`).
+- Phase 9C: the project `daniel test` as the research scope (by UUID, with an
+  exact name check), the connection test for administrators only, migration
+  0006 excluding archived references and ignoring letter case, and where the
+  participant code and condition are recorded in Pupil Cloud (see
+  `docs/pupil-cloud-api.md`, section 6).
 
 The complete list is in `docs/data-model.md`.

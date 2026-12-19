@@ -1,10 +1,15 @@
 import type {
   PupilCloudFailure,
+  PupilCloudFeatures,
   PupilCloudRecordingCandidate,
   PupilCloudStatus,
   StudyDataset,
 } from '../models';
-import { PupilCloudError, type PupilCloudGateway } from './PupilCloudGateway';
+import {
+  EMPTY_PUPIL_CLOUD_STATUS,
+  PupilCloudError,
+  type PupilCloudGateway,
+} from './PupilCloudGateway';
 import type { StudyRepository } from './StudyRepository';
 
 /** בונה רשימת הקלטות סינתטית מנתוני ההדגמה. */
@@ -24,6 +29,7 @@ interface MockOptions {
  */
 export class MockPupilCloudGateway implements PupilCloudGateway {
   readonly mode = 'demo';
+  readonly features: PupilCloudFeatures = { connectionTest: true, discovery: true };
   private lastSyncedAt: string | null = null;
   private checkedAt: string | null = null;
   private pendingFailure: PupilCloudFailure | null = null;
@@ -59,8 +65,8 @@ export class MockPupilCloudGateway implements PupilCloudGateway {
 
   private status(): PupilCloudStatus {
     return {
+      ...EMPTY_PUPIL_CLOUD_STATUS,
       connection: 'simulated',
-      workspace: 'simulated',
       lastSyncedAt: this.lastSyncedAt,
       checkedAt: this.checkedAt,
     };

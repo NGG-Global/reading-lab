@@ -1,25 +1,61 @@
-# Pupil Cloud integration (Phase 9B)
+# Pupil Cloud integration (Phases 9B and 9C)
 
-Phase 9B adds the recording management workspace and the integrations page. It
-prepares the connection to Pupil Cloud without making one. The page is complete
-and testable, but the application has **no live connection to Pupil Cloud**,
-sends no request to it, and holds no Pupil Labs token.
+Phase 9B added the recording management workspace and the integrations page.
+Phase 9C adds a **server-side connection test** (`pupil-connection-test`, a
+Supabase Edge Function) and the live gateway that calls it. The browser still
+sends no request to Pupil Cloud and holds no Pupil Labs token. Recording
+discovery and synchronisation against the live service are **not enabled**.
 
 > The database may hold synthetic data only until the security and ethics
-> review has approved real data. Building the server-side connection (Phase 9)
-> requires the same review.
+> review has approved real data. Entering a Pupil Labs token and enabling the
+> live connection (Phase 9) require the same review.
+
+Related documents: [`pupil-cloud-api.md`](pupil-cloud-api.md) (the official API
+and its capability matrix), [`pupil-connection-test.md`](pupil-connection-test.md)
+(the connection test, Hebrew) and
+[`pupil-edge-functions-setup.md`](pupil-edge-functions-setup.md) (deployment
+from the Supabase Dashboard, Hebrew).
+
+## 0. Research scope: the project, not a label
+
+The study's recordings are organised in a dedicated Pupil Cloud **project**,
+`daniel test`, inside a workspace shared with other research projects. They are
+not identified by recording labels. Recording labels, AOI labels and projects
+are different objects in Pupil Cloud.
+
+- The authorised project is identified by its **UUID** (`PUPIL_PROJECT_ID`), and
+  the workspace by its UUID (`PUPIL_WORKSPACE_ID`), both server-side secrets.
+  Neither is in the source code, and the browser cannot send or override them.
+- The project is read only through the configured workspace
+  (`/workspaces/{ws}/projects/{pid}`). The response must carry the same project
+  identifier and the exact name `daniel test` (a consistency check; identity is
+  the UUID). The `Project` schema has no workspace field, so membership in the
+  workspace rests on the workspace-scoped path; individual recordings, which do
+  carry `workspace_id`, will be checked against it as well.
+- The workspace recordings listing is never called: it would return every
+  project's recordings. Later discovery reads the project's recording
+  identifiers and then individual recordings from that list only
+  (`supabase/functions/_shared/recordingScope.ts`, tested, not deployed).
+- Anything that cannot be verified fails closed: no state other than
+  `connected` permits further work, and `connected` requires every check.
+- `PUPIL_ALLOWED_LABEL_ID` and `PUPIL_ALLOWED_LABEL_NAME` from the first 9C
+  draft are retired; the function ignores them.
 
 ## 1. Status
 
 | Workspace | Gateway | What the integrations page shows |
 | --------- | ------- | -------------------------------- |
-| Database (configured build) | `NotConfiguredPupilCloudGateway` | "לא הוגדר". Every action is disabled; no request is sent. |
+| Database (configured build) | `EdgeFunctionPupilCloudGateway` (one per study session) | "טרם נבדק" until an administrator runs the connection test; then the state the function returned. Discovery and synchronisation are disabled. |
 | Demo (synthetic data) | `MockPupilCloudGateway` | "מצב הדגמה – ללא חיבור". Actions work on a synthetic listing built from the demo dataset. |
+| – | `NotConfiguredPupilCloudGateway` | Kept for tests and as a safe default; sends no request. |
 
-The application never reports a successful connection that did not happen. The
-`connected` status exists in the model for the future server-side
-implementation only; neither current gateway can return it. The demo gateway
-reports `simulated`, and the page states that the listing is synthetic.
+The application never reports a successful connection that did not happen.
+`connected` is shown only when the Edge Function returned it with every check
+passed; the frontend rejects any other combination
+(`parseConnectionTestBody`). The demo gateway reports `simulated`, and the page
+states that the listing is synthetic. The live integration is disabled by
+default: until the secret `PUPIL_INTEGRATION_ENABLED` is exactly `true`, the
+function reports "טרם הוגדר" and contacts nothing.
 
 ## 2. Architecture
 
@@ -29,45 +65,49 @@ IntegrationsPage → PupilCloudCard → usePupilCloud() → PupilCloudGateway
 ```
 
 - **`PupilCloudGateway`** (`src/repositories/PupilCloudGateway.ts`):
-  `mode` (`demo` | `live`), `getStatus()`, `checkConnection()`,
-  `listRecordings()` and `recordSynchronization(linkedCloudIds)`. It returns
+  `mode` (`demo` | `live`), `features` (`connectionTest`, `discovery`),
+  `getStatus()`, `checkConnection()`, `listRecordings()` and
+  `recordSynchronization(linkedCloudIds)`. It returns
   metadata only (`PupilCloudRecordingCandidate`: Pupil Cloud identifier,
   participant label, recording date, condition, duration) and never writes
   research data. Failures are `PupilCloudError` with a reason code
-  (`not_configured`, `unavailable`, `unauthorized`, `failed`); the interface
-  shows a fixed Hebrew message and never quotes the server.
+  (`not_configured`, `unavailable`, `unauthorized`, `failed`, `not_enabled`);
+  the interface shows a fixed Hebrew message and never quotes the server.
 - **Where it is chosen.** Only in `src/App.tsx`, next to the choice of the
   study repository: the demo workspace gets a `MockPupilCloudGateway` (one per
-  demo repository), the database workspace gets `DatabaseServices.pupilCloud`,
-  which `createSupabaseServices` sets to `NotConfiguredPupilCloudGateway`.
+  demo repository), the database workspace gets
+  `DatabaseServices.createPupilCloudGateway(studyId)`, which
+  `createSupabaseServices` implements with `EdgeFunctionPupilCloudGateway` over
+  `supabase.functions.invoke` (one gateway per study repository).
   `ResearchApp` provides it through `PupilCloudContext`; components read it with
   `usePupilCloud()` and never construct one.
 - **Saving.** Approved matches become new recording references through the
   study repository (`useStudyData().applyChanges`), like every other change.
   The gateway is told about the completed synchronisation afterwards.
 
-### The future live implementation
+### The live gateway (Phase 9C)
 
-The live gateway will call **Supabase Edge Functions only**. The browser will
-never call Pupil Cloud and will never hold a Pupil Labs token. The intended
-division of responsibility, to be designed and reviewed in Phase 9:
+The live gateway calls **Supabase Edge Functions only**. The browser never calls
+Pupil Cloud and never holds a Pupil Labs token.
 
 1. The Edge Function holds the Pupil Labs token as a server-side secret of the
-   Supabase project. It is never placed in the frontend, in a GitHub variable,
-   in a table or in the repository, and users are never asked to paste one.
-2. The function verifies the caller's session and an active membership in the
-   study (the same rule as Row Level Security), and decides the role itself.
-3. It returns the metadata fields of `PupilCloudRecordingCandidate` only – no
-   video, no gaze data, no names.
-4. Writing references stays in `save_study_changes`, so the version checks,
+   Supabase project (`PUPIL_CLOUD_TOKEN`). It is never placed in the frontend,
+   in a GitHub variable, in a table or in the repository, and users are never
+   asked to paste one.
+2. The function verifies the caller's session and an active **administrator**
+   membership in the study with the caller's own JWT, under Row Level Security,
+   and decides the role itself. It uses no secret or service-role key.
+3. It binds access to one study (`PUPIL_AUTHORIZED_STUDY_ID`), one workspace
+   and one project, all server-side secrets.
+4. In 9C it validates the connection only and returns fixed codes and a count –
+   no names, identifiers, video, gaze data or upstream responses.
+5. Writing references will stay in `save_study_changes`, so the version checks,
    policies and audit log apply unchanged.
 
-The Pupil Cloud API itself (endpoints, authentication, the fields that carry
-the participant label, date and condition, rate limits) was **not reviewed** in
-this phase. It must be checked against the official Pupil Labs documentation
-when the Edge Function is designed. The Content-Security-Policy does not need
-to change for this design, because the browser talks to the Supabase origin
-only.
+The Content-Security-Policy did not change: the browser talks to the Supabase
+origin only, and `validate-dist.mjs` still rejects any Pupil Labs address in the
+published files. The API was reviewed against the official specification in
+9C; see [`pupil-cloud-api.md`](pupil-cloud-api.md).
 
 ## 3. Matching rules
 
@@ -81,7 +121,7 @@ records are excluded.
 | `ambiguous` | The participant code is similar to more than one code, or the date, session or condition cannot be decided | No – reject only |
 | `unmatched_participant` | No label, or no child with this code | No |
 | `metadata_conflict` | Already linked, but the participant, date, condition or duration in Pupil Cloud differs from the study | No |
-| `duplicate` | The identifier appears twice in the listing or is linked twice, or an unlinked recording matches an existing reference of the same condition and duration | No |
+| `duplicate` | The identifier appears twice in the listing or is linked twice (compared without regard to letter case, like migration 0006), or an unlinked recording matches an existing reference of the same condition and duration | No |
 | `linked` | Already linked and consistent | No (shown collapsed) |
 
 Rules that follow from the data model:
@@ -146,16 +186,22 @@ can be told to fail the next call (tests only).
 
 | Item | Source |
 | ---- | ------ |
-| מצב החיבור | Gateway status (never "connected" in this phase) |
-| מחקר מורשה | `PUPIL_CLOUD_STUDY_LABEL` – `daniel test` |
-| הגדרת סביבת העבודה | Gateway status |
+| מצב החיבור | Gateway status: טרם נבדק, טרם הוגדר, בודק חיבור, מחובר, חיבור חלקי, הרשאה חסרה, פרויקט המחקר לא אומת, שגיאת חיבור; in the demo מצב הדגמה – ללא חיבור |
+| פרויקט מחקר | `PUPIL_CLOUD_PROJECT_NAME` – `daniel test` |
+| אימות הפרויקט | Whether the server verified the project; in the demo, a statement that nothing is checked against Pupil Cloud |
+| הקלטות בפרויקט | Live only: the number of recordings in the project, after verification |
+| שלבי הבדיקה האחרונה | Live only: the six checks with the shared stage markers |
 | סנכרון אחרון | Gateway status; "לא בוצע" until a synchronisation was saved |
 | הקלטות מקושרות / לא מקושרות | `countCloudLinks(dataset)`: references with and without a Pupil Cloud identifier, archived excluded |
 
-Actions: `בדיקת חיבור`, `חיפוש הקלטות חדשות`, `תצוגה מקדימה` (every role) and
-`סנכרון הקלטות` (researchers and administrators). In the database workspace all
-four are disabled and the card explains that the server-side service has not
-been configured, and that tokens are never entered in the browser.
+Actions: `בדיקת חיבור` – enabled for administrators in the database workspace
+(`canTestIntegrations`) and for everyone in the demo; for other roles it is
+disabled and the card says "בדיקת החיבור זמינה למנהלי המחקר בלבד".
+`חיפוש הקלטות חדשות`, `תצוגה מקדימה` (every role) and `סנכרון הקלטות`
+(researchers and administrators) are enabled only when the gateway offers
+discovery, which in 9C is the demo only; in the database workspace they are
+disabled, and the card says that discovery and synchronisation are not active
+in this phase.
 
 The page has loading, empty ("לא נמצאו הקלטות"), not-configured, unavailable,
 unauthorised and error states. The mock gateway can produce each failure in
@@ -166,25 +212,27 @@ tests (`failNext`).
 | File | Covers |
 | ---- | ------ |
 | `pupilCloudSync.test.ts` | Exact matching, case, leading zeros and twin suffixes, date/session/condition ambiguity, duplicates, conflicts, approval rules, re-validation before saving (a preview that became outdated saves nothing), link counts, the demo listing, both gateways and an unavailable service |
-| `integrationsPage.test.tsx` | Not-configured state in the database workspace (no request), simulated demo status, search summary, every preview category, ambiguous items that cannot be approved, saving only approved matches after confirmation, rejecting everything, an unavailable service, a viewer's read-only preview, demo versus live separation |
+| `integrationsPage.test.tsx` | Not-configured state, simulated demo status, search summary, every preview category, ambiguous items that cannot be approved, saving only approved matches after confirmation, rejecting everything, an unavailable service, a viewer's read-only preview, demo versus live separation, and the live connection test (states, roles, no discovery) |
+| `pupilConnection.test.ts` | The contract between the Edge Function and the frontend, strict parsing of its response, the gateway and the invoker |
+| `supabase/functions/_tests/*.test.ts`, `scripts/edge-functions.test.mjs` | The Edge Function: every security case of Phase 9C, against mocked upstream services (see `pupil-connection-test.md`) |
 | `recordingTable.test.ts`, `recordingsPage.test.tsx` | The recordings workspace: filters, grouping, missing expected recordings, summary cards, export, drawer and roles |
 
 ## 8. Open decisions
 
-1. **Uniqueness of the Pupil Cloud identifier.** The database has a
-   non-unique index on `recordings.pupil_cloud_recording_id` (decision 6 in
-   [`database-schema.md`](database-schema.md)), so that a duplicate can be
-   stored and reported. The preview detects duplicates, but two researchers
-   synchronising at the same moment could both save the same identifier.
-   Decide whether the Edge Function or a new migration should enforce
-   uniqueness per study.
+1. **Uniqueness of the Pupil Cloud identifier.** Proposed migration 0006 makes
+   a non-null identifier unique per study among non-archived references,
+   ignoring letter case, after a read-only preflight
+   (`supabase/preflight/0006_duplicate_pupil_recording_ids.sql`). Confirm that
+   archived references should not count, and that the workspace need not be
+   part of the key (the identifiers are UUIDs).
 2. **Status of a synchronised reference.** References created from Pupil Cloud
    are marked `available`, on the assumption that a recording listed in the
    study's workspace is a usable file. Confirm.
 3. **Duration tolerance** of 1 second for duplicates and conflicts. Confirm.
-4. **Study label.** `daniel test` is a constant. The future service should
-   derive the authorised workspace from server-side configuration, not from a
-   label in the browser.
+4. **Research project.** Decided in 9C: the study is the Pupil Cloud project
+   `daniel test`, identified by its UUID in a server-side secret. The name is a
+   consistency check; renaming the project in Pupil Cloud stops the connection
+   until the constant is updated. Confirm this behaviour.
 5. **Participant label and condition in Pupil Cloud.** Where the lab records
    the participant code and the condition in Pupil Cloud (recording name,
    wearer, template, event) is not known and decides how the Edge Function

@@ -198,6 +198,15 @@ describe('role capabilities', () => {
     expect(capabilitiesForStudy({ ...study, role: 'admin', isArchived: true }).canEdit).toBe(false);
   });
 
+  it('offers the integration connection test to administrators of an active study only', () => {
+    expect(capabilitiesForStudy({ ...study, role: 'admin' }).canTestIntegrations).toBe(true);
+    expect(capabilitiesForStudy({ ...study, role: 'researcher' }).canTestIntegrations).toBe(false);
+    expect(capabilitiesForStudy({ ...study, role: 'viewer' }).canTestIntegrations).toBe(false);
+    expect(
+      capabilitiesForStudy({ ...study, role: 'admin', isArchived: true }).canTestIntegrations,
+    ).toBe(false);
+  });
+
   it('describes the access in Hebrew', () => {
     expect(accessModeLabel(capabilitiesForStudy({ ...study, role: 'viewer' }))).toBe('קריאה בלבד');
     expect(accessModeLabel(capabilitiesForStudy({ ...study, role: 'researcher' }))).toBe(

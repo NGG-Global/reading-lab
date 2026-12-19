@@ -14,9 +14,11 @@ children with Pupil Labs eye tracking.
 > update, administrators also archive (Phase 8). The database may hold synthetic
 > data only until the security and ethics review has approved real data. See
 > [`docs/authentication.md`](./docs/authentication.md) and
-> [`docs/shared-data.md`](./docs/shared-data.md). There is no connection to
-> Pupil Cloud yet: the integrations page shows it as not configured, and its
-> synchronisation preview runs on synthetic data in the demo only
+> [`docs/shared-data.md`](./docs/shared-data.md). Pupil Cloud is reached only
+> through a server-side connection test (Phase 9C, a Supabase Edge Function that
+> is disabled by default and not deployed by this repository); recording
+> discovery is not enabled, and the synchronisation preview runs on synthetic
+> data in the demo only
 > ([`docs/pupil-cloud-integration.md`](./docs/pupil-cloud-integration.md)).
 
 ## What is included
@@ -75,11 +77,20 @@ children with Pupil Labs eye tracking.
   editable by researchers and administrators), processing statuses and change
   history.
 - Integrations page (Phase 9B): a Pupil Labs card with connection status,
-  authorised study, workspace configuration, last synchronisation and linked and
+  the research project (`daniel test`), last synchronisation and linked and
   unlinked counts, and a synchronisation preview in which each candidate match
   is approved or rejected individually. Ambiguous participant codes are never
-  matched automatically. It works on synthetic data in the demo; in the
-  database workspace it shows a not-configured state and sends no request.
+  matched automatically. The preview works on synthetic data in the demo only.
+- Pupil Cloud connection test (Phase 9C): in the database workspace an
+  administrator can ask the server whether the configured token, workspace and
+  research project are reachable. The check runs in the Supabase Edge Function
+  `pupil-connection-test`, which verifies the caller's administrator membership,
+  reads two documented Pupil Cloud resources and returns fixed codes only
+  (טרם הוגדר, בודק חיבור, מחובר, חיבור חלקי, הרשאה חסרה, פרויקט המחקר לא אומת,
+  שגיאת חיבור). See [`docs/pupil-connection-test.md`](./docs/pupil-connection-test.md),
+  [`docs/pupil-edge-functions-setup.md`](./docs/pupil-edge-functions-setup.md)
+  (deployment from the Supabase Dashboard, Hebrew) and
+  [`docs/pupil-cloud-api.md`](./docs/pupil-cloud-api.md) (the official API).
 
 ## Research data model
 
@@ -191,8 +202,18 @@ connection string belongs in this repository. Use synthetic data only.
 
 ```bash
 npm run build:supabase-setup   # regenerate supabase/setup.sql after editing a migration
+npm run build:edge-functions   # regenerate supabase/dashboard/*.ts after editing a function
 npm run test:db                # run migrations and tests on a disposable local PostgreSQL
 ```
+
+Migration 0006 (unique Pupil Cloud identifiers) comes with a read-only
+preflight query, `supabase/preflight/0006_duplicate_pupil_recording_ids.sql`,
+to run first ([`docs/supabase-setup.md`](./docs/supabase-setup.md), section 13).
+
+The Edge Function sources are in `supabase/functions/` and are tested with
+Vitest (`npm run test`). They are deployed by hand from the Supabase Dashboard,
+using the generated single file in `supabase/dashboard/`; no workflow deploys
+them.
 
 `npm run test:db` needs a local PostgreSQL 16 superuser connection
 (`PGHOST`, `PGPORT`, `PGUSER`) to a server that holds nothing of value. It is
@@ -213,7 +234,9 @@ variables** (Settings → Secrets and variables → Actions → Variables):
   to the role. The Content-Security-Policy allows connections to that one origin
   only. Migrations `0004_transactional_writes.sql` and
   `0005_recording_quality_flags.sql` must have been run on the project
-  ([`docs/supabase-setup.md`](./docs/supabase-setup.md), sections 11 and 12).
+  ([`docs/supabase-setup.md`](./docs/supabase-setup.md), sections 11 and 12);
+  `0006_unique_pupil_recording_ids.sql` is recommended after its preflight
+  (section 13).
 - One missing, a secret key (`sb_secret_…`), a legacy JWT key or a URL with a
   path: the build fails and nothing is published.
 
@@ -361,11 +384,14 @@ src/
   pages/          one component per route
   utils/          formatting, dates, labels
   tests/          tests and test helpers
-scripts/          build validation, setup.sql generator, local database test runner
-supabase/         database migrations, setup.sql, bootstrap example and tests
+scripts/          build validation, setup.sql and Edge Function bundle generators,
+                  local database test runner
+supabase/         database migrations, setup.sql, preflight query, bootstrap
+                  example and tests; Edge Functions (functions/) and their
+                  single-file dashboard bundles (dashboard/)
 docs/             project documentation (data model, database schema, Supabase setup,
                   authentication, shared data, acceptance checklist, Pupil Cloud
-                  integration)
+                  integration, API matrix, connection test and its deployment)
 .github/workflows pages.yml (pull requests and deployment), ci.yml (branches)
 ```
 
@@ -383,9 +409,10 @@ privacy restrictions and the phased development plan.
   selected for import are read in the browser and are never uploaded; in the
   database workspace only the validated, allowlisted records the user confirmed
   are saved to the study.
-- No Pupil Labs API connection and no API tokens. The browser never contacts
-  Pupil Cloud; the future connection will run through a Supabase Edge Function
-  that holds the token on the server.
+- No Pupil Labs token in the browser, the repository or a GitHub variable. The
+  browser never contacts Pupil Cloud; the connection test runs in a Supabase
+  Edge Function that reads the token from a server-side secret, is disabled by
+  default, and downloads or changes nothing in Pupil Cloud.
 - The database design holds no names or contact details of participants, and no
   key, password or service-role key is stored in the repository.
 - No participant information in URLs or console output.

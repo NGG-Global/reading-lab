@@ -16,6 +16,8 @@ export interface Capabilities {
   canExport: boolean;
   /** שחזור מגיבוי, ביטול שינוי, טעינה וניקוי של נתוני הדגמה – לנתונים מקומיים בלבד. */
   canManageLocalData: boolean;
+  /** בדיקת החיבור לשירותים חיצוניים (Pupil Cloud) – מנהלי מחקר בלבד; בהדגמה – מדומה. */
+  canTestIntegrations: boolean;
 }
 
 export const LOCAL_CAPABILITIES: Capabilities = {
@@ -24,6 +26,7 @@ export const LOCAL_CAPABILITIES: Capabilities = {
   canImport: true,
   canExport: true,
   canManageLocalData: true,
+  canTestIntegrations: true,
 };
 
 export const NO_CAPABILITIES: Capabilities = {
@@ -32,6 +35,7 @@ export const NO_CAPABILITIES: Capabilities = {
   canImport: false,
   canExport: false,
   canManageLocalData: false,
+  canTestIntegrations: false,
 };
 
 /**
@@ -46,6 +50,7 @@ export function capabilitiesForStudy(study: AuthorizedStudy): Capabilities {
     canImport: true,
     canExport: false,
     canManageLocalData: false,
+    canTestIntegrations: study.role === 'admin',
   };
 }
 

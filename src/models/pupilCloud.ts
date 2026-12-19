@@ -2,34 +2,100 @@ import type { IsoDate } from './common';
 import type { ConditionType } from './protocol';
 
 /**
- * מצב החיבור ל-Pupil Cloud כפי שהוא מוצג.
+ * מצב החיבור ל-Pupil Cloud כפי שהוא מוצג. במסד הנתונים המצב נקבע רק על ידי בדיקת
+ * החיבור של השירות בצד השרת (Edge Function `pupil-connection-test`):
  *
- * `not_configured` – השירות המאובטח בצד השרת (Supabase Edge Function) טרם הוגדר;
+ * `not_checked` – טרם בוצעה בדיקה בהפעלה הנוכחית;
+ * `not_configured` – השילוב מושבת, חסרות הגדרות שרת, או שהשירות טרם הותקן;
  * `simulated` – מצב הדגמה: נתונים סינתטיים, ללא כל פנייה לרשת;
- * `connected` – בדיקת חיבור אמיתית של השירות בצד השרת הצליחה (מימוש עתידי בלבד);
- * `unavailable` – השירות לא ענה; `unauthorized` – השירות דחה את הבקשה.
+ * `connected` – אסימון הגישה, סביבת העבודה ופרויקט המחקר אומתו כולם בצד השרת;
+ * `partial` – אסימון הגישה התקבל, אך פרויקט המחקר לא אומת עד הסוף;
+ * `unauthorized` – חסרה הרשאה: במחקר, במסד הנתונים או ב-Pupil Cloud;
+ * `project_not_verified` – סביבת העבודה או פרויקט המחקר שהוגדרו אינם תואמים;
+ * `error` – שגיאת חיבור או תשובה בלתי צפויה.
  */
 export type PupilCloudConnection =
+  | 'not_checked'
   | 'not_configured'
   | 'simulated'
   | 'connected'
-  | 'unavailable'
-  | 'unauthorized';
+  | 'partial'
+  | 'unauthorized'
+  | 'project_not_verified'
+  | 'error';
 
-/** מצב ההגדרה של סביבת העבודה ב-Pupil Cloud, כפי שהשירות בצד השרת מדווח. */
-export type PupilCloudWorkspaceState = 'configured' | 'not_configured' | 'simulated' | 'unknown';
+/**
+ * סיבת התוצאה של בדיקת החיבור: הקודים שהשירות בצד השרת מחזיר, ושני קודים של
+ * הדפדפן (`function_not_deployed`, `service_unreachable`). קודים בלבד – ההודעות
+ * בעברית ב-`labels.ts`, והן אינן מצטטות את השרת.
+ */
+export type PupilConnectionReason =
+  | 'integration_disabled'
+  | 'missing_configuration'
+  | 'invalid_configuration'
+  | 'function_not_deployed'
+  | 'not_authenticated'
+  | 'not_member'
+  | 'not_admin'
+  | 'study_archived'
+  | 'wrong_study'
+  | 'token_rejected'
+  | 'workspace_forbidden'
+  | 'project_forbidden'
+  | 'workspace_not_found'
+  | 'workspace_mismatch'
+  | 'project_not_found'
+  | 'project_mismatch'
+  | 'project_name_mismatch'
+  | 'upstream_timeout'
+  | 'rate_limited'
+  | 'upstream_unavailable'
+  | 'malformed_response'
+  | 'membership_check_unavailable'
+  | 'invalid_request'
+  | 'service_unreachable';
+
+/** שלבי בדיקת החיבור בצד השרת, לפי סדר ביצועם. */
+export type PupilConnectionCheck =
+  | 'membership'
+  | 'configuration'
+  | 'study'
+  | 'token'
+  | 'workspace'
+  | 'project';
+
+/** `incomplete` – השלב נוסה ולא התקבלה תשובה חד־משמעית. */
+export type PupilCheckOutcome = 'passed' | 'failed' | 'incomplete' | 'not_run';
 
 export interface PupilCloudStatus {
   connection: PupilCloudConnection;
-  workspace: PupilCloudWorkspaceState;
+  /** `null` כאשר אין מה להסביר (מחובר, הדגמה, טרם נבדק). */
+  reason: PupilConnectionReason | null;
+  /** תוצאות השלבים מהבדיקה האחרונה בצד השרת. `null` – לא התקבלו. */
+  checks: Record<PupilConnectionCheck, PupilCheckOutcome> | null;
+  /** מספר ההקלטות בפרויקט המחקר שאומת. `null` אלא אם המצב `connected`. */
+  projectRecordingCount: number | null;
+  /** כאשר Pupil Cloud הגביל בקשות: מתי אפשר לנסות שוב, בשניות. */
+  retryAfterSeconds: number | null;
   /** מועד הסנכרון האחרון שהושלם (ISO, כולל שעה). `null` – לא בוצע. */
   lastSyncedAt: string | null;
   /** מועד בדיקת החיבור האחרונה. `null` – לא נבדק. */
   checkedAt: string | null;
 }
 
+/** מה שהשער מאפשר. גילוי הקלטות וסנכרון אינם פעילים בשער החי בשלב זה. */
+export interface PupilCloudFeatures {
+  connectionTest: boolean;
+  discovery: boolean;
+}
+
 /** סיבת כישלון של פעולה מול Pupil Cloud. ההודעות אינן מצטטות את השרת. */
-export type PupilCloudFailure = 'not_configured' | 'unavailable' | 'unauthorized' | 'failed';
+export type PupilCloudFailure =
+  | 'not_configured'
+  | 'not_enabled'
+  | 'unavailable'
+  | 'unauthorized'
+  | 'failed';
 
 /**
  * הקלטה כפי שהיא מופיעה ב-Pupil Cloud: מטא־נתונים בלבד, ללא קובץ וללא נתוני מבט.

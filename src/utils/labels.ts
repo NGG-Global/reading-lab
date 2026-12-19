@@ -41,7 +41,9 @@ import type {
   PupilCloudConnection,
   PupilCloudFailure,
   PupilCloudLinkStatus,
-  PupilCloudWorkspaceState,
+  PupilCheckOutcome,
+  PupilConnectionCheck,
+  PupilConnectionReason,
   RecordingGrouping,
   RecordingRowScope,
   SyncDecision,
@@ -481,7 +483,7 @@ export const SAVE_FAILURE_MESSAGES: Record<WriteFailureReason, string> = {
   conflict:
     'חוקר/ת אחר/ת עדכן/ה את הרשומה לאחר שהתחלת לערוך, ולכן השינויים שלך לא נשמרו. הם עדיין מוצגים בטופס. כדי להמשיך יש לטעון את הגרסה העדכנית ולהזין את השינויים מחדש.',
   duplicate:
-    'השינויים לא נשמרו: רשומה עם קוד זהה כבר קיימת במחקר, ייתכן שנוספה זה עתה על ידי חוקר/ת אחר/ת. הנתונים נטענו מחדש; יש לבדוק את הקוד ולנסות שוב.',
+    'השינויים לא נשמרו: רשומה עם קוד זהה או עם מזהה Pupil Cloud זהה כבר קיימת במחקר, ייתכן שנוספה זה עתה על ידי חוקר/ת אחר/ת. הנתונים נטענו מחדש; יש לבדוק את הקוד או את המזהה ולנסות שוב.',
   forbidden: 'השינויים לא נשמרו: התפקיד שלך במחקר אינו מתיר פעולה זו.',
   not_found: 'השינויים לא נשמרו: הרשומה לא נמצאה עוד במחקר. הנתונים נטענו מחדש.',
   invalid: 'מסד הנתונים דחה את אחד הערכים, והשינויים לא נשמרו. יש לבדוק את השדות ולנסות שוב.',
@@ -538,26 +540,73 @@ export const RECORDING_FIELD_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** מצב החיבור ל-Pupil Cloud. "מחובר" מוצג רק לאחר בדיקה אמיתית של השירות בצד השרת. */
-export const PUPIL_CLOUD_CONNECTION_LABELS: Record<PupilCloudConnection, string> = {
-  not_configured: 'לא הוגדר',
+/** מצב החיבור, ובנוסף `checking` – בזמן שבדיקה מתבצעת. */
+export const PUPIL_CLOUD_CONNECTION_LABELS: Record<PupilCloudConnection | 'checking', string> = {
+  not_checked: 'טרם נבדק',
+  not_configured: 'טרם הוגדר',
+  checking: 'בודק חיבור',
   simulated: 'מצב הדגמה – ללא חיבור',
   connected: 'מחובר',
-  unavailable: 'השירות אינו זמין',
-  unauthorized: 'אין הרשאה',
+  partial: 'חיבור חלקי',
+  unauthorized: 'הרשאה חסרה',
+  project_not_verified: 'פרויקט המחקר לא אומת',
+  error: 'שגיאת חיבור',
 };
 
-export const PUPIL_CLOUD_WORKSPACE_LABELS: Record<PupilCloudWorkspaceState, string> = {
-  configured: 'מוגדרת',
-  not_configured: 'לא הוגדרה',
-  simulated: 'סימולציה בנתונים סינתטיים',
-  unknown: 'לא ידוע',
+/** הסבר לתוצאת בדיקת החיבור. אינו מצטט את השרת ואינו כולל מזהים. */
+export const PUPIL_CONNECTION_REASON_MESSAGES: Record<PupilConnectionReason, string> = {
+  integration_disabled:
+    'השילוב עם Pupil Cloud מושבת בהגדרות השרת (ברירת המחדל). לא נשלחה בקשה ל-Pupil Cloud.',
+  missing_configuration:
+    'חסרות הגדרות שרת לשילוב עם Pupil Cloud. לא נשלחה בקשה ל-Pupil Cloud.',
+  invalid_configuration:
+    'אחת מהגדרות השרת לשילוב אינה בתבנית תקינה. לא נשלחה בקשה ל-Pupil Cloud.',
+  function_not_deployed: 'שירות בדיקת החיבור (Supabase Edge Function) טרם הותקן בפרויקט.',
+  not_authenticated: 'ההתחברות אינה בתוקף. יש להתחבר מחדש.',
+  not_member: 'אין חברות פעילה במחקר זה.',
+  not_admin: 'בדיקת החיבור זמינה למנהלי המחקר בלבד.',
+  study_archived: 'המחקר הועבר לארכיון, ולכן בדיקת החיבור אינה זמינה.',
+  wrong_study: 'השילוב מוגדר עבור מחקר אחר, ולכן אינו זמין למחקר זה.',
+  token_rejected: 'Pupil Cloud דחה את אסימון הגישה שהוגדר בשרת.',
+  workspace_forbidden: 'לאסימון הגישה אין הרשאה לסביבת העבודה שהוגדרה.',
+  project_forbidden: 'לאסימון הגישה אין הרשאה לפרויקט המחקר שהוגדר.',
+  workspace_not_found: 'סביבת העבודה שהוגדרה לא נמצאה ב-Pupil Cloud.',
+  workspace_mismatch: 'Pupil Cloud החזיר סביבת עבודה אחרת מזו שהוגדרה.',
+  project_not_found: 'פרויקט המחקר שהוגדר לא נמצא בסביבת העבודה.',
+  project_mismatch: 'Pupil Cloud החזיר פרויקט אחר מזה שהוגדר.',
+  project_name_mismatch:
+    'שם הפרויקט שהוגדר אינו daniel test. ייתכן שהוגדר מזהה של פרויקט של מחקר אחר.',
+  upstream_timeout: 'Pupil Cloud לא השיב בזמן. אפשר לנסות שוב.',
+  rate_limited: 'Pupil Cloud הגביל זמנית את מספר הבקשות. יש להמתין לפני בדיקה נוספת.',
+  upstream_unavailable: 'Pupil Cloud אינו זמין כעת.',
+  malformed_response: 'התקבלה תשובה בלתי צפויה, ולכן ההגדרות לא אומתו.',
+  membership_check_unavailable: 'לא ניתן היה לאמת את ההרשאה במחקר. אפשר לנסות שוב.',
+  invalid_request: 'השירות דחה את הבקשה כבלתי תקינה.',
+  service_unreachable: 'לא ניתן היה להגיע לשירות בדיקת החיבור.',
+};
+
+export const PUPIL_CONNECTION_CHECK_LABELS: Record<PupilConnectionCheck, string> = {
+  membership: 'הרשאת מנהל/ת במחקר',
+  configuration: 'הגדרות השרת',
+  study: 'שיוך למחקר המורשה',
+  token: 'אסימון הגישה ל-Pupil Cloud',
+  workspace: 'סביבת העבודה',
+  project: 'פרויקט המחקר',
+};
+
+export const PUPIL_CHECK_OUTCOME_LABELS: Record<PupilCheckOutcome, string> = {
+  passed: 'עבר',
+  failed: 'נכשל',
+  incomplete: 'לא הושלם',
+  not_run: 'לא נבדק',
 };
 
 export const PUPIL_CLOUD_FAILURE_MESSAGES: Record<PupilCloudFailure, string> = {
   not_configured:
     'החיבור ל-Pupil Cloud טרם הוגדר. החיבור יפעל דרך שירות מאובטח בצד השרת, לאחר אישור הצוות.',
+  not_enabled: 'גילוי הקלטות וסנכרון מ-Pupil Cloud אינם פעילים בשלב זה.',
   unavailable: 'השירות אינו זמין כעת, ולא התקבלו נתונים. אפשר לנסות שוב מאוחר יותר.',
-  unauthorized: 'השירות דחה את הבקשה: אין הרשאה לסביבת העבודה של המחקר.',
+  unauthorized: 'השירות דחה את הבקשה: אין הרשאה לפרויקט המחקר.',
   failed: 'הפעולה נכשלה, ולא התקבלו נתונים. אפשר לנסות שוב.',
 };
 

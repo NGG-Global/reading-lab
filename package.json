@@ -18,6 +18,7 @@
     "test:watch": "vitest",
     "validate:dist": "node scripts/validate-dist.mjs",
     "build:supabase-setup": "node scripts/build-supabase-setup.mjs",
+    "build:edge-functions": "node scripts/build-edge-functions.mjs",
     "test:db": "bash scripts/test-database.sh"
   },
   "dependencies": {

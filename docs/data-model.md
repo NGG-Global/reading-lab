@@ -192,9 +192,12 @@ discriminated union on `role`.
   all, listed in the data dictionary below). A flag is a finding for review. It
   does not exclude the recording from the research and does not change its
   quality review status; only a researcher's explicit decision does.
-- `pupilCloudId` is an opaque optional string, compared exactly. There is no
-  live Pupil Cloud connection; the synchronisation preview and its matching
-  rules are described in [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+- `pupilCloudId` is an opaque optional string. It is never parsed or rewritten;
+  for duplicate detection it is compared without regard to letter case, the
+  rule of migration 0006 (unique per study among non-archived references).
+  Recording discovery from Pupil Cloud is not enabled; the synchronisation
+  preview and its matching rules are described in
+  [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
 
 ### Missing expected recordings
 
@@ -570,8 +573,16 @@ These points were decided provisionally and should be confirmed:
     condition with `partial` participation is expected to have a recording.
 23. **Pupil Cloud matching.** See the open decisions in
     [`pupil-cloud-integration.md`](pupil-cloud-integration.md): uniqueness of
-    the Pupil Cloud identifier, the status of a synchronised reference, the
-    duration tolerance and the study label.
+    the Pupil Cloud identifier (migration 0006: archived references excluded,
+    case-insensitive), the status of a synchronised reference, the duration
+    tolerance and the research project.
+24. **Pupil Cloud connection (Phase 9C).** The study is scoped to the Pupil
+    Cloud project `daniel test` by its UUID; the connection test is limited to
+    administrators; a renamed project fails the check. Where the lab records
+    the participant code and the condition in Pupil Cloud is still unknown and
+    blocks recording discovery. See
+    [`pupil-connection-test.md`](pupil-connection-test.md) and
+    [`pupil-cloud-api.md`](pupil-cloud-api.md).
 
 ## מילון נתונים
 

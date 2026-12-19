@@ -22,8 +22,13 @@ the schema implements is described in [`data-model.md`](data-model.md).
 - **Phase 9B extends the quality flag vocabulary** (migration 0005: one check
   constraint, nothing else) and lets administrators read a record's audit
   history in the recordings workspace. No table, column, policy, grant or
-  function was added. There is still no connection to Pupil Cloud; see
+  function was added; see
   [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+- **Phase 9C proposes unique Pupil Cloud identifiers** (migration 0006: one
+  partial unique index, nothing else; see [below](#unique-pupil-cloud-identifiers-migration-0006)).
+  The connection test runs in a Supabase Edge Function and reads the database
+  with the caller's JWT under the existing policies; it adds no table, policy,
+  grant or function to the database.
 - **Synthetic data only.** Every study is created with `data_origin =
   'synthetic'`, and the API cannot change that value. Real research data requires
   the security and ethics review named in `CLAUDE.md`.
@@ -37,7 +42,9 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0003_audit_and_indexes.sql` | Audit log, append-only protection, indexes |
 | `supabase/migrations/0004_transactional_writes.sql` | `public.save_study_changes`: one transaction per user action, version checks |
 | `supabase/migrations/0005_recording_quality_flags.sql` | Five further quality flags in the `recordings.quality_flags` check constraint |
-| `supabase/setup.sql` | The five migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0006_unique_pupil_recording_ids.sql` | Unique non-null Pupil Cloud recording identifier per study (non-archived references, case-insensitive) |
+| `supabase/preflight/0006_duplicate_pupil_recording_ids.sql` | Read-only query that lists the identifiers that would block 0006. Not a migration and not part of `setup.sql` |
+| `supabase/setup.sql` | The six migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -45,8 +52,9 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `scripts/supabase-setup.test.mjs` | Static checks, part of `npm run test` |
 
 Run **either** `setup.sql` **or** the migrations in order, never both. A project
-that already ran 0001–0003 needs 0004 and 0005; one that already ran 0001–0004
-needs only 0005.
+that already ran 0001–0003 needs 0004, 0005 and 0006; one that already ran
+0001–0004 needs 0005 and 0006; one that already ran 0001–0005 needs only 0006,
+after the preflight query.
 
 ## Entity-relationship diagram
 
@@ -173,7 +181,7 @@ A reference with statuses; no media is stored.
 | ------ | ----- |
 | `session_id` | Required |
 | `condition_id` | Optional; must be a condition **of the same session**. Several recordings may share one condition |
-| `pupil_cloud_recording_id` | Optional text |
+| `pupil_cloud_recording_id` | Optional text; unique per study among non-archived references, ignoring letter case (0006) |
 | `duration_seconds` | `numeric(9,3)`, nullable |
 | `availability` | `available`, `pending_transfer`, `missing`, `corrupted` |
 | `quality_review` | `not_reviewed`, `approved`, `requires_review`, `unusable` |
@@ -407,6 +415,34 @@ study and by record. `participants_normalized_code_idx` supports the search for
 codes that differ only by leading zeros or letter case; such codes are reported
 by the application and are **not** rejected by the database.
 
+## Unique Pupil Cloud identifiers (migration 0006)
+
+```sql
+create unique index recordings_pupil_cloud_recording_unique
+  on public.recordings (study_id, lower(pupil_cloud_recording_id))
+  where pupil_cloud_recording_id is not null and archived_at is null;
+```
+
+- **Scope:** one study. Pupil Cloud recording identifiers are UUIDs, unique
+  across Pupil Cloud, so the workspace is not part of the key; the same
+  identifier in two studies is allowed.
+- **Letter case:** compared in lower case, because a UUID written in capitals is
+  the same recording. The application's synchronisation preview compares the
+  same way (`cloudIdKey`).
+- **NULL** identifiers are not restricted. **Archived** references do not count;
+  restoring one whose identifier is in use is refused (`23505`).
+- **Failure:** a violating insert, update or `save_study_changes` call fails
+  with `23505`, which the application reports as `duplicate` and saves nothing.
+- **Existing data is never changed.** Creating the index fails atomically if
+  duplicates exist. Run the read-only preflight
+  (`supabase/preflight/0006_duplicate_pupil_recording_ids.sql`) first; resolving
+  a duplicate is a research decision (correct or clear the identifier of the
+  wrong reference), never an automatic delete or merge.
+- Tests: `rls-tests.sql` (921–927 and 1033–1034) and step 7 of
+  `scripts/test-database.sh`, which plants duplicates in a scratch database,
+  checks the preflight output, and confirms that 0006 then fails and changes
+  nothing.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -507,8 +543,14 @@ grants everything by default, which is the least favourable case.
    account cannot be recorded as the researcher.
 5. **Members are added by user UID**, because profiles hold no name or e-mail
    address. A more convenient invitation flow needs a server-side component.
-6. **Presentation order and Pupil Cloud identifiers are not unique**, so that a
-   documented deviation or a duplicate reference can be stored and reported.
+6. **Presentation order is not unique**, so that a documented deviation can be
+   stored and reported. **Pupil Cloud identifiers** were not unique either until
+   migration 0006, which makes a non-null identifier unique per study among
+   non-archived references (case-insensitive). The 9B synchronisation preview
+   still reports duplicates before a save; the index closes the race between
+   two simultaneous saves. Proposed in Phase 9C; to be confirmed: whether
+   archived references should count, and that the workspace need not be part
+   of the key.
 7. **Language exposure is a validated `jsonb` column**, not a child table.
 8. **A membership cannot be removed physically**, only suspended.
 9. **Tasks** can be created and edited in the interface since Phase 8 (title,

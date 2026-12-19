@@ -348,8 +348,11 @@ interface RenderDatabaseAppOptions {
   databases?: Map<string, FakeDatabase>;
   /** מכין את המאגר לפני הטעינה הראשונה (למשל תקלה). */
   prepareRepository?: (repository: FakeStudyRepository) => void;
-  /** השער ל-Pupil Cloud. ברירת המחדל – כמו במערכת: השירות לא הוגדר. */
-  pupilCloud?: PupilCloudGateway;
+  /**
+   * השער ל-Pupil Cloud, או פונקציה שיוצרת שער לכל מחקר. ברירת המחדל – שער שאינו
+   * מוגדר ואינו שולח בקשות.
+   */
+  pupilCloud?: PupilCloudGateway | ((studyId: string) => PupilCloudGateway);
 }
 
 /** מרנדר את האפליקציה במצב מסד נתונים, מעל מאגרים מדומים. */
@@ -379,7 +382,12 @@ export function renderDatabaseApp({
       return repository as SessionScopedStudyRepository;
     },
   );
-  const services: DatabaseServices = { auth, createStudyRepository, pupilCloud };
+  const services: DatabaseServices = {
+    auth,
+    createStudyRepository,
+    createPupilCloudGateway: (studyId) =>
+      typeof pupilCloud === 'function' ? pupilCloud(studyId) : pupilCloud,
+  };
   const user = userEvent.setup();
   const view = render(
     <MemoryRouter initialEntries={[route]}>

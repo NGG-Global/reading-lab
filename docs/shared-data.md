@@ -195,7 +195,8 @@ database enforces the same rules independently.
 | Read | ✓ | ✓ | ✓ | ✓ |
 | Create and update participants, sessions, conditions, recordings, CDI-III, tasks | – | ✓ | ✓ | – |
 | Quality review and quality flags in the recording drawer (Phase 9B) | – | ✓ | ✓ | – |
-| Approve Pupil Cloud matches and save references (demo only until configured) | – | ✓ | ✓ | – |
+| Approve Pupil Cloud matches and save references (demo only; discovery is not enabled) | – | ✓ | ✓ | – |
+| Run the Pupil Cloud connection test (Phase 9C, `canTestIntegrations`) | – | – | ✓ | – |
 | Read a record's audit history | – | – | ✓ | – |
 | Import new records from CSV | – | ✓ | ✓ | – |
 | Archive / restore participants, archive recording references | – | – | ✓ | – |
@@ -289,3 +290,7 @@ In the database workspace:
   are saved as new recording references in one all-or-nothing save, after an
   explicit confirmation, and only after the match was re-checked against the
   current data. See [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+- **Unique Pupil Cloud identifiers (Phase 9C).** Once migration 0006 has run, a
+  save that would give two non-archived references of the study the same Pupil
+  Cloud identifier fails with `duplicate`; nothing is saved and the form keeps
+  its content (`SAVE_FAILURE_MESSAGES.duplicate`).

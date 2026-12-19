@@ -42,13 +42,14 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the five migrations in order, in a single transaction', () => {
+  it('contains the six migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
       '0003_audit_and_indexes.sql',
       '0004_transactional_writes.sql',
       '0005_recording_quality_flags.sql',
+      '0006_unique_pupil_recording_ids.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);

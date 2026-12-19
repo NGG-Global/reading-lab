@@ -3,29 +3,33 @@ import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from
 import { usePupilCloud } from '../../hooks/usePupilCloud';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
-import { useCanEdit } from '../../hooks/useWorkspace';
+import { useCapabilities } from '../../hooks/useWorkspace';
 import type {
+  PupilCheckOutcome,
   PupilCloudConnection,
   PupilCloudFailure,
   PupilCloudRecordingCandidate,
   PupilCloudStatus,
+  StageState,
   SyncDecision,
 } from '../../models';
-import { toPupilCloudFailure } from '../../repositories';
+import { PUPIL_CONNECTION_CHECKS, toPupilCloudFailure } from '../../repositories';
 import {
   buildSyncChanges,
   buildSyncPreview,
   countByCategory,
   countCloudLinks,
   listApprovedKeys,
-  PUPIL_CLOUD_STUDY_LABEL,
+  PUPIL_CLOUD_PROJECT_NAME,
   SYNC_PREVIEW_CATEGORIES,
 } from '../../services/pupilCloudSync';
 import { formatClockTime, formatDateTime, formatNumber, MISSING_VALUE } from '../../utils/format';
 import {
+  PUPIL_CHECK_OUTCOME_LABELS,
   PUPIL_CLOUD_CONNECTION_LABELS,
   PUPIL_CLOUD_FAILURE_MESSAGES,
-  PUPIL_CLOUD_WORKSPACE_LABELS,
+  PUPIL_CONNECTION_CHECK_LABELS,
+  PUPIL_CONNECTION_REASON_MESSAGES,
   SYNC_PREVIEW_CATEGORY_LABELS,
 } from '../../utils/labels';
 import { Badge, type BadgeTone } from '../ui/Badge';
@@ -33,15 +37,38 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
+import { StageMarker } from '../workflow/StageMarker';
 import { SyncPreviewDialog } from './SyncPreviewDialog';
 
-const CONNECTION_TONES: Record<PupilCloudConnection, BadgeTone> = {
+const CONNECTION_TONES: Record<PupilCloudConnection | 'checking', BadgeTone> = {
+  not_checked: 'neutral',
   not_configured: 'neutral',
+  checking: 'info',
   simulated: 'warning',
   connected: 'success',
-  unavailable: 'danger',
+  partial: 'info',
   unauthorized: 'danger',
+  project_not_verified: 'danger',
+  error: 'danger',
 };
+
+/** שלב בבדיקה מוצג בצורה ובמילים, לא בצבע בלבד. */
+const CHECK_MARKERS: Record<PupilCheckOutcome, StageState> = {
+  passed: 'done',
+  failed: 'issue',
+  incomplete: 'todo',
+  not_run: 'none',
+};
+
+/** האם פרויקט המחקר אומת, לפי הבדיקה האחרונה. */
+function projectVerification(status: PupilCloudStatus | null, isSimulated: boolean): string {
+  if (isSimulated) return 'סימולציה בנתונים סינתטיים – ללא בדיקה מול Pupil Cloud';
+  const outcome = status?.checks?.project ?? 'not_run';
+  if (outcome === 'passed') return 'אומת בצד השרת';
+  if (outcome === 'failed') return 'לא אומת';
+  if (outcome === 'incomplete') return 'האימות לא הושלם';
+  return 'טרם אומת';
+}
 
 type Loadable<T> =
   | { status: 'idle' }
@@ -62,14 +89,17 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * כרטיס השילוב עם Pupil Labs (Pupil Cloud): מצב החיבור, ההגדרה והפעולות. כל עוד השירות
- * בצד השרת לא הוגדר, מוצג מצב "לא הוגדר" והפעולות מושבתות. במצב הדגמה הפעולות פועלות
- * מול רשימה סינתטית ומסומנות ככאלה; "מחובר" אינו מוצג לעולם ללא בדיקה אמיתית.
+ * כרטיס השילוב עם Pupil Labs (Pupil Cloud): מצב החיבור, פרויקט המחקר והפעולות.
+ *
+ * - הדגמה: הפעולות פועלות מול רשימה סינתטית ומסומנות ככאלה.
+ * - מסד נתונים: בדיקת חיבור בלבד, למנהלי המחקר, דרך השירות בצד השרת. גילוי הקלטות
+ *   וסנכרון אינם פעילים בשלב זה.
+ * "מחובר" מוצג רק כאשר השירות בצד השרת אימת גם את פרויקט המחקר.
  */
 export function PupilCloudCard() {
   const gateway = usePupilCloud();
   const { dataset } = useStudyData();
-  const canEdit = useCanEdit();
+  const { canEdit, canTestIntegrations } = useCapabilities();
   const { save, failure: syncFailure, clearFailure, isBusy } = useSaveAction();
   const noticeId = useId();
 
@@ -109,9 +139,14 @@ export function PupilCloudCard() {
 
   const current = status.status === 'ready' ? status.value : null;
   const isSimulated = gateway.mode === 'demo';
-  const isConfigured = current !== null && current.connection !== 'not_configured';
   const isWorking = isChecking || listing.status === 'loading' || isBusy;
-  const actionsDisabled = !isConfigured || isWorking;
+  const canCheck = gateway.features.connectionTest && canTestIntegrations;
+  const canDiscover =
+    gateway.features.discovery && current !== null && current.connection !== 'not_configured';
+  const checkDisabled = !canCheck || isWorking;
+  const discoveryDisabled = !canDiscover || isWorking;
+  const shownConnection = isChecking ? 'checking' : current?.connection;
+  const reasonText = current?.reason ? PUPIL_CONNECTION_REASON_MESSAGES[current.reason] : null;
 
   const checkConnection = () => {
     setIsChecking(true);
@@ -119,12 +154,23 @@ export function PupilCloudCard() {
     gateway.checkConnection().then(
       (value) => {
         setStatus({ status: 'ready', value });
+        const retry =
+          value.retryAfterSeconds !== null
+            ? ` אפשר לנסות שוב בעוד ${formatNumber(value.retryAfterSeconds)} שניות.`
+            : '';
+        // ב"טרם הוגדר" ההסבר מוצג בתיבת ההגדרה, ולכן אינו חוזר כאן.
+        const explanation =
+          value.reason && value.connection !== 'not_configured'
+            ? ` ${PUPIL_CONNECTION_REASON_MESSAGES[value.reason]}`
+            : '';
         setNotice({
-          tone: 'info',
+          tone: value.connection === 'connected' ? 'success' : 'info',
           text:
             value.connection === 'simulated'
               ? 'בדיקה מדומה של מצב ההדגמה הושלמה. לא בוצעה פנייה ל-Pupil Cloud.'
-              : `תוצאת הבדיקה: ${PUPIL_CLOUD_CONNECTION_LABELS[value.connection]}.`,
+              : value.connection === 'connected'
+                ? 'תוצאת הבדיקה: מחובר. אסימון הגישה, סביבת העבודה ופרויקט המחקר אומתו בצד השרת.'
+                : `תוצאת הבדיקה: ${PUPIL_CLOUD_CONNECTION_LABELS[value.connection]}.${explanation}${retry}`,
         });
         setIsChecking(false);
       },
@@ -197,9 +243,9 @@ export function PupilCloudCard() {
       description="שיוך הקלטות מעקב העיניים מ-Pupil Cloud לנבדקים, למפגשים ולתנאי הניסוי."
       icon={<PlugZap size={18} aria-hidden="true" />}
       actions={
-        current ? (
-          <Badge tone={CONNECTION_TONES[current.connection]} dot>
-            {PUPIL_CLOUD_CONNECTION_LABELS[current.connection]}
+        shownConnection ? (
+          <Badge tone={CONNECTION_TONES[shownConnection]} dot>
+            {PUPIL_CLOUD_CONNECTION_LABELS[shownConnection]}
           </Badge>
         ) : null
       }
@@ -221,10 +267,26 @@ export function PupilCloudCard() {
             className="rounded-md border border-line bg-surface-sunken px-3 py-2.5 text-sm leading-relaxed text-ink-2"
           >
             <p className="font-medium text-ink">החיבור ל-Pupil Cloud טרם הוגדר.</p>
+            {reasonText ? <p className="mt-1">{reasonText}</p> : null}
             <p className="mt-1">
-              החיבור יפעל דרך שירות מאובטח בצד השרת (Supabase Edge Function), לאחר סקירת האבטחה
-              והאתיקה. עד אז הפעולות מושבתות, ולא נשלחת אף בקשה ל-Pupil Cloud.
+              החיבור פועל דרך שירות מאובטח בצד השרת (Supabase Edge Function) בלבד, ומופעל
+              לאחר סקירת האבטחה והאתיקה. עד אז לא נשלחת אף בקשה ל-Pupil Cloud.
             </p>
+          </div>
+        ) : null}
+        {!isSimulated && current?.connection !== 'not_configured' ? (
+          <div
+            id={noticeId}
+            className="rounded-md border border-line bg-surface-sunken px-3 py-2.5 text-sm leading-relaxed text-ink-2"
+          >
+            <p>
+              הבדיקה מתבצעת בשירות בצד השרת: היא מאמתת את אסימון הגישה, את סביבת העבודה ואת
+              פרויקט המחקר, ואינה מורידה הקלטות או נתונים.
+              {canCheck ? '' : ' בדיקת החיבור זמינה למנהלי המחקר בלבד.'}
+            </p>
+            {gateway.features.discovery ? null : (
+              <p className="mt-1">{PUPIL_CLOUD_FAILURE_MESSAGES.not_enabled}</p>
+            )}
           </div>
         ) : null}
         {isSimulated ? (
@@ -239,14 +301,19 @@ export function PupilCloudCard() {
 
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-[minmax(11rem,auto)_1fr]">
           <Row label="מצב החיבור">
-            {current ? PUPIL_CLOUD_CONNECTION_LABELS[current.connection] : MISSING_VALUE}
+            {shownConnection ? PUPIL_CLOUD_CONNECTION_LABELS[shownConnection] : MISSING_VALUE}
           </Row>
-          <Row label="מחקר מורשה">
-            <LtrText>{PUPIL_CLOUD_STUDY_LABEL}</LtrText>
+          <Row label="פרויקט מחקר">
+            <LtrText>{PUPIL_CLOUD_PROJECT_NAME}</LtrText>
           </Row>
-          <Row label="הגדרת סביבת העבודה">
-            {current ? PUPIL_CLOUD_WORKSPACE_LABELS[current.workspace] : MISSING_VALUE}
-          </Row>
+          <Row label="אימות הפרויקט">{projectVerification(current, isSimulated)}</Row>
+          {isSimulated ? null : (
+            <Row label="הקלטות בפרויקט">
+              {current && current.projectRecordingCount !== null
+                ? formatNumber(current.projectRecordingCount)
+                : MISSING_VALUE}
+            </Row>
+          )}
           <Row label="סנכרון אחרון">
             {current?.lastSyncedAt ? (
               <LtrText>{formatDateTime(current.lastSyncedAt)}</LtrText>
@@ -262,15 +329,35 @@ export function PupilCloudCard() {
           </Row>
         </dl>
         <p className="text-xs leading-relaxed text-ink-3">
-          המספרים מתייחסים להפניות להקלטות שבמחקר: הפניה מקושרת היא הפניה שמזהה Pupil Cloud שלה
-          תועד.
+          ההקלטות המקושרות והלא מקושרות הן הפניות להקלטות שבמחקר: הפניה מקושרת היא הפניה שמזהה
+          Pupil Cloud שלה תועד. מספר ההקלטות בפרויקט מתקבל מבדיקת החיבור בלבד.
         </p>
+
+        {current?.checks && !isSimulated ? (
+          <section aria-labelledby={`${noticeId}-checks`}>
+            <h3 id={`${noticeId}-checks`} className="text-sm font-medium text-ink">
+              שלבי הבדיקה האחרונה
+            </h3>
+            <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+              {PUPIL_CONNECTION_CHECKS.map((check) => {
+                const outcome = current.checks?.[check] ?? 'not_run';
+                return (
+                  <li key={check} className="flex items-center gap-2">
+                    <StageMarker state={CHECK_MARKERS[outcome]} />
+                    <span className="text-ink">{PUPIL_CONNECTION_CHECK_LABELS[check]}</span>
+                    <span className="text-ink-2">– {PUPIL_CHECK_OUTCOME_LABELS[outcome]}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
 
         <div className="flex flex-wrap gap-2">
           <Button
             icon={<RefreshCw size={16} aria-hidden="true" />}
-            disabled={actionsDisabled}
-            aria-describedby={isConfigured ? undefined : noticeId}
+            disabled={checkDisabled}
+            aria-describedby={canCheck ? undefined : noticeId}
             aria-busy={isChecking}
             onClick={checkConnection}
           >
@@ -278,8 +365,8 @@ export function PupilCloudCard() {
           </Button>
           <Button
             icon={<ScanSearch size={16} aria-hidden="true" />}
-            disabled={actionsDisabled}
-            aria-describedby={isConfigured ? undefined : noticeId}
+            disabled={discoveryDisabled}
+            aria-describedby={canDiscover ? undefined : noticeId}
             aria-busy={listing.status === 'loading'}
             onClick={() => {
               searchRecordings(false);
@@ -289,8 +376,8 @@ export function PupilCloudCard() {
           </Button>
           <Button
             icon={<Eye size={16} aria-hidden="true" />}
-            disabled={actionsDisabled}
-            aria-describedby={isConfigured ? undefined : noticeId}
+            disabled={discoveryDisabled}
+            aria-describedby={canDiscover ? undefined : noticeId}
             onClick={() => {
               if (candidates) setIsPreviewOpen(true);
               else searchRecordings(true);
@@ -302,8 +389,8 @@ export function PupilCloudCard() {
             <Button
               variant="primary"
               icon={<CloudDownload size={16} aria-hidden="true" />}
-              disabled={actionsDisabled || approvedKeys.length === 0}
-              aria-describedby={isConfigured ? undefined : noticeId}
+              disabled={discoveryDisabled || approvedKeys.length === 0}
+              aria-describedby={canDiscover ? undefined : noticeId}
               onClick={() => {
                 setIsConfirming(true);
               }}
@@ -312,7 +399,7 @@ export function PupilCloudCard() {
             </Button>
           ) : null}
         </div>
-        {isConfigured && canEdit && approvedKeys.length === 0 ? (
+        {canDiscover && canEdit && approvedKeys.length === 0 ? (
           <p className="text-xs text-ink-3">
             הסנכרון שומר רק הקלטות שאושרו בנפרד בתצוגה המקדימה. שיוך אינו נעשה אוטומטית.
           </p>
@@ -351,7 +438,7 @@ export function PupilCloudCard() {
             }
           >
             {notice.text}
-            {current?.checkedAt && notice.tone === 'info' ? (
+            {current?.checkedAt && notice.tone !== 'error' ? (
               <>
                 {' '}
                 (<LtrText>{formatClockTime(current.checkedAt)}</LtrText>)
@@ -363,8 +450,8 @@ export function PupilCloudCard() {
         <p className="flex items-start gap-2 border-t border-line pt-4 text-xs leading-relaxed text-ink-3">
           <KeyRound size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            אסימון הגישה ל-Pupil Cloud אינו מוזן בממשק זה ואינו נשמר בדפדפן. הדפדפן אינו פונה
-            ל-Pupil Cloud ישירות; החיבור החי יעבור דרך שירות בצד השרת בלבד.
+            אסימון הגישה ל-Pupil Cloud אינו מוזן בממשק זה ואינו נשמר בדפדפן. סביבת העבודה
+            ופרויקט המחקר מוגדרים בצד השרת בלבד, והדפדפן אינו פונה ל-Pupil Cloud ישירות.
           </span>
         </p>
       </div>
