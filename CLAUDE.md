@@ -877,6 +877,15 @@ run on the Supabase project (`docs/pupil-recording-sync-setup.md`). Importing
 real recordings requires the study to be reclassified `study`, which requires
 the same review.
 
+On 19 December 2026 the project owner reported that the security and ethics
+review has approved connecting the published site to the Supabase project
+(setting the two repository variables). That report covers the connection
+only: storing real data, reclassifying the study `study` and importing real
+recordings still require the review's approval, and merging a phase into
+`main` still requires an explicit instruction. Publish a build of Phase 10A
+only after migration 0007 has run: the 10A build cannot load the study without
+it, and a Phase 9C build cannot update recordings once it has run.
+
 ### Open questions for the research team
 
 These were decided provisionally in Phase 1 and should be confirmed:
