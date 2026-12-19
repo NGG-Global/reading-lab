@@ -211,6 +211,7 @@ function databaseTables() {
       { id: 'task-02', ...inStudy, title: 'משימה בארכיון', category: 'mapping', status: 'done', due_on: null, assignee_member_id: null, participant_id: null, recording_id: null, archived_at: '2026-12-01T00:00:00Z' },
     ],
     page_turn_codings: [] as ({ id: string } & Record<string, unknown>)[],
+    h3_decisions: [] as ({ id: string } & Record<string, unknown>)[],
   };
 }
 
@@ -297,7 +298,7 @@ describe('SupabaseStudyRepository', () => {
       ]
         .flatMap((table) => [table, table])
         // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
-        .concat('page_turn_codings')
+        .concat('page_turn_codings', 'h3_decisions')
         .sort(),
     );
     for (const call of tableReads) {
@@ -334,6 +335,9 @@ describe('SupabaseStudyRepository', () => {
       coder_member_id: MEMBERSHIP_ID,
       coding_version: '1',
       coded_on: '2026-11-05',
+      start_captured: null,
+      assistance: null,
+      reviewed_at: '2026-11-05T09:00:00+00:00',
       archived_at: null,
       ...values,
     });
@@ -362,11 +366,117 @@ describe('SupabaseStudyRepository', () => {
         coderId: 'RA-01',
         codingVersion: '1',
         codedOn: '2026-11-05',
+        startCaptured: null,
+        assistance: null,
+        reviewedAt: '2026-11-05T09:00:00+00:00',
         archivedOn: null,
       },
       expect.objectContaining({ id: 'code-02', coderId: 'member-02', archivedOn: '2026-12-01' }),
     ]);
     expect(snapshot.versions['code-01']).toBe(3);
+  });
+
+  it('loads observations and H3 decisions with researcher codes, only for children', async () => {
+    const tables = databaseTables();
+    tables.experimental_conditions.push({
+      id: 'cond-03',
+      study_id: STUDY_ID,
+      version: 1,
+      session_id: 'sess-01',
+      condition_type: 'fictional_script',
+      story_id: null,
+      printed_language: null,
+      presentation_order: null,
+      participation: 'full',
+      spreads_presented: null,
+      interruption_reason: null,
+    });
+    tables.page_turn_codings.push({
+      id: 'code-01',
+      study_id: STUDY_ID,
+      version: 2,
+      condition_id: 'cond-03',
+      recording_id: null,
+      direction: 'right_to_left',
+      presented_open_at_middle: 'yes',
+      first_turn_time_ms: 8_600,
+      coder_member_id: MEMBERSHIP_ID,
+      coding_version: '2',
+      coded_on: '2026-11-05',
+      start_captured: 'no',
+      assistance: 'independent',
+      reviewed_at: '2026-11-05T09:00:00.123456+00:00',
+      archived_at: null,
+    });
+    const decision = (id: string, values: Record<string, unknown>) => ({
+      id,
+      study_id: STUDY_ID,
+      version: 1,
+      participant_id: 'part-01',
+      outcome: 'approved',
+      coding_id: 'code-01',
+      reason: 'start_verified',
+      decided_by_member_id: MEMBERSHIP_ID,
+      decided_at: '2026-11-06T10:00:00+00:00',
+      archived_at: null,
+      ...values,
+    });
+    tables.h3_decisions.push(
+      decision('dec-01', { version: 4 }),
+      decision('dec-02', {
+        outcome: 'excluded',
+        coding_id: null,
+        reason: 'video_insufficient',
+        decided_by_member_id: 'member-02',
+        archived_at: '2026-11-06T09:00:00Z',
+      }),
+      // הכרעה שאינה של ילד/ה אינה נטענת.
+      decision('dec-03', { participant_id: 'part-02' }),
+    );
+    const { repository } = setup({ tables });
+    const snapshot = await repository.getSnapshot();
+
+    expect(snapshot.dataset.pageTurnCodings).toEqual([
+      expect.objectContaining({
+        id: 'code-01',
+        codingVersion: '2',
+        startCaptured: 'no',
+        assistance: 'independent',
+        reviewedAt: '2026-11-05T09:00:00.123456+00:00',
+      }),
+    ]);
+    expect(snapshot.dataset.h3Decisions).toEqual([
+      {
+        id: 'dec-01',
+        childId: 'part-01',
+        outcome: 'approved',
+        codingId: 'code-01',
+        reason: 'start_verified',
+        decidedBy: 'RA-01',
+        decidedAt: '2026-11-06T10:00:00+00:00',
+        archivedOn: null,
+      },
+      expect.objectContaining({ id: 'dec-02', outcome: 'excluded', codingId: null, archivedOn: '2026-11-06' }),
+    ]);
+    expect(snapshot.versions['dec-01']).toBe(4);
+  });
+
+  it('refuses to load an H3 decision with an outcome outside the model', async () => {
+    const tables = databaseTables();
+    tables.h3_decisions.push({
+      id: 'dec-09',
+      study_id: STUDY_ID,
+      version: 1,
+      participant_id: 'part-01',
+      outcome: 'automatic',
+      coding_id: null,
+      reason: null,
+      decided_by_member_id: MEMBERSHIP_ID,
+      decided_at: '2026-11-06T10:00:00+00:00',
+      archived_at: null,
+    });
+    const { repository } = setup({ tables });
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'unexpected' });
   });
 
   it('refuses to load a page-turn coding with a direction outside the model', async () => {
@@ -383,6 +493,9 @@ describe('SupabaseStudyRepository', () => {
       coder_member_id: MEMBERSHIP_ID,
       coding_version: '1',
       coded_on: '2026-11-05',
+      start_captured: null,
+      assistance: null,
+      reviewed_at: '2026-11-05T09:00:00+00:00',
       archived_at: null,
     });
     const { repository } = setup({ tables });

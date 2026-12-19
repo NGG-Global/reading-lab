@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0009).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0010).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -45,7 +45,7 @@ declare
   c_tables constant text[] := array[
     'profiles', 'studies', 'study_members', 'stories', 'participants', 'sessions',
     'experimental_conditions', 'recordings', 'questionnaires', 'tasks', 'audit_log',
-    'page_turn_codings'
+    'page_turn_codings', 'h3_decisions'
   ];
   v_ids jsonb;
   v_results jsonb := '[]'::jsonb;
@@ -78,7 +78,7 @@ begin
       'child_a', 'caregiver_a', 'child_a2', 'child_b',
       'session_a', 'session_a2', 'session_b',
       'recording_a', 'recording_b', 'questionnaire_a', 'task_a', 'task_b', 'new_id', 'new_id2',
-      'coding_a', 'coding_b'
+      'coding_a', 'coding_b', 'observation_a2', 'decision_b'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -153,6 +153,16 @@ begin
       ((v_ids ->> 'coding_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'cond_b_fictional_script')::uuid,
         'right_to_left', 'unknown', (v_ids ->> 'm_admin_b')::uuid, '1', date '2026-01-12');
 
+    -- One observation of coding version 2 (0010), by the researcher of study A,
+    -- for the second child; and one H3 decision in study B.
+    insert into public.page_turn_codings (id, study_id, condition_id, direction, presented_open_at_middle,
+        coder_member_id, coding_version, coded_on, start_captured, assistance) values
+      ((v_ids ->> 'observation_a2')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'cond_a2_fictional_script')::uuid,
+        'left_to_right', 'yes', (v_ids ->> 'm_researcher_a')::uuid, '2', date '2026-01-12', 'yes', 'independent');
+    insert into public.h3_decisions (id, study_id, participant_id, outcome, coding_id, reason, decided_by_member_id) values
+      ((v_ids ->> 'decision_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'child_b')::uuid, 'approved',
+        (v_ids ->> 'coding_b')::uuid, null, (v_ids ->> 'm_admin_b')::uuid);
+
     insert into public.tasks (id, study_id, title, category, participant_id) values
       ((v_ids ->> 'task_a')::uuid, (v_ids ->> 'study_a')::uuid, 'rls test task', 'mapping', (v_ids ->> 'child_a')::uuid),
       ((v_ids ->> 'task_b')::uuid, (v_ids ->> 'study_b')::uuid, 'rls test task', 'mapping', null);
@@ -198,19 +208,19 @@ begin
       listed (ord, area, test, actor, prepare, sql, expected) as (
         values
         -- ---------------------------------------------------------------- 0
-        (1, '0. Installation', 'Row Level Security is enabled on all twelve tables', 'owner', null,
+        (1, '0. Installation', 'Row Level Security is enabled on all thirteen tables', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings')$t$,
-          'count=12'),
+                                 'page_turn_codings','h3_decisions')$t$,
+          'count=13'),
         (2, '0. Installation', 'anon holds no privilege on any table', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r'
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings')
+                                 'page_turn_codings','h3_decisions')
                and has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger')$t$,
           'count=0'),
         (3, '0. Installation', 'authenticated holds no DELETE or TRUNCATE privilege', 'owner', null,
@@ -218,7 +228,7 @@ begin
              where n.nspname = 'public' and c.relkind = 'r'
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings')
+                                 'page_turn_codings','h3_decisions')
                and has_table_privilege('authenticated', c.oid, 'delete, truncate')$t$,
           'count=0'),
         (4, '0. Installation', 'authenticated and service_role cannot write to audit_log', 'owner', null,
@@ -246,7 +256,7 @@ begin
              where schemaname = 'public'
                and tablename in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings')
+                                 'page_turn_codings','h3_decisions')
                and roles <> array['authenticated']::name[]$t$,
           'count=0'),
         (9, '0. Installation', 'no DELETE policy exists', 'owner', null,
@@ -254,7 +264,7 @@ begin
              where schemaname = 'public' and cmd in ('DELETE', 'ALL')
                and tablename in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings')$t$,
+                                 'page_turn_codings','h3_decisions')$t$,
           'count=0'),
 
         -- ---------------------------------------------------------------- 1
@@ -809,7 +819,7 @@ begin
         (1217, '12. Page-turn coding (0008)', 'an administrator archives a coding; the row stays, with time and actor', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{coding_a}", "version": 1, "values": {"recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "archived": true}}]')$t$,
           $t$select count(*) from public.page_turn_codings where id = '{coding_a}' and archived_at is not null and archived_by = '{admin_a}'$t$, 'count=1'),
         (1218, '12. Page-turn coding (0008)', 'a viewer reads the codings of their study', 'viewer_a', null,
-          $t$select count(*) from public.page_turn_codings$t$, 'count=1'),
+          $t$select count(*) from public.page_turn_codings$t$, 'count=2'),
         (1219, '12. Page-turn coding (0008)', 'a viewer cannot save a coding', 'viewer_a', null,
           $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "1", "coded_on": "2026-01-12"}}]')$t$, 'error=42501'),
         (1220, '12. Page-turn coding (0008)', 'the researcher of study A cannot code in study B, where they are a viewer', 'researcher_a', null,
@@ -857,7 +867,74 @@ begin
         (1317, '13. Recording classification review (0009)', 'the researcher of study A cannot classify in study B, where they are a viewer', 'researcher_a', null,
           $t$select public.save_study_changes('{study_b}', '[{"entity": "recording", "kind": "update", "id": "{recording_b}", "version": 1, "values": {"condition_id": null, "pupil_cloud_recording_id": null, "duration_seconds": null, "availability": "missing", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": [], "classification_status": "test_clip", "observed_story_id": null, "observed_printed_language": null}}]')$t$, 'error=42501'),
         (1318, '13. Recording classification review (0009)', 'the audit log records a classification as a change of column names only', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "recording", "kind": "update", "id": "{recording_a}", "version": 1, "values": {"condition_id": "{cond_a_hebrew}", "pupil_cloud_recording_id": "rls-test-rec-a", "duration_seconds": 181.25, "availability": "available", "quality_review": "not_reviewed", "mapping_status": "not_started", "aoi_status": "not_started", "quality_flags": [], "classification_status": "verified", "observed_story_id": "{story_a}", "observed_printed_language": "hebrew"}}]')$t$,
-          $t$select count(*) from public.audit_log where entity_type = 'recordings' and record_id = '{recording_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns @> array['classification_status', 'observed_story_id', 'observed_printed_language'] and details is null$t$, 'count=1')
+          $t$select count(*) from public.audit_log where entity_type = 'recordings' and record_id = '{recording_a}' and action = 'update' and actor_id = '{admin_a}' and changed_columns @> array['classification_status', 'observed_story_id', 'observed_printed_language'] and details is null$t$, 'count=1'),
+        -- ---------------------------------------------------------------- 14
+        (1400, '14. H3 observations and decisions (0010)', 'the decision table holds no free text, score or derived value', 'owner', null,
+          $t$select count(*) from information_schema.columns where table_schema = 'public' and table_name in ('h3_decisions', 'page_turn_codings') and column_name ~ '(note|comment|text|score|hebrew_consistent|eligib|name|first_turn$)'$t$, 'count=0'),
+        (1401, '14. H3 observations and decisions (0010)', 'a researcher saves an observation of version 2 as themselves; the database sets the review time', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a2_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "2", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "independent"}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{new_id}' and coding_version = '2' and coder_member_id = '{m_researcher_a}' and reviewed_at is not null and start_captured = 'yes' and assistance = 'independent'$t$, 'count=1'),
+        (1402, '14. H3 observations and decisions (0010)', 'an observation on behalf of another member is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a2_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_admin_a}", "coding_version": "2", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "independent"}}]')$t$, 'error=42501'),
+        (1403, '14. H3 observations and decisions (0010)', 'an observation of version 2 states whether the start was captured', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a2_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "2", "coded_on": "2026-01-12", "start_captured": null, "assistance": "independent"}}]')$t$, 'error=23514'),
+        (1404, '14. H3 observations and decisions (0010)', 'an observation of version 2 states the assistance', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a2_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "2", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": null}}]')$t$, 'error=23514'),
+        (1405, '14. H3 observations and decisions (0010)', 'from version 2 "assisted" is not a direction', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a2_fictional_script}", "recording_id": null, "direction": "assisted", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "2", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "assisted"}}]')$t$, 'error=23514'),
+        (1406, '14. H3 observations and decisions (0010)', 'an unknown assistance value is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a2_fictional_script}", "recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coding_version": "2", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "partly"}}]')$t$, 'error=23514'),
+        (1407, '14. H3 observations and decisions (0010)', 'a review time sent with a direct insert is replaced by the database', 'researcher_a', $t$insert into public.page_turn_codings (id, study_id, condition_id, direction, coder_member_id, coding_version, coded_on, start_captured, assistance, reviewed_at) values ('{new_id}', '{study_a}', '{cond_a2_fictional_script}', 'no_turn', '{m_researcher_a}', '2', date '2026-01-12', 'unknown', 'unknown', timestamptz '2001-01-01 00:00:00+00')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{new_id}' and reviewed_at > timestamptz '2020-01-01 00:00:00+00'$t$, 'count=1'),
+        (1408, '14. H3 observations and decisions (0010)', 'the reviewer corrects their own observation with its current version; the version rises', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{observation_a2}", "version": 1, "values": {"recording_id": null, "direction": "right_to_left", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "independent", "archived": false}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{observation_a2}' and version = 2 and direction = 'right_to_left' and updated_by = '{researcher_a}'$t$, 'count=1'),
+        (1409, '14. H3 observations and decisions (0010)', 'an administrator cannot correct the observation of another reviewer', 'admin_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{observation_a2}", "version": 1, "values": {"recording_id": null, "direction": "right_to_left", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "independent", "archived": false}}]')$t$, 'error=42501'),
+        (1410, '14. H3 observations and decisions (0010)', 'the reviewer of an observation cannot be changed', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{observation_a2}", "version": 1, "values": {"recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_admin_a}", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "independent", "archived": false}}]')$t$, 'error=42501'),
+        (1411, '14. H3 observations and decisions (0010)', 'an update without the new fields keeps them (earlier builds)', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{observation_a2}", "version": 1, "values": {"recording_id": null, "direction": "unclear", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "archived": false}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{observation_a2}' and direction = 'unclear' and start_captured = 'yes' and assistance = 'independent'$t$, 'count=1'),
+        (1412, '14. H3 observations and decisions (0010)', 'an administrator archives an observation of another reviewer; nothing else changes', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{observation_a2}", "version": 1, "values": {"recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "independent", "archived": true}}]')$t$,
+          $t$select count(*) from public.page_turn_codings where id = '{observation_a2}' and archived_at is not null and archived_by = '{admin_a}' and coder_member_id = '{m_researcher_a}'$t$, 'count=1'),
+        (1413, '14. H3 observations and decisions (0010)', 'a researcher approves the observation of a child as the protocol observation', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select count(*) from public.h3_decisions where id = '{new_id}' and outcome = 'approved' and coding_id = '{observation_a2}' and decided_by_member_id = '{m_researcher_a}' and decided_at is not null and version = 1$t$, 'count=1'),
+        (1414, '14. H3 observations and decisions (0010)', 'an observation of another child cannot be approved', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{coding_a}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1415, '14. H3 observations and decisions (0010)', 'a decision is made for a child only, not for a caregiver', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{caregiver_a}", "outcome": "excluded", "coding_id": null, "reason": "other", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23503'),
+        (1416, '14. H3 observations and decisions (0010)', 'a decision on behalf of another member is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_admin_a}"}}]')$t$, 'error=42501'),
+        (1417, '14. H3 observations and decisions (0010)', 'a child has at most one active decision', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id2}", "values": {"participant_id": "{child_a2}", "outcome": "excluded", "coding_id": null, "reason": "protocol_deviation", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23505'),
+        (1418, '14. H3 observations and decisions (0010)', 'an approval names an observation', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": null, "reason": "consensus_review", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1419, '14. H3 observations and decisions (0010)', 'an exclusion has a reason', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "excluded", "coding_id": null, "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1420, '14. H3 observations and decisions (0010)', 'an unknown reason code is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": "because", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1421, '14. H3 observations and decisions (0010)', 'an archived observation cannot be approved', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "page_turn_coding", "kind": "update", "id": "{observation_a2}", "version": 1, "values": {"recording_id": null, "direction": "left_to_right", "presented_open_at_middle": "yes", "first_turn_time_ms": null, "coder_member_id": "{m_researcher_a}", "coded_on": "2026-01-12", "start_captured": "yes", "assistance": "independent", "archived": true}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_admin_a}"}}]')$t$, 'error=23514'),
+        (1422, '14. H3 observations and decisions (0010)', 'a decision is corrected with its current version; the version rises and the decider stays the caller', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}, {"entity": "h3_decision", "kind": "update", "id": "{new_id}", "version": 1, "values": {"outcome": "excluded", "coding_id": null, "reason": "protocol_deviation", "decided_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$,
+          $t$select count(*) from public.h3_decisions where id = '{new_id}' and version = 2 and outcome = 'excluded' and coding_id is null and reason = 'protocol_deviation' and decided_by_member_id = '{m_researcher_a}'$t$, 'count=1'),
+        (1423, '14. H3 observations and decisions (0010)', 'a stale version does not overwrite a decision', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "update", "id": "{new_id}", "version": 4, "values": {"outcome": "excluded", "coding_id": null, "reason": "protocol_deviation", "decided_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=RLC01'),
+        (1424, '14. H3 observations and decisions (0010)', 'a decision update that does not state the archive state is refused', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "update", "id": "{new_id}", "version": 1, "values": {"outcome": "excluded", "coding_id": null, "reason": "other", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=22023'),
+        (1425, '14. H3 observations and decisions (0010)', 'a researcher cannot archive a decision', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "update", "id": "{new_id}", "version": 1, "values": {"outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}", "archived": true}}]')$t$, 'error=42501'),
+        (1426, '14. H3 observations and decisions (0010)', 'a decision time sent with a direct insert is replaced by the database', 'researcher_a', $t$insert into public.h3_decisions (id, study_id, participant_id, outcome, coding_id, decided_by_member_id, decided_at) values ('{new_id}', '{study_a}', '{child_a2}', 'approved', '{observation_a2}', '{m_researcher_a}', timestamptz '2001-01-01 00:00:00+00')$t$,
+          $t$select count(*) from public.h3_decisions where id = '{new_id}' and decided_at > timestamptz '2020-01-01 00:00:00+00'$t$, 'count=1'),
+        (1427, '14. H3 observations and decisions (0010)', 'a viewer reads no decision of a study they are not a member of', 'viewer_a', null,
+          $t$select count(*) from public.h3_decisions$t$, 'count=0'),
+        (1428, '14. H3 observations and decisions (0010)', 'a member reads the decisions of their study (researcher of A is a viewer in B)', 'researcher_a', null,
+          $t$select count(*) from public.h3_decisions where id = '{decision_b}'$t$, 'count=1'),
+        (1429, '14. H3 observations and decisions (0010)', 'a viewer cannot save a decision', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=42501'),
+        (1430, '14. H3 observations and decisions (0010)', 'the researcher of study A cannot decide in study B, where they are a viewer', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_b}", "outcome": "excluded", "coding_id": null, "reason": "other", "decided_by_member_id": "{m_researcher_a_in_b}"}}]')$t$, 'error=42501'),
+        (1431, '14. H3 observations and decisions (0010)', 'nobody deletes a decision through the API', 'admin_b', null,
+          $t$delete from public.h3_decisions where id = '{decision_b}'$t$, 'error=42501'),
+        (1432, '14. H3 observations and decisions (0010)', 'the audit log records a decision as column names only', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_admin_a}"}}]')$t$,
+          $t$select count(*) from public.audit_log where entity_type = 'h3_decisions' and record_id = '{new_id}' and action = 'insert' and actor_id = '{admin_a}' and details is null$t$, 'count=1')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

@@ -2,15 +2,17 @@ import { useCallback, useMemo, useState } from 'react';
 import { DataOriginNotice } from '../components/DataOriginNotice';
 import { DataStatusGate } from '../components/DataStatusGate';
 import { PageIntro } from '../components/PageIntro';
+import { H3AdjudicationWorkspace } from '../components/h3/H3AdjudicationWorkspace';
 import { ClassificationQueue } from '../components/recordings/ClassificationQueue';
 import { RecordingsWorkspace } from '../components/recordings/RecordingsWorkspace';
 import { getTabId, getTabPanelId, Tabs } from '../components/ui/Tabs';
 import { useUnsavedGuard } from '../hooks/useUnsavedGuard';
 import type { StudyDataset } from '../models';
+import { assessH3, countH3StatusGroups } from '../services/h3Assessment';
 import { buildClassificationQueue } from '../services/recordingClassification';
 import { formatNumber } from '../utils/format';
 
-type RecordingsTab = 'table' | 'queue';
+type RecordingsTab = 'table' | 'queue' | 'h3';
 const TAB_PREFIX = 'recordings-view';
 
 function RecordingsTabs({ dataset }: { dataset: StudyDataset }) {
@@ -19,6 +21,10 @@ function RecordingsTabs({ dataset }: { dataset: StudyDataset }) {
   const [isQueueDirty, setIsQueueDirty] = useState(false);
   const { guard, dialog } = useUnsavedGuard(isQueueDirty);
   const pending = useMemo(() => buildClassificationQueue(dataset).counts.pending, [dataset]);
+  const toAdjudicate = useMemo(
+    () => countH3StatusGroups(assessH3(dataset)).needs_adjudication,
+    [dataset],
+  );
   const onQueueDirtyChange = useCallback((dirty: boolean) => {
     setIsQueueDirty(dirty);
   }, []);
@@ -31,6 +37,7 @@ function RecordingsTabs({ dataset }: { dataset: StudyDataset }) {
         tabs={[
           { id: 'table', label: 'כל ההקלטות' },
           { id: 'queue', label: `ממתינות לסיווג (${formatNumber(pending)})` },
+          { id: 'h3', label: `הכרעת H3 (${formatNumber(toAdjudicate)})` },
         ]}
         activeId={tab}
         onChange={(next) => {
@@ -47,11 +54,11 @@ function RecordingsTabs({ dataset }: { dataset: StudyDataset }) {
         aria-labelledby={getTabId(TAB_PREFIX, tab)}
         className="space-y-5 md:space-y-6"
       >
-        {tab === 'table' ? (
-          <RecordingsWorkspace dataset={dataset} />
-        ) : (
+        {tab === 'table' ? <RecordingsWorkspace dataset={dataset} /> : null}
+        {tab === 'queue' ? (
           <ClassificationQueue dataset={dataset} onDirtyChange={onQueueDirtyChange} />
-        )}
+        ) : null}
+        {tab === 'h3' ? <H3AdjudicationWorkspace dataset={dataset} /> : null}
       </div>
       {dialog}
     </>
@@ -64,7 +71,8 @@ export function RecordingsPage() {
       <PageIntro>
         ניהול הקלטות מעקב העיניים: סיווג הקטעים לספר ולשפה, זמינות הקבצים, בקרת איכות, מיפוי
         וסימון אזורי עניין. מוצגים הפניות ומטא־נתונים בלבד, ללא מדדי מבט. בלשונית "ממתינות
-        לסיווג" אפשר לצפות בקובץ וידאו מהמכשיר; הקובץ אינו מועלה ואינו נשמר.
+        לסיווג" אפשר לצפות בקובץ וידאו מהמכשיר ולרשום את תצפית הדפדוף בספר הכתב המומצא; הקובץ
+        אינו מועלה ואינו נשמר. בלשונית "הכרעת H3" נבחרת התצפית שנכנסת לניתוח.
       </PageIntro>
       <DataStatusGate emptyLead="רשימת ההקלטות תוצג כאן לאחר טעינת נתונים.">
         {(dataset) => (

@@ -9,7 +9,7 @@
 # Supabase and needs no credentials of any hosted project.
 #
 # What it verifies
-#   1. Migrations 0001-0009 apply cleanly, as a non-superuser owner role.
+#   1. Migrations 0001-0010 apply cleanly, as a non-superuser owner role.
 #   2. After 0001 alone the API roles have no access (no window between files).
 #   3. supabase/setup.sql produces exactly the same schema as the migrations.
 #   4. supabase/tests/rls-tests.sql passes on both installations.
@@ -19,6 +19,9 @@
 #   7. Migration 0006 and its read-only preflight: the preflight lists planted
 #      duplicates, 0006 then fails without changing anything, and the preflight
 #      is empty on the migrated databases.
+#   8. Migration 0010 and its read-only preflight: the preflight lists a planted
+#      coding of another version, 0010 then fails without changing anything,
+#      and the preflight is empty on the migrated databases.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -27,6 +30,7 @@ OWNER=reading_lab_test_owner
 DB_MIGRATIONS=reading_lab_test_migrations
 DB_SETUP=reading_lab_test_setup
 DB_PREFLIGHT=reading_lab_test_preflight
+DB_PREFLIGHT_0010=reading_lab_test_preflight_0010
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -64,16 +68,18 @@ grant anon, authenticated, service_role to $OWNER;
 drop database if exists $DB_MIGRATIONS;
 drop database if exists $DB_SETUP;
 drop database if exists $DB_PREFLIGHT;
+drop database if exists $DB_PREFLIGHT_0010;
 create database $DB_MIGRATIONS owner $OWNER;
 create database $DB_SETUP owner $OWNER;
 create database $DB_PREFLIGHT owner $OWNER;
+create database $DB_PREFLIGHT_0010 owner $OWNER;
 SQL
 
-for db in "$DB_MIGRATIONS" "$DB_SETUP" "$DB_PREFLIGHT"; do
+for db in "$DB_MIGRATIONS" "$DB_SETUP" "$DB_PREFLIGHT" "$DB_PREFLIGHT_0010"; do
   super -d "$db" -f supabase/tests/local/supabase-shim.sql
 done
 
-echo "== 1. Applying migrations 0001-0009"
+echo "== 1. Applying migrations 0001-0010"
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0001_initial_schema.sql
 
 echo "== 2. Access of the API roles after 0001 alone"
@@ -91,6 +97,7 @@ as_owner "$DB_MIGRATIONS" -f supabase/migrations/0006_unique_pupil_recording_ids
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0007_recording_start_and_classification.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0008_page_turn_coding.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0009_recording_classification_review.sql
+as_owner "$DB_MIGRATIONS" -f supabase/migrations/0010_h3_observations_and_decisions.sql
 
 echo "== 3. setup.sql against the migrations"
 as_owner "$DB_SETUP" -f supabase/setup.sql
@@ -190,5 +197,49 @@ index="$(super -d "$DB_PREFLIGHT" -At -c "select count(*) from pg_indexes where 
 [ "$index" = "0" ] || fail "the failed migration left the unique index behind"
 echo "   preflight lists blocking and archived duplicates; 0006 fails on duplicates and changes nothing"
 
-super -d postgres -c "drop database $DB_MIGRATIONS" -c "drop database $DB_SETUP" -c "drop database $DB_PREFLIGHT"
+echo "== 8. Migration 0010 and its read-only preflight"
+PREFLIGHT_0010=supabase/preflight/0010_page_turn_coding_versions.sql
+for db in "$DB_MIGRATIONS" "$DB_SETUP"; do
+  rows="$(as_owner "$db" -At -f "$PREFLIGHT_0010" | grep -c '|' || true)"
+  [ "$rows" = "0" ] || fail "the 0010 preflight reports rows on $db"
+done
+for migration in 0001_initial_schema 0002_security_policies 0003_audit_and_indexes \
+                 0004_transactional_writes 0005_recording_quality_flags \
+                 0006_unique_pupil_recording_ids 0007_recording_start_and_classification \
+                 0008_page_turn_coding 0009_recording_classification_review; do
+  as_owner "$DB_PREFLIGHT_0010" -f "supabase/migrations/$migration.sql"
+done
+# Synthetic codings written directly as the owner: one of version 1 (kept) and
+# one of another version without the values 0010 requires.
+as_owner "$DB_PREFLIGHT_0010" -f - <<'SQL'
+insert into public.studies (id, name) values ('0b000000-0000-4000-8000-000000000001', 'preflight 0010 test');
+insert into auth.users (id, email) values ('0b000000-0000-4000-8000-000000000009', 'preflight-coder@example.invalid');
+insert into public.study_members (id, study_id, user_id, role, researcher_code)
+  values ('0b000000-0000-4000-8000-000000000008', '0b000000-0000-4000-8000-000000000001', '0b000000-0000-4000-8000-000000000009', 'researcher', 'RA-P1');
+insert into public.participants (id, study_id, role, participant_code, dyad_code, sex, language_exposure)
+  values ('0b000000-0000-4000-8000-000000000002', '0b000000-0000-4000-8000-000000000001', 'child', 'P-010', 'D-010', 'unknown', '[]');
+insert into public.sessions (id, study_id, participant_id, sequence_number, status)
+  values ('0b000000-0000-4000-8000-000000000003', '0b000000-0000-4000-8000-000000000001', '0b000000-0000-4000-8000-000000000002', 1, 'completed');
+insert into public.page_turn_codings (id, study_id, condition_id, direction, coder_member_id, coding_version, coded_on)
+  select v.id::uuid, c.study_id, c.id, 'left_to_right', '0b000000-0000-4000-8000-000000000008', v.coding_version, date '2026-01-05'
+  from public.experimental_conditions as c,
+       (values ('0b000000-0000-4000-8000-000000000004', '1'), ('0b000000-0000-4000-8000-000000000005', '1b')) as v (id, coding_version)
+  where c.session_id = '0b000000-0000-4000-8000-000000000003' and c.condition_type = 'fictional_script';
+SQL
+before="$(super -d "$DB_PREFLIGHT_0010" -At -c "select count(*) || '/' || sum(version) from public.page_turn_codings")"
+as_owner "$DB_PREFLIGHT_0010" -At -F '|' -f "$PREFLIGHT_0010" > "$WORK/preflight-0010.txt"
+grep -q '^0b000000-0000-4000-8000-000000000001|0b000000-0000-4000-8000-000000000005|1b|f|1$' "$WORK/preflight-0010.txt" \
+  || fail "the 0010 preflight did not report the coding of another version"
+[ "$(grep -c '|' "$WORK/preflight-0010.txt")" = "1" ] || fail "the 0010 preflight reported unexpected rows"
+if as_owner "$DB_PREFLIGHT_0010" -f supabase/migrations/0010_h3_observations_and_decisions.sql > /dev/null 2>&1; then
+  fail "migration 0010 succeeded although a coding blocks it"
+fi
+after="$(super -d "$DB_PREFLIGHT_0010" -At -c "select count(*) || '/' || sum(version) from public.page_turn_codings")"
+[ "$before" = "$after" ] || fail "the failed migration changed page-turn codings ($before -> $after)"
+table="$(super -d "$DB_PREFLIGHT_0010" -At -c "select count(*) from pg_tables where tablename = 'h3_decisions'")"
+[ "$table" = "0" ] || fail "the failed migration left the h3_decisions table behind"
+echo "   preflight lists the blocking coding; 0010 fails on it and changes nothing"
+
+super -d postgres -c "drop database $DB_MIGRATIONS" -c "drop database $DB_SETUP" -c "drop database $DB_PREFLIGHT" \
+  -c "drop database $DB_PREFLIGHT_0010"
 echo "All database checks passed."

@@ -1,5 +1,6 @@
 import type {
   ExperimentalCondition,
+  H3Decision,
   PageTurnCoding,
   Participant,
   Questionnaire,
@@ -20,9 +21,12 @@ import { WriteError } from './WriteError';
 
 /**
  * שם הישות כפי שהפונקציה במסד מכירה אותו. קידוד דפדוף נקרא במסד `page_turn_coding`
- * (מיגרציה 0008); שאר השמות זהים לשמות במודל.
+ * (מיגרציה 0008) והכרעת H3 `h3_decision` (מיגרציה 0010); שאר השמות זהים לשמות במודל.
  */
-export type RpcEntity = Exclude<WriteOperation['entity'], 'pageTurnCoding'> | 'page_turn_coding';
+export type RpcEntity =
+  | Exclude<WriteOperation['entity'], 'pageTurnCoding' | 'h3Decision'>
+  | 'page_turn_coding'
+  | 'h3_decision';
 
 /** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
 export interface RpcOperation {
@@ -48,6 +52,7 @@ export interface RpcChangeSet {
     questionnaires: string[];
     tasks: string[];
     pageTurnCodings: string[];
+    h3Decisions: string[];
   };
 }
 
@@ -183,7 +188,8 @@ export function buildRpcChangeSet(
     recording_id: optionalRef(record.recordingId),
   });
 
-  // התנאי וגרסת הקידוד נקבעים ביצירה בלבד; המסד מגן עליהם מפני שינוי.
+  // התנאי וגרסת הקידוד נקבעים ביצירה בלבד; המסד מגן עליהם מפני שינוי. מועד הסקירה
+  // (`reviewed_at`, מיגרציה 0010) נקבע בשרת ואינו נשלח.
   const pageTurnCodingValues = (record: PageTurnCoding) => {
     const coder = researcher(record.coderId);
     if (coder === null) throw new WriteError('unknown_reference', null, 'A coding without a coder');
@@ -192,8 +198,23 @@ export function buildRpcChangeSet(
       direction: record.direction,
       presented_open_at_middle: record.presentedOpenAtMiddle,
       first_turn_time_ms: record.firstTurnTimeMs,
+      start_captured: record.startCaptured,
+      assistance: record.assistance,
       coder_member_id: coder,
       coded_on: record.codedOn,
+    };
+  };
+
+  // הילד/ה נקבע/ת ביצירה בלבד. מועד ההכרעה (`decided_at`) נקבע בשרת ואינו נשלח;
+  // המסד דוחה מכריע/ה שאינו/ה המשתמש/ת המחובר/ת.
+  const h3DecisionValues = (record: H3Decision) => {
+    const decider = researcher(record.decidedBy);
+    if (decider === null) throw new WriteError('unknown_reference', null, 'A decision without a decider');
+    return {
+      outcome: record.outcome,
+      coding_id: optionalRef(record.codingId),
+      reason: record.reason,
+      decided_by_member_id: decider,
     };
   };
 
@@ -206,6 +227,7 @@ export function buildRpcChangeSet(
     questionnaires: [],
     tasks: [],
     pageTurnCodings: [],
+    h3Decisions: [],
   };
 
   const rpcOperations = operations.map((operation): RpcOperation => {
@@ -300,6 +322,16 @@ export function buildRpcChangeSet(
         }
         affected.pageTurnCodings.push(target.id);
         return { entity: 'page_turn_coding', ...target, values };
+      }
+      case 'h3Decision': {
+        const values: Record<string, unknown> = h3DecisionValues(operation.record);
+        if (isCreate) {
+          values.participant_id = ref(operation.record.childId);
+        } else {
+          values.archived = operation.record.archivedOn !== null;
+        }
+        affected.h3Decisions.push(target.id);
+        return { entity: 'h3_decision', ...target, values };
       }
     }
   });

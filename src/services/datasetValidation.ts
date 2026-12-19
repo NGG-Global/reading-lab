@@ -81,6 +81,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['questionnaire', dataset.questionnaires],
     ['task', dataset.tasks],
     ['page_turn_coding', dataset.pageTurnCodings],
+    ['h3_decision', dataset.h3Decisions],
   ];
   for (const [entity, records] of collections) {
     for (const id of findDuplicates(records.map((record) => record.id))) {
@@ -276,6 +277,56 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     }
     if (coding.archivedOn !== null && !isIsoDate(coding.archivedOn)) {
       report('invalid_value', 'page_turn_coding', coding.id, 'archivedOn');
+    }
+    // מגרסת קידוד 2 (מיגרציה 0010): תיעוד תחילת ההצגה והסיוע, וכיוון פיזי בלבד.
+    if (coding.codingVersion !== '1') {
+      if (coding.startCaptured === null) {
+        report('inconsistent_status', 'page_turn_coding', coding.id, 'startCaptured');
+      }
+      if (coding.assistance === null) {
+        report('inconsistent_status', 'page_turn_coding', coding.id, 'assistance');
+      }
+      if (coding.direction === 'assisted') {
+        report('inconsistent_status', 'page_turn_coding', coding.id, 'direction');
+      }
+    }
+    if (coding.reviewedAt !== null && Number.isNaN(Date.parse(coding.reviewedAt))) {
+      report('invalid_value', 'page_turn_coding', coding.id, 'reviewedAt');
+    }
+  }
+
+  // הכרעות H3: הילד/ה, התצפית שאושרה והעקביות בין התוצאה לנימוק.
+  const codingsById = new Map(dataset.pageTurnCodings.map((coding) => [coding.id, coding]));
+  for (const decision of dataset.h3Decisions) {
+    const participant = participantsById.get(decision.childId);
+    if (!participant) {
+      report('missing_reference', 'h3_decision', decision.id, 'childId');
+    } else if (participant.role !== 'child') {
+      report('caregiver_referenced_as_child', 'h3_decision', decision.id, 'childId');
+    }
+    if (decision.codingId !== null) {
+      const coding = codingsById.get(decision.codingId);
+      const condition = coding ? conditionsById.get(coding.conditionId) : undefined;
+      const session = condition ? sessionsById.get(condition.sessionId) : undefined;
+      if (!coding) {
+        report('missing_reference', 'h3_decision', decision.id, 'codingId');
+      } else if (condition?.type !== 'fictional_script' || session?.childId !== decision.childId) {
+        report('h3_decision_coding_mismatch', 'h3_decision', decision.id, 'codingId');
+      }
+    }
+    const consistent =
+      decision.outcome === 'approved'
+        ? decision.codingId !== null
+        : decision.codingId === null && decision.reason !== null;
+    if (!consistent) report('inconsistent_status', 'h3_decision', decision.id, 'outcome');
+    if (decision.decidedBy.trim() === '') {
+      report('invalid_value', 'h3_decision', decision.id, 'decidedBy');
+    }
+    if (Number.isNaN(Date.parse(decision.decidedAt))) {
+      report('invalid_value', 'h3_decision', decision.id, 'decidedAt');
+    }
+    if (decision.archivedOn !== null && !isIsoDate(decision.archivedOn)) {
+      report('invalid_value', 'h3_decision', decision.id, 'archivedOn');
     }
   }
 

@@ -177,23 +177,64 @@ export class FakeDatabase {
   }
 
   /**
-   * האם הפעולות מעבירות לארכיון (או מחזירות ממנו) נבדק/ת או קידוד דפדוף. במסד
-   * האמיתי `private.guard_archive` מתיר זאת למנהלי מחקר בלבד.
+   * האם הפעולות מעבירות לארכיון (או מחזירות ממנו) נבדק/ת, קידוד דפדוף או הכרעת H3.
+   * במסד האמיתי `private.guard_archive` מתיר זאת למנהלי מחקר בלבד.
    */
   async changesArchiveState(operations: readonly WriteOperation[]): Promise<boolean> {
     const dataset = await this.store.getDataset();
     if (!dataset) return false;
     const stored = new Map<string, string | null>();
-    for (const record of [...dataset.participants, ...dataset.pageTurnCodings]) {
+    for (const record of [...dataset.participants, ...dataset.pageTurnCodings, ...dataset.h3Decisions]) {
       stored.set(record.id, record.archivedOn);
     }
     return operations.some(
       (operation) =>
         operation.kind === 'update' &&
-        (operation.entity === 'participant' || operation.entity === 'pageTurnCoding') &&
+        (operation.entity === 'participant' ||
+          operation.entity === 'pageTurnCoding' ||
+          operation.entity === 'h3Decision') &&
         stored.has(operation.record.id) &&
         (stored.get(operation.record.id) ?? null) !== operation.record.archivedOn,
     );
+  }
+
+  /**
+   * כמו `private.guard_page_turn_review` ו-`private.guard_h3_decision` (מיגרציה 0010):
+   * תצפית מגרסת קידוד 2 נרשמת ומתוקנת רק בידי הסוקר/ת שלה, והכרעת H3 נרשמת בשם
+   * המשתמש/ת המחובר/ת. העברה לארכיון בלבד אינה שינוי של התצפית או של ההכרעה.
+   */
+  async violatesAuthorship(
+    operations: readonly WriteOperation[],
+    researcherCode: string | null,
+  ): Promise<boolean> {
+    const dataset = await this.store.getDataset();
+    const codings = new Map((dataset?.pageTurnCodings ?? []).map((coding) => [coding.id, coding]));
+    const decisions = new Map((dataset?.h3Decisions ?? []).map((decision) => [decision.id, decision]));
+    return operations.some((operation) => {
+      if (operation.kind === 'archive') return false;
+      if (operation.entity === 'pageTurnCoding') {
+        const record = operation.record;
+        if (record.codingVersion === '1') return false;
+        const old = codings.get(record.id);
+        if (old && old.coderId !== record.coderId) return true;
+        const changed =
+          !old ||
+          JSON.stringify({ ...old, archivedOn: null, reviewedAt: null }) !==
+            JSON.stringify({ ...record, archivedOn: null, reviewedAt: null });
+        return changed && record.coderId !== researcherCode;
+      }
+      if (operation.entity === 'h3Decision') {
+        const record = operation.record;
+        const old = decisions.get(record.id);
+        const changed =
+          old?.outcome !== record.outcome ||
+          old.codingId !== record.codingId ||
+          old.reason !== record.reason ||
+          old.decidedBy !== record.decidedBy;
+        return changed && record.decidedBy !== researcherCode;
+      }
+      return false;
+    });
   }
 
   async snapshot(): Promise<StudySnapshot> {
@@ -228,14 +269,19 @@ export class FakeStudyRepository implements SessionScopedStudyRepository {
   /** כל אצוות הפעולות שנשלחו לשמירה. */
   readonly savedBatches: WriteOperation[][] = [];
 
+  /** קוד החוקר/ת של החברות המחוברת, כפי שהמסד מזהה אותה לפי המשתמש. */
+  private readonly researcherCode: () => string | null;
+
   constructor(
     scope: StudyAccessScope,
     onAccessLost: (reason: AccessLostReason) => void,
     database: FakeDatabase,
+    researcherCode: () => string | null = () => 'RA-01',
   ) {
     this.scope = scope;
     this.onAccessLost = onAccessLost;
     this.database = database;
+    this.researcherCode = researcherCode;
   }
 
   private failIfRequested(): void {
@@ -311,6 +357,9 @@ export class FakeStudyRepository implements SessionScopedStudyRepository {
         (operations.some((operation) => operation.kind === 'archive') ||
           (await this.database.changesArchiveState(operations)))
       ) {
+        throw new WriteError('forbidden');
+      }
+      if (await this.database.violatesAuthorship(operations, this.researcherCode())) {
         throw new WriteError('forbidden');
       }
       try {
@@ -397,7 +446,12 @@ export function renderDatabaseApp({
   const demoRepositories: InMemoryStudyRepository[] = [];
   const createStudyRepository = vi.fn(
     (scope: StudyAccessScope, onAccessLost: (reason: AccessLostReason) => void) => {
-      const repository = new FakeStudyRepository(scope, onAccessLost, databaseOf(scope.studyId));
+      const repository = new FakeStudyRepository(
+        scope,
+        onAccessLost,
+        databaseOf(scope.studyId),
+        () => auth.memberships.find((member) => member.id === scope.membershipId)?.researcherCode ?? null,
+      );
       prepareRepository?.(repository);
       repositories.push(repository);
       return repository as SessionScopedStudyRepository;

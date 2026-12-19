@@ -1,5 +1,6 @@
 import type { DataOrigin } from './common';
 import type { ExperimentalCondition } from './condition';
+import type { H3Decision } from './h3Decision';
 import type { PageTurnCoding } from './pageTurn';
 import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
@@ -27,6 +28,7 @@ export interface DatasetChanges {
   questionnaires?: Questionnaire[];
   tasks?: ResearchTask[];
   pageTurnCodings?: PageTurnCoding[];
+  h3Decisions?: H3Decision[];
   /**
    * הפניות להקלטה להסרה. במסד הנתונים ההפניה מועברת לארכיון ואינה נמחקת;
    * המערכת אינה מחזיקה קובצי הקלטה.

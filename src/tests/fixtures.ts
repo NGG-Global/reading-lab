@@ -3,6 +3,7 @@ import type {
   ChildParticipant,
   CounterbalancingOrder,
   ExperimentalCondition,
+  H3Decision,
   PageTurnCoding,
   Questionnaire,
   Recording,
@@ -175,11 +176,12 @@ export function datasetOf(parts: Partial<StudyDataset> = {}): StudyDataset {
     questionnaires: [],
     tasks: [],
     pageTurnCodings: [],
+    h3Decisions: [],
     ...parts,
   };
 }
 
-/** קידוד דפדוף (H3) של תנאי הכתב המומצא, בערכים פשוטים לבדיקה. */
+/** קידוד דפדוף (H3) בגרסת קידוד 1 (שלב 11), בערכים פשוטים לבדיקה. */
 export function pageTurnCoding(
   id: string,
   conditionId: string,
@@ -192,9 +194,49 @@ export function pageTurnCoding(
     direction: 'left_to_right',
     presentedOpenAtMiddle: 'yes',
     firstTurnTimeMs: null,
+    startCaptured: null,
+    assistance: null,
     coderId: 'RA-01',
     codingVersion: '1',
     codedOn: '2026-12-10',
+    reviewedAt: null,
+    archivedOn: null,
+    ...overrides,
+  };
+}
+
+/**
+ * תצפית דפדוף בגרסת קידוד 2 (שלב 10C): דפדוף עצמאי משמאל לימין, תחילת ההצגה צולמה
+ * והספר הוצג פתוח באמצע – כלומר תצפית ללא דגל לבדיקה.
+ */
+export function observation(
+  id: string,
+  conditionId: string,
+  overrides: Partial<PageTurnCoding> = {},
+): PageTurnCoding {
+  return pageTurnCoding(id, conditionId, {
+    codingVersion: '2',
+    startCaptured: 'yes',
+    assistance: 'independent',
+    reviewedAt: '2026-12-10T09:00:00.000Z',
+    ...overrides,
+  });
+}
+
+/** הכרעת H3 שמאשרת תצפית, אחרי מועד הסקירה של `observation()`. */
+export function h3Decision(
+  id: string,
+  childId: string,
+  overrides: Partial<H3Decision> = {},
+): H3Decision {
+  return {
+    id,
+    childId,
+    outcome: 'approved',
+    codingId: null,
+    reason: null,
+    decidedBy: 'RA-02',
+    decidedAt: '2026-12-11T10:00:00.000Z',
     archivedOn: null,
     ...overrides,
   };

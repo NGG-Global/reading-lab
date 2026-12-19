@@ -46,6 +46,13 @@ the schema implements is described in [`data-model.md`](data-model.md).
   `save_study_changes`. No table, policy or grant is added, and every existing
   row reads `pending`. Built and tested on synthetic data and a local
   PostgreSQL only; **not run on the Supabase project**.
+- **Phase 10C adds H3 observations and decisions** (migration 0010; see
+  [below](#h3-observations-and-decisions-migration-0010)): three columns and
+  three constraints on `page_turn_codings`, one table (`h3_decisions`) with its
+  policies, grants, triggers and audit, and two entity branches in
+  `save_study_changes`. No existing row is rewritten. Built and tested on
+  synthetic data and a local PostgreSQL only; **not run on the Supabase
+  project**.
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -66,7 +73,9 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0007_recording_start_and_classification.sql` | `recordings.recorded_at`; `save_study_changes` writes `recorded_at` on create and the condition (manual classification) on every recording update |
 | `supabase/migrations/0008_page_turn_coding.sql` | `page_turn_codings` (raw H3 coding), its RLS policies, grants, guard and audit triggers; `save_study_changes` with the `page_turn_coding` entity |
 | `supabase/migrations/0009_recording_classification_review.sql` | `recordings.classification_status`, `observed_story_id`, `observed_printed_language` with their constraints; `save_study_changes` writes them |
-| `supabase/setup.sql` | The nine migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0010_h3_observations_and_decisions.sql` | `page_turn_codings.start_captured`, `assistance`, `reviewed_at` (coding version 2, reviewer guard); `h3_decisions` with its RLS policies, grants, guard and audit triggers; `save_study_changes` with the `h3_decision` entity |
+| `supabase/preflight/0010_page_turn_coding_versions.sql` | Read-only query that lists codings of a version other than 1, which would block 0010. Not a migration and not part of `setup.sql` |
+| `supabase/setup.sql` | The ten migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -76,8 +85,9 @@ the schema implements is described in [`data-model.md`](data-model.md).
 Run **either** `setup.sql` **or** the migrations in order, never both. A project
 that already ran 0001–0003 needs 0004, 0005 and 0006; one that already ran
 0001–0004 needs 0005 and 0006; one that already ran 0001–0005 needs only 0006,
-after the preflight query. A project that ran 0001–0007 needs 0008 and 0009; one
-that ran 0001–0008 needs only 0009.
+after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
+0010; one that ran 0001–0008 needs 0009 and 0010; one that ran 0001–0009 needs
+only 0010, after its preflight query.
 
 ## Entity-relationship diagram
 
@@ -103,6 +113,9 @@ erDiagram
     EXPERIMENTAL_CONDITIONS ||--o{ PAGE_TURN_CODINGS : "fictional script only"
     RECORDINGS |o--o{ PAGE_TURN_CODINGS : "optional, same session"
     STUDY_MEMBERS ||--o{ PAGE_TURN_CODINGS : "coder"
+    PARTICIPANTS ||--o{ H3_DECISIONS : "child, one active at most"
+    PAGE_TURN_CODINGS |o--o{ H3_DECISIONS : "approved observation"
+    STUDY_MEMBERS ||--o{ H3_DECISIONS : "decided by"
     STUDIES ||--o{ AUDIT_LOG : "history (no foreign key)"
 ```
 
@@ -118,8 +131,8 @@ are still provisional and a `CHECK` is simpler to revise.
 Bookkeeping columns, present on every table except `profiles` and `audit_log`:
 `created_at`, `created_by`, `updated_at`, `updated_by`, `version`.
 Archive columns (`archived_at`, `archived_by`) exist on `studies`,
-`participants`, `sessions`, `recordings`, `questionnaires`, `tasks` and
-`page_turn_codings`.
+`participants`, `sessions`, `recordings`, `questionnaires`, `tasks`,
+`page_turn_codings` and `h3_decisions`.
 
 ### 1. `profiles`
 
@@ -247,7 +260,16 @@ The raw coding of hypothesis H3: `condition_id`, optional `recording_id`,
 `direction` (`left_to_right`, `right_to_left`, `no_turn`, `assisted`,
 `unclear`), `presented_open_at_middle` (`yes`, `no`, `unknown`),
 `first_turn_time_ms` (nullable, ≥ 0), `coder_member_id`, `coding_version`,
-`coded_on`. See [below](#page-turn-coding-migration-0008).
+`coded_on`. See [below](#page-turn-coding-migration-0008). Migration 0010 adds
+`start_captured`, `assistance` and `reviewed_at` (coding version 2); see
+[below](#h3-observations-and-decisions-migration-0010).
+
+### 12. `h3_decisions` (migration 0010)
+
+At most one active H3 decision per child: `participant_id` (a child), `outcome`
+(`approved`, `excluded`), `coding_id` (the approved observation; `NULL` for an
+exclusion), `reason` (a code or `NULL`), `decided_by_member_id`, `decided_at`.
+See [below](#h3-observations-and-decisions-migration-0010).
 
 ## Cross-study integrity
 
@@ -560,6 +582,61 @@ create unique index recordings_pupil_cloud_recording_unique
   ([`supabase-setup.md`](supabase-setup.md), section 16).
 - Tests: `rls-tests.sql` 1300–1318.
 
+## H3 observations and decisions (migration 0010)
+
+- **Preflight.** `supabase/preflight/0010_page_turn_coding_versions.sql` (one
+  read-only `select`) lists codings whose version is not 1. Such a row has no
+  start or assistance value and would block the new check constraint. Expected:
+  no rows. A listed row is a decision for the team, never deleted or rewritten.
+- **Coding version 2 on `page_turn_codings`.** Three nullable columns:
+  `start_captured` (`yes`, `no`, `unknown`), `assistance` (`independent`,
+  `assisted`, `unknown`) and `reviewed_at`. The check
+  `page_turn_codings_observation_complete` requires, from version 2, a start
+  value, an assistance value and a physical direction (not `assisted`).
+  Version 1 rows keep `NULL`.
+- **Review guard** (`private.guard_page_turn_review`, `SECURITY INVOKER`,
+  `search_path = ''`, trigger `page_turn_codings_25_review`): sets
+  `reviewed_at = now()` on insert and whenever an observed column changes, and
+  keeps it otherwise (an archive change alone keeps it). For an API request on a
+  version 2 row, the coder must be the caller's own active membership and may
+  not change on update (`42501`): an observation is recorded and corrected only
+  by its reviewer. Version 1 rows are not affected.
+- **`h3_decisions`.** `participant_id` with a fixed `participant_role = 'child'`
+  in a composite foreign key, so a decision can only concern a child;
+  composite foreign keys to the coding and to the deciding member in the same
+  study; checks for the outcome, the nine reason codes and their consistency
+  (`approved` names a coding; `excluded` names none and has a reason). A partial
+  unique index allows **one active decision per child** (`23505` otherwise). No
+  free text, score or derived value.
+- **Decision guard** (`private.guard_h3_decision`, `SECURITY INVOKER`,
+  trigger `h3_decisions_20_guard`): when the outcome, coding, reason or decider
+  changes, it sets `decided_at = now()`, requires the approved coding to be an
+  active observation of the fictional-script condition of the same child
+  (`23514`), and requires the decider to be the caller's own active membership
+  (`42501`). An archive change alone keeps both, so an administrator can archive
+  another member's decision.
+- **Protected columns and archiving:** `id`, `study_id`, `participant_id` and
+  `participant_role` cannot change. Archiving and restoring use the existing
+  archive guard: administrators only.
+- **Access:** RLS enabled in the same migration; policies for `authenticated`
+  through the `private` helpers (read: members; insert and update: researchers
+  and administrators). `SELECT`, `INSERT`, `UPDATE` only; no `DELETE`,
+  `TRUNCATE` or privilege for `anon`. Every change is written to `audit_log` as
+  column names.
+- **`save_study_changes`** (same signature, `SECURITY INVOKER`, same grants):
+  a coding `create` writes `start_captured` and `assistance`; an `update`
+  writes them only when it states them, so an earlier build keeps them.
+  `reviewed_at` and `decided_at` are never taken from the request. The new
+  entity `h3_decision`: `create` writes the child, outcome, coding, reason and
+  decider; `update` writes all but the child and **must** state `archived`
+  (`22023` otherwise).
+- **Not stored:** `not_reviewed`, `first_turn`, `hebrew_consistent` and H3
+  eligibility, which the application derives.
+- **Deployment:** not run on the Supabase project. Run 0010 after 0009 and
+  before publishing a Phase 10C frontend in a configured build, which reads the
+  new columns and table ([`supabase-setup.md`](supabase-setup.md), section 17).
+- Tests: `rls-tests.sql` 1400–1432.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -587,6 +664,9 @@ The read path is implemented in `src/repositories/supabaseRows.ts`
 | `ResearchTask` | `tasks` (+ optional assignee, participant and recording links) |
 | `PageTurnCoding.coderId` | `coder_member_id` → `study_members.researcher_code` |
 | `PageTurnCoding.firstTurnTimeMs`, `presentedOpenAtMiddle` | `first_turn_time_ms`, `presented_open_at_middle` |
+| `PageTurnCoding.startCaptured`, `assistance`, `reviewedAt` | `start_captured`, `assistance`, `reviewed_at` (read only; set by the database) |
+| `H3Decision.childId`, `codingId`, `outcome`, `reason` | `participant_id`, `coding_id`, `outcome`, `reason` |
+| `H3Decision.decidedBy`, `decidedAt` | `decided_by_member_id` → `study_members.researcher_code`, `decided_at` (set by the database) |
 | `StudyDataset.origin` | `studies.data_origin` |
 | internal `id` of every record | the row's `uuid` |
 
@@ -596,10 +676,11 @@ Rules applied when reading (Phase 7):
   a code, the membership `id`, so the link is not lost.
 - `ExperimentalCondition.storyId` is the story's catalogue `code`, not its row id.
   A condition that refers to a story that was not returned fails the load.
-- The application model knows archiving for participants and page-turn codings.
-  Archived sessions (with their conditions, recordings and codings), recordings,
-  questionnaires and tasks are not loaded; archived participants and codings are
-  loaded with `archivedOn`.
+- The application model knows archiving for participants, page-turn codings and
+  H3 decisions. Archived sessions (with their conditions, recordings and
+  codings), recordings, questionnaires and tasks are not loaded; archived
+  participants, codings and decisions are loaded with `archivedOn`. A decision
+  is loaded only for a child returned by the database.
 - `numeric` values may arrive as numbers or numeric strings; `null` stays `null`.
 - A value outside the known vocabularies makes the load fail with a generic error;
   it is never corrected or dropped.
@@ -611,7 +692,7 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 268 tests in thirteen groups: installation
+`supabase/tests/rls-tests.sql` holds 303 tests in fourteen groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
@@ -619,8 +700,8 @@ relationships, data integrity and saving changes through
 identifiers, version conflicts, rollback of a failing call, condition
 initialisation, archive rules, server-managed columns, the extended quality
 flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
-manual classification), page-turn coding and the classification review of
-recordings. Each test runs with the database role and JWT
+manual classification), page-turn coding, the classification review of
+recordings, and H3 observations and decisions. Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 
@@ -691,3 +772,9 @@ grants everything by default, which is the least favourable case.
     reference rather than archived; a reopened clip loses its condition (the
     application sends `NULL`); the observed book and language are kept even
     when they differ from the condition.
+13. **H3 observations and decisions** (0010): from coding version 2 only the
+    reviewer records and corrects an observation, and only the signed-in member
+    records a decision; one active decision per child; the nine reason codes;
+    an approved observation must be active; archiving a decision is reserved for
+    administrators; codings of version 1 are kept as they are, with
+    `reviewed_at` empty.

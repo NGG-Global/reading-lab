@@ -31,6 +31,7 @@ const LIST_OF = {
   questionnaire: 'questionnaires',
   task: 'tasks',
   pageTurnCoding: 'pageTurnCodings',
+  h3Decision: 'h3Decisions',
 } as const satisfies Record<WriteEntity, keyof DatasetChanges & keyof StudyDataset>;
 
 /** שמות השדות שערכם השתנה בין שתי גרסאות של רשומה (ללא הערכים עצמם). */
@@ -53,6 +54,7 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.questionnaires,
     ...dataset.tasks,
     ...dataset.pageTurnCodings,
+    ...dataset.h3Decisions,
   ].map((record) => record.id);
 }
 

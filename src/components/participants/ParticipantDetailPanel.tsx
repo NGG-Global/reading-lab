@@ -153,7 +153,6 @@ export function ParticipantDetailPanel({
             dataset={dataset}
             row={row}
             view={view}
-            researcherIds={researcherIds}
             onSelectSession={selectSession}
           />
         ) : null}

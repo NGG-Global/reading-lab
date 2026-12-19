@@ -1,10 +1,12 @@
 # Research analysis specification
 
 **Status.** Requirements recorded at the request of the research team during
-Phase 10A. **Implemented so far (Phase 11, synthetic data only):** the raw H3
-page-turn coding and the derivation of `hebrew_consistent` on screen (section
-4). **Everything else in this document is not implemented**, including H3
-eligibility and every export. It is binding for the
+Phase 10A. **Implemented so far (synthetic data only):** the raw H3 page-turn
+coding (Phase 11), the H3 observation in the classification queue, the
+adjudication of one outcome per child, H3 eligibility and the two H3 files
+`H3_Binomial_Test.csv` and `Exclusions.csv` in the demo workspace (Phase 10C,
+section 4). **Everything else in this document is not implemented**, including
+H1, H2, every other export and the data dictionary. It is binding for the
 design of every later phase that touches fixations, annotations, derived
 metrics, eligibility or analysis exports. Where it needs a decision that has
 not been made, it says so (section 9); those gaps must be closed in writing
@@ -138,8 +140,46 @@ concrete:
 - A second coder adds a second coding. Several active codings of one condition
   are shown side by side; none is chosen, and no agreement statistic is
   computed (question 7).
-- Not implemented: eligibility (question 6), the H3 export, any count or share
-  of directions.
+- Phase 11 left eligibility and the export open; Phase 10C closes them as
+  described below.
+
+**Implementation (Phase 10C).** Migration 0010, `services/h3Assessment.ts`,
+`services/h3DecisionEditing.ts`, `components/h3/`; see `docs/data-model.md`
+("Page-turn coding" and "H3 adjudication"). Points where the implementation
+makes this section concrete:
+
+- **Observation (coding version 2).** Recorded in the classification queue
+  next to the video of a fictional-script clip: the physical direction from
+  the child's viewpoint (`left_to_right`, `right_to_left`, `no_turn`,
+  `unclear`; the labels name the side the sheet moved from and to), assistance
+  (`independent`, `assisted`, `unknown`) as a separate field, whether the start
+  of the presentation was captured (yes / no / unknown), presentation open at
+  the middle, the source clip and the video time in milliseconds when it is
+  observable. The time is player time of the local video, taken from the
+  paused player and correctable; it is **not** an eye-tracker timestamp and
+  not frame-accurate. The reviewer is the signed-in member; the review time is
+  set by the database.
+- **Convention version 2** equals version 1 for the direction: the sheet
+  moving from the child's left to the right is 1, the reverse 0. The version
+  is kept on every observation. The first-turn code derived from an
+  observation is `assisted` when assistance was `assisted`, and `unclear` when
+  assistance is `unknown` for a visible direction.
+- **One outcome per child.** Several clips, sessions or reviewers never yield
+  several rows. Observations are ordered by session number, the clip's start
+  instant and the video time, never by identifier. An assisted first action, a
+  start that was not captured, uncertain chronology, a later clip, a
+  non-standard presentation, several sessions and conflicting observations are
+  **flags for adjudication**: the application never takes a later action by
+  itself.
+- **Eligibility.** A child is eligible only through an explicit decision of a
+  team member that approves one observation whose first turn is
+  `left_to_right` or `right_to_left`, with a reason code whenever a flag
+  applies. Everything else is excluded with a reason code and is missing in
+  the analysis, never 0. Eligibility does not depend on mapping, AOI
+  annotation, quality review, the shared-reading conditions or the CDI-III
+  questionnaire. A withdrawn child is excluded (`withdrawn`, provisional).
+- **Not implemented:** any count, share or test of directions on screen, and an
+  agreement statistic between reviewers (question 7).
 
 ## 5. Data and provenance requirements
 
@@ -167,11 +207,11 @@ number on screen and in a file can never differ.
 | `Daniel_Test_Master.csv` | Participant: identifiers, demographics as entered, all hypothesis variables and the three eligibility flags with reasons |
 | `H1_Paired_T_Test.csv` | Participant eligible for H1: `participant_code`, `pa_he`, `pa_en` |
 | `H2_Multiple_Regression.csv` | Participant eligible for H2: `participant_code`, `pa_mean`, CDI-III expressive raw score, `age_months` |
-| `H3_Binomial_Test.csv` | Participant eligible for H3: `participant_code`, `hebrew_consistent`, raw direction, convention version |
+| `H3_Binomial_Test.csv` | Participant eligible for H3. **Built in Phase 10C (demo only):** `participant_id`, `first_turn`, `hebrew_consistent` |
 | `Recording_Metrics.csv` | Recording: IDs, condition, durations and sums per AOI category, statuses |
 | `Spread_Metrics.csv` | Spread segment: recording, spread, start/end, sums per AOI category, approval |
 | `Fixations.csv` | Fixation: recording, start, duration, AOI, reference image and AOI versions |
-| `Exclusions.csv` | Exclusion or ineligibility: participant/recording/spread, hypothesis, reason code, decided by, when |
+| `Exclusions.csv` | Exclusion or ineligibility: participant/recording/spread, hypothesis, reason code, decided by, when. **Built in Phase 10C for H3 only (demo only):** `participant_id`, `hypothesis`, `reason_code`, `detail_codes` – without decider or time |
 | `Data_Dictionary.csv` | Variable: name, label, unit, type, allowed values, missing-value meaning, source |
 
 **Format rules:**
@@ -184,6 +224,17 @@ number on screen and in a file can never differ.
 - Participant identifiers exported **as text**, exactly as stored, including
   leading zeros and twin suffixes (`007`, `9558a`). The data dictionary states
   that the column is nominal text.
+
+**H3 files as built in Phase 10C.** Both files come from `buildH3Exports`, the
+same function as the "הכרעת H3" screen. The participant identifier is the
+participant code in both files. The analysis file contains no times, media,
+recording or record identifiers, reviewer codes or convention version, as the
+research team requested; the convention version is kept with every observation
+in the database and the backup. `Exclusions.csv` lists one row per active child
+that is not in the analysis file, with the reason code and detail codes (the
+flags). Export is offered in the demo workspace only, like every other export,
+so in the database workspace the files are not produced yet. The application
+runs no statistical test.
 
 ## 7. What stays as it is until a phase changes it explicitly
 
@@ -203,7 +254,8 @@ number on screen and in a file can never differ.
    reference image versions.
 2. Spread segmentation and approval per recording.
 3. Page-turn coding for H3 (raw direction, provenance, convention version).
-   Done in Phase 11, without eligibility and export.
+   Done in Phase 11; observations in the queue, adjudication, eligibility and
+   the synthetic H3 export in Phase 10C.
 4. Derived metrics as pure functions with hand-checked fixtures.
 5. Eligibility rules and decisions per hypothesis.
 6. Exports and data dictionary.
@@ -226,9 +278,13 @@ This order is a recommendation, not a decision.
    variable, given that birth dates are not stored.
 6. **H3 eligibility**: whether `presented_open_at_middle = no` or a session
    without a fictional-script condition makes the participant ineligible, and
-   how a turn that is partly assisted is coded.
+   how a turn that is partly assisted is coded. Phase 10C leaves both to an
+   explicit, reasoned decision per child (flag `non_standard_presentation`;
+   assistance `unknown` is not counted) and excludes withdrawn children; see
+   `docs/data-model.md`, open question 30.
 7. **Inter-rater reliability** for H3 coding: whether a second coder and an
-   agreement statistic are required (not requested so far).
+   agreement statistic are required (not requested so far). Phase 10C flags
+   differing observations for adjudication and computes no statistic.
 8. **Assumption checks** (normality of differences for H1, regression
    diagnostics for H2) and alternatives (for example Wilcoxon signed-rank) are
    decided by the analyst in JASP; the exports must not pre-empt them.

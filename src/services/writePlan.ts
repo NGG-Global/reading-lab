@@ -15,6 +15,7 @@ const ENTITY_LISTS = [
   ['questionnaire', 'questionnaires'],
   ['task', 'tasks'],
   ['pageTurnCoding', 'pageTurnCodings'],
+  ['h3Decision', 'h3Decisions'],
 ] as const satisfies readonly (readonly [WriteEntity, keyof DatasetChanges])[];
 
 /**

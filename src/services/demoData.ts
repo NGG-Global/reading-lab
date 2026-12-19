@@ -8,6 +8,7 @@ import type {
   IsoDate,
   LanguageExposure,
   MappingStatus,
+  H3Decision,
   OpenAtMiddle,
   PageTurnCoding,
   PageTurnDirection,
@@ -26,10 +27,12 @@ import type {
   SessionCompletionReason,
   SessionStatus,
   Sex,
+  StartCaptured,
   StoryId,
   StudyDataset,
   TaskCategory,
   TaskStatus,
+  TurnAssistance,
 } from '../models';
 import type { LocalStudyRepository } from '../repositories';
 import { addDays, diffInDays, toIsoDate } from '../utils/dates';
@@ -41,6 +44,8 @@ import {
   createStoryCatalogue,
   getPlannedSequence,
 } from './studyProtocol';
+import { assessH3 } from './h3Assessment';
+import { CURRENT_PAGE_TURN_CODING_VERSION } from './pageTurnCoding';
 
 /**
  * נתוני הדגמה סינתטיים.
@@ -56,6 +61,8 @@ export const DEMO_SEED = 20_260_101;
 
 /** מזהים בדויים של חוקרים, גרסת פרוטוקול וגרסת שאלון לצורכי הדגמה. */
 export const DEMO_RESEARCHER_IDS = ['RA-01', 'RA-02', 'RA-03'] as const;
+/** קוד החוקר/ת שבשמו/ה נרשמות תצפיות והכרעות במצב הדגמה, שבו אין כניסה למערכת. */
+export const DEMO_REVIEWER_CODE = 'RA-01';
 export const DEMO_PROTOCOL_VERSION = 'demo-1.0';
 export const DEMO_QUESTIONNAIRE_VERSION = 'demo-1.0';
 
@@ -93,6 +100,15 @@ export const DEMO_SCENARIOS = {
   pageTurnTwoCoders: 16,
   pageTurnNoTurn: 17,
   /**
+   * הכרעת H3 (שלב 10C), בסוף רשימת הילדים כדי ששאר ערכי ההדגמה לא ישתנו: תצפית
+   * שבה תחילת ההצגה לא צולמה; שני מפגשים שהושלמו ובכל אחד תצפית; ושני קטעים
+   * בתנאי הכתב המומצא, שבראשון הפעולה הראשונה נעשתה בסיוע ובשני נצפה דפדוף עצמאי.
+   * שלושתם ממתינים להכרעה ואינם נכנסים לניתוח מעצמם.
+   */
+  h3StartNotCaptured: 38,
+  h3TwoSessions: 39,
+  h3AssistedFirstTwoClips: 40,
+  /**
    * תור הסיווג (שלב 10B.1): מפגש מלפני יומיים שכל קטעיו ממתינים לסיווג – קטע קצר
    * בתחילתו, ספר שהקלטתו נקטעה לשני קטעים, ושאר הספרים – ומפגש קודם עם קטע בדיקה
    * וקטע שלא ניתן היה לקבוע את הספר שבו.
@@ -102,6 +118,8 @@ export const DEMO_SCENARIOS = {
 
 /** חלק המפגשים שהושלמו שיש להם קידוד דפדוף בנתוני ההדגמה. שרירותי. */
 const DEMO_PAGE_TURN_CODED_SHARE = 0.7;
+/** חלק הילדים עם תצפית אחת ללא דגלים שכבר אושרה בהכרעה בנתוני ההדגמה. שרירותי. */
+const DEMO_H3_APPROVED_SHARE = 0.6;
 
 export interface DemoDatasetOptions {
   /** התאריך שביחס אליו נוצרים הנתונים. ברירת המחדל: היום. */
@@ -453,6 +471,34 @@ function twinScenario(suffix: 'A' | 'B', sex: Sex): Scenario {
 }
 
 const SCENARIOS: ReadonlyMap<number, Scenario> = new Map<number, Scenario>([
+  [
+    DEMO_SCENARIOS.h3StartNotCaptured,
+    (plan, context) => {
+      plan.status = 'active';
+      plan.sessions = [completedSession(context, 25)];
+    },
+  ],
+  [
+    DEMO_SCENARIOS.h3TwoSessions,
+    (plan, context) => {
+      plan.status = 'completed';
+      plan.sessions = [completedSession(context, 50), completedSession(context, 14)];
+      plan.questionnaire = { status: 'completed', scores: 'arbitrary' };
+    },
+  ],
+  [
+    DEMO_SCENARIOS.h3AssistedFirstTwoClips,
+    (plan, context) => {
+      plan.status = 'active';
+      const session = completedSession(context, 22);
+      // ההקלטה בתנאי הכתב המומצא נקטעה: שני קטעים, שניהם סווגו לתנאי.
+      findCondition(session, 1).recordings = [
+        recordingPlan(context.random, { durationSeconds: 70, qualityFlags: ['recording_interrupted'] }),
+        recordingPlan(context.random),
+      ];
+      plan.sessions = [session];
+    },
+  ],
   [
     DEMO_SCENARIOS.refusedGlassesThenReturned,
     (plan, context) => {
@@ -849,11 +895,27 @@ const TASK_TEMPLATES: readonly {
 
 /* ---------- קידוד הדפדוף הראשון (H3) ---------- */
 
-const TURN_DIRECTIONS: readonly PageTurnDirection[] = ['left_to_right', 'right_to_left', 'assisted'];
+/** מועד סקירה סינתטי: שעה קבועה ביום הקידוד (UTC), ללא שימוש במחולל האקראי. */
+function demoReviewedAt(codedOn: IsoDate): string {
+  return `${codedOn}T08:30:00.000Z`;
+}
+
+interface DemoObservation {
+  direction: PageTurnDirection;
+  assistance: TurnAssistance;
+  startCaptured: StartCaptured;
+  presentedOpenAtMiddle?: OpenAtMiddle;
+  firstTurnTimeMs: number | null;
+  coderId: string;
+  daysAfter: number;
+  /** מיקום הקטע בתנאי (מ-0). ללא ערך – הקטע הראשון. */
+  clipIndex?: number;
+}
 
 /**
- * קידודי דפדוף סינתטיים. הכיוונים, המועדים ושיעור הקידוד שרירותיים לחלוטין ואינם
- * משקפים תוצאות. נוצרים במחולל אקראי נפרד, כך ששאר ערכי ההדגמה אינם משתנים.
+ * תצפיות דפדוף סינתטיות בגרסת קידוד 2. הכיוונים, המועדים ושיעור הקידוד שרירותיים
+ * לחלוטין ואינם משקפים תוצאות. נוצרים במחולל אקראי נפרד, כך ששאר ערכי ההדגמה
+ * אינם משתנים.
  */
 function draftPageTurnCodings(
   dataset: Pick<StudyDataset, 'sessions' | 'conditions' | 'recordings'>,
@@ -861,8 +923,43 @@ function draftPageTurnCodings(
   random: SeededRandom,
 ): PageTurnCoding[] {
   const codings: PageTurnCoding[] = [];
-  const twoCodersChild = code('C', DEMO_SCENARIOS.pageTurnTwoCoders, 3);
-  const noTurnChild = code('C', DEMO_SCENARIOS.pageTurnNoTurn, 3);
+  const childOf = (scenario: number) => code('C', scenario, 3);
+  const scripted = new Map<string, (sequence: number) => DemoObservation[]>([
+    [
+      childOf(DEMO_SCENARIOS.pageTurnTwoCoders),
+      () => [
+        { direction: 'left_to_right', assistance: 'independent', startCaptured: 'yes', firstTurnTimeMs: 14_250, coderId: 'RA-01', daysAfter: 2 },
+        { direction: 'unclear', assistance: 'unknown', startCaptured: 'yes', firstTurnTimeMs: null, coderId: 'RA-02', daysAfter: 2 },
+      ],
+    ],
+    [
+      childOf(DEMO_SCENARIOS.pageTurnNoTurn),
+      () => [
+        { direction: 'no_turn', assistance: 'unknown', startCaptured: 'yes', firstTurnTimeMs: null, coderId: 'RA-03', daysAfter: 1 },
+      ],
+    ],
+    [
+      childOf(DEMO_SCENARIOS.h3StartNotCaptured),
+      () => [
+        { direction: 'left_to_right', assistance: 'independent', startCaptured: 'no', firstTurnTimeMs: 2_400, coderId: 'RA-02', daysAfter: 3 },
+      ],
+    ],
+    [
+      childOf(DEMO_SCENARIOS.h3TwoSessions),
+      (sequence) => [
+        sequence === 1
+          ? { direction: 'right_to_left', assistance: 'independent', startCaptured: 'yes', firstTurnTimeMs: 21_800, coderId: 'RA-01', daysAfter: 2 }
+          : { direction: 'left_to_right', assistance: 'independent', startCaptured: 'yes', firstTurnTimeMs: 8_600, coderId: 'RA-01', daysAfter: 2 },
+      ],
+    ],
+    [
+      childOf(DEMO_SCENARIOS.h3AssistedFirstTwoClips),
+      () => [
+        { direction: 'left_to_right', assistance: 'assisted', startCaptured: 'yes', firstTurnTimeMs: 9_400, coderId: 'RA-03', daysAfter: 1 },
+        { direction: 'right_to_left', assistance: 'independent', startCaptured: 'no', firstTurnTimeMs: 4_200, coderId: 'RA-03', daysAfter: 1, clipIndex: 1 },
+      ],
+    ],
+  ]);
 
   for (const session of dataset.sessions) {
     const date = session.experimentDate;
@@ -873,71 +970,113 @@ function draftPageTurnCodings(
       (candidate) => candidate.sessionId === session.id && candidate.type === 'fictional_script',
     );
     if (condition?.participation !== 'full' && condition?.participation !== 'partial') continue;
-    const recording = dataset.recordings.find(
+    const clips = dataset.recordings.filter(
       (candidate) => candidate.conditionId === condition.id && candidate.availability === 'available',
     );
-    const maxTimeMs =
-      recording?.durationSeconds === null || recording === undefined
-        ? 90_000
-        : Math.min(90_000, recording.durationSeconds * 1000 - 1000);
 
-    const add = (
-      direction: PageTurnDirection,
-      firstTurnTimeMs: number | null,
-      coderId: string,
-      daysAfter: number,
-      presentedOpenAtMiddle: OpenAtMiddle = 'yes',
-    ) => {
-      const codedOn = addDays(date, daysAfter);
+    const add = (observation: DemoObservation) => {
+      const recording = clips[observation.clipIndex ?? 0];
+      const maxTimeMs =
+        recording?.durationSeconds === null || recording === undefined
+          ? 0
+          : recording.durationSeconds * 1000 - 1000;
+      const codedOn = addDays(date, observation.daysAfter);
+      const codedOnBounded = codedOn > referenceDate ? referenceDate : codedOn;
+      const time = observation.firstTurnTimeMs;
       codings.push({
         id: code('PT', codings.length + 1, 3),
         conditionId: condition.id,
         recordingId: recording?.id ?? null,
-        direction,
-        presentedOpenAtMiddle,
-        firstTurnTimeMs: recording ? firstTurnTimeMs : null,
-        coderId,
-        codingVersion: '1',
-        codedOn: codedOn > referenceDate ? referenceDate : codedOn,
+        direction: observation.direction,
+        presentedOpenAtMiddle: observation.presentedOpenAtMiddle ?? 'yes',
+        firstTurnTimeMs: recording && time !== null && time < maxTimeMs ? time : null,
+        startCaptured: observation.startCaptured,
+        assistance: observation.assistance,
+        coderId: observation.coderId,
+        codingVersion: CURRENT_PAGE_TURN_CODING_VERSION,
+        codedOn: codedOnBounded,
+        reviewedAt: demoReviewedAt(codedOnBounded),
         archivedOn: null,
       });
     };
 
-    if (session.childId === twoCodersChild) {
-      add('left_to_right', 14_250, 'RA-01', 2);
-      add('unclear', null, 'RA-02', 2);
-      continue;
-    }
-    if (session.childId === noTurnChild) {
-      add('no_turn', null, 'RA-03', 1);
+    const scenario = scripted.get(session.childId);
+    if (scenario) {
+      scenario(session.sequence).forEach(add);
       continue;
     }
     if (random.next() >= DEMO_PAGE_TURN_CODED_SHARE) continue;
 
     const direction = random.weighted<PageTurnDirection>([
-      ['left_to_right', 50],
+      ['left_to_right', 55],
       ['right_to_left', 25],
       ['no_turn', 10],
-      ['assisted', 8],
-      ['unclear', 7],
+      ['unclear', 10],
     ]);
-    const firstTurnTimeMs =
-      TURN_DIRECTIONS.includes(direction) && maxTimeMs > 3000
-        ? random.int(3000, maxTimeMs)
-        : null;
-    add(
+    const turned = direction === 'left_to_right' || direction === 'right_to_left';
+    const maxTimeMs = Math.min(90_000, (clips[0]?.durationSeconds ?? 0) * 1000 - 1000);
+    add({
       direction,
-      firstTurnTimeMs,
-      DEMO_RESEARCHER_IDS[random.int(0, DEMO_RESEARCHER_IDS.length - 1)] ?? 'RA-01',
-      random.int(1, 6),
-      random.weighted<OpenAtMiddle>([
+      assistance: turned
+        ? random.weighted<TurnAssistance>([
+            ['independent', 88],
+            ['assisted', 8],
+            ['unknown', 4],
+          ])
+        : 'unknown',
+      startCaptured: random.weighted<StartCaptured>([
+        ['yes', 90],
+        ['unknown', 5],
+        ['no', 5],
+      ]),
+      presentedOpenAtMiddle: random.weighted<OpenAtMiddle>([
         ['yes', 85],
         ['unknown', 10],
         ['no', 5],
       ]),
-    );
+      firstTurnTimeMs: turned && maxTimeMs > 3000 ? random.int(3000, maxTimeMs) : null,
+      coderId: DEMO_RESEARCHER_IDS[random.int(0, DEMO_RESEARCHER_IDS.length - 1)] ?? 'RA-01',
+      daysAfter: random.int(1, 6),
+    });
   }
   return codings;
+}
+
+/**
+ * הכרעות H3 סינתטיות: חלק מהילדים שיש להם תצפית אחת בלי דגל לבדיקה כבר אושרו,
+ * ותצפית "אין דפדוף" אושרה כתצפית הפרוטוקול. מקרים שמחייבים בדיקה (תרחישי 10C,
+ * שני מקודדים) נשארים ללא הכרעה. אין כאן הכרעה אוטומטית של האפליקציה: אלה רשומות
+ * הדגמה שמייצגות הכרעות של צוות המחקר.
+ */
+function draftH3Decisions(
+  dataset: StudyDataset,
+  referenceDate: IsoDate,
+  random: SeededRandom,
+): H3Decision[] {
+  const decisions: H3Decision[] = [];
+  const noTurnChild = code('C', DEMO_SCENARIOS.pageTurnNoTurn, 3);
+  for (const assessment of assessH3(dataset)) {
+    if (assessment.outcome.status !== 'excluded') continue;
+    if (assessment.outcome.reason !== 'pending_approval') continue;
+    const [observation] = assessment.observations;
+    if (!observation || assessment.observations.length !== 1) continue;
+    const scripted = assessment.child.id === noTurnChild;
+    if (!scripted && random.next() >= DEMO_H3_APPROVED_SHARE) continue;
+    const decidedOn = addDays(observation.coding.codedOn, scripted ? 1 : random.int(0, 3));
+    decisions.push({
+      id: code('H3', decisions.length + 1, 3),
+      childId: assessment.child.id,
+      outcome: 'approved',
+      codingId: observation.coding.id,
+      reason: null,
+      decidedBy: scripted
+        ? 'RA-01'
+        : (DEMO_RESEARCHER_IDS[random.int(0, DEMO_RESEARCHER_IDS.length - 1)] ?? 'RA-01'),
+      decidedAt: `${decidedOn > referenceDate ? referenceDate : decidedOn}T12:00:00.000Z`,
+      archivedOn: null,
+    });
+  }
+  return decisions;
 }
 
 /** יוצר מערך נתוני הדגמה סינתטי ודטרמיניסטי (אותו קלט מניב תמיד אותו פלט). */
@@ -1101,7 +1240,7 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     recordingId: null,
   }));
 
-  return {
+  const dataset: StudyDataset = {
     origin: 'synthetic',
     asOf: referenceDate,
     stories: createStoryCatalogue(
@@ -1116,6 +1255,15 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     questionnaires,
     tasks,
     pageTurnCodings,
+    h3Decisions: [],
+  };
+  return {
+    ...dataset,
+    h3Decisions: draftH3Decisions(
+      dataset,
+      referenceDate,
+      createSeededRandom((options.seed ?? DEMO_SEED) + 2),
+    ),
   };
 }
 

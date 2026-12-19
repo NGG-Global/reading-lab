@@ -4,71 +4,74 @@ import type {
   OpenAtMiddle,
   PageTurnCoding,
   PageTurnDirection,
+  StartCaptured,
   StudyDataset,
+  TurnAssistance,
 } from '../models';
-import { isIsoDate } from '../utils/dates';
+import { toIsoDate } from '../utils/dates';
 import { createIdAllocator } from './ids';
 import {
   CURRENT_PAGE_TURN_CODING_VERSION,
   formatRecordingTime,
   parseRecordingTime,
 } from './pageTurnCoding';
-import { checkResearcher } from './sessionEditing';
-import { checkIdentifier, type ValidationErrors } from './validationErrors';
+import type { ValidationErrors } from './validationErrors';
 
-/** מצב הטופס של קידוד דפדוף. מחרוזת ריקה – לא נבחר ערך. */
+/*
+ * תצפית על הפעולה הראשונה בספר בכתב המומצא (גרסת קידוד 2, שלב 10C).
+ *
+ * הסוקר/ת הוא/היא החוקר/ת המחובר/ת – לא שדה בטופס. מועד הסקירה נקבע בשמירה
+ * (במסד הנתונים – בשרת). הזמן הוא זמן הנגן בקובץ הווידאו של ההקלטה, ואינו חותמת
+ * זמן של משקפי המעקב.
+ */
+
+/** מצב הטופס של תצפית. מחרוזת ריקה – לא נבחר ערך. */
 export interface PageTurnCodingDraft {
   direction: PageTurnDirection | '';
+  assistance: TurnAssistance | '';
+  startCaptured: StartCaptured;
   presentedOpenAtMiddle: OpenAtMiddle;
   /** מזהה ההקלטה. מחרוזת ריקה – לא צוינה הקלטה. */
   recordingId: string;
-  /** מועד האירוע כפי שהוזן (שניות, או דקות:שניות). ריק – לא ידוע. */
+  /** זמן הנגן כפי שהוזן או נקלט (שניות, או דקות:שניות). ריק – לא ידוע. */
   firstTurnTime: string;
-  coderId: string;
-  codedOn: string;
-}
-
-export interface PageTurnDraftDefaults {
-  /** קוד החוקר/ת המחובר/ת, כשהוא ידוע. */
-  coderId: string | null;
-  today: IsoDate;
 }
 
 export function createPageTurnCodingDraft(
   coding: PageTurnCoding | null,
-  defaults: PageTurnDraftDefaults,
+  defaults: { recordingId: string | null } = { recordingId: null },
 ): PageTurnCodingDraft {
   if (!coding) {
     return {
       direction: '',
+      assistance: '',
+      startCaptured: 'unknown',
       presentedOpenAtMiddle: 'unknown',
-      recordingId: '',
+      recordingId: defaults.recordingId ?? '',
       firstTurnTime: '',
-      coderId: defaults.coderId ?? '',
-      codedOn: defaults.today,
     };
   }
   return {
     direction: coding.direction,
+    assistance: coding.direction === 'no_turn' ? '' : (coding.assistance ?? ''),
+    startCaptured: coding.startCaptured ?? 'unknown',
     presentedOpenAtMiddle: coding.presentedOpenAtMiddle,
     recordingId: coding.recordingId ?? '',
     firstTurnTime:
       coding.firstTurnTimeMs === null ? '' : formatRecordingTime(coding.firstTurnTimeMs),
-    coderId: coding.coderId,
-    codedOn: coding.codedOn,
   };
 }
 
 export interface PageTurnValidationContext {
-  /** ההקלטות שאפשר לציין: ההקלטות שסווגו לתנאי, וההקלטה שכבר שמורה בקידוד. */
+  /** ההקלטות שאפשר לציין: ההקלטות שסווגו לתנאי, וההקלטה שכבר שמורה בתצפית. */
   recordingIds: readonly string[];
-  /** קודי החוקרים המותרים. `null` – הרשימה אינה מוגבלת (הדגמה). */
-  allowedCoders: readonly string[] | null;
+  /** קוד החוקר/ת המחובר/ת. `null` – לא ידוע, ולכן אי אפשר לשמור. */
+  reviewer: string | null;
 }
 
 /**
- * בודק את הטופס. הכיוון, המקודד/ת ותאריך הקידוד הם חובה. מועד אירוע נמדד
- * מתחילת הקלטה, ולכן מחייב הקלטה; כשלא היה דפדוף אין מועד אירוע.
+ * בודק את הטופס. הכיוון חובה; הסיוע חובה כשהיה דפדוף. זמן נמדד מתחילת הקלטה,
+ * ולכן מחייב הקלטה; כשלא היה דפדוף אין זמן. אין שמירה בלי סוקר/ת מזוהה/ת.
  */
 export function validatePageTurnCodingDraft(
   draft: PageTurnCodingDraft,
@@ -76,22 +79,15 @@ export function validatePageTurnCodingDraft(
 ): ValidationErrors {
   const errors: ValidationErrors = {};
 
-  if (draft.direction === '') errors.direction = 'required';
-
-  const coder = draft.coderId.trim();
-  if (coder === '') {
-    errors.coderId = 'required';
-  } else {
-    const error = checkIdentifier(coder) ?? checkResearcher(coder, context.allowedCoders);
-    if (error) errors.coderId = error;
+  if (context.reviewer === null || context.reviewer.trim() === '') {
+    errors.coderId = 'reviewer_unknown';
   }
-
-  if (draft.codedOn.trim() === '') {
-    errors.codedOn = 'required';
-  } else if (!isIsoDate(draft.codedOn)) {
-    errors.codedOn = 'invalid_date';
+  if (draft.direction === '' || draft.direction === 'assisted') {
+    errors.direction = 'required';
   }
-
+  if (draft.direction !== 'no_turn' && draft.assistance === '') {
+    errors.assistance = 'required';
+  }
   if (draft.recordingId !== '' && !context.recordingIds.includes(draft.recordingId)) {
     errors.recordingId = 'recording_not_in_condition';
   }
@@ -107,21 +103,33 @@ export function validatePageTurnCodingDraft(
   return errors;
 }
 
+/** האם החוקר/ת יכול/ה לתקן תצפית: רק תצפית פעילה שלו/ה, בגרסה הנוכחית. */
+export function canCorrectCoding(coding: PageTurnCoding, reviewer: string | null): boolean {
+  return (
+    reviewer !== null &&
+    coding.archivedOn === null &&
+    coding.codingVersion === CURRENT_PAGE_TURN_CODING_VERSION &&
+    coding.coderId === reviewer
+  );
+}
+
 /**
- * בונה את השינויים לשמירת קידוד. קידוד חדש מקבל מזהה חדש ואת גרסת הקידוד
- * הנוכחית; עדכון שומר את גרסת הקידוד ואת מצב הארכיון של הקידוד הקיים.
- * יש לבדוק את הטופס לפני הקריאה.
+ * בונה את השינויים לשמירת תצפית. תצפית חדשה מקבלת מזהה חדש, את גרסת הקידוד
+ * הנוכחית ואת הסוקר/ת המחובר/ת; תיקון שומר את המזהה, התנאי, הגרסה, הסוקר/ת
+ * ומצב הארכיון. מועד הסקירה ותאריכה הם רגע השמירה. יש לבדוק את הטופס לפני הקריאה.
  */
 export function buildPageTurnCodingChanges(
   dataset: StudyDataset,
   conditionId: string,
   draft: PageTurnCodingDraft,
   existing: PageTurnCoding | null,
+  context: { reviewer: string; now: Date },
 ): DatasetChanges {
-  if (draft.direction === '') {
-    throw new RangeError('A page-turn coding needs a direction');
+  if (draft.direction === '' || draft.direction === 'assisted') {
+    throw new RangeError('An observation needs a physical direction');
   }
   const time = parseRecordingTime(draft.firstTurnTime);
+  const noTurn = draft.direction === 'no_turn';
   const coding: PageTurnCoding = {
     id:
       existing?.id ??
@@ -134,10 +142,14 @@ export function buildPageTurnCodingChanges(
     recordingId: draft.recordingId === '' ? null : draft.recordingId,
     direction: draft.direction,
     presentedOpenAtMiddle: draft.presentedOpenAtMiddle,
-    firstTurnTimeMs: time.valid ? time.value : null,
-    coderId: draft.coderId.trim(),
+    firstTurnTimeMs: time.valid && !noTurn ? time.value : null,
+    startCaptured: draft.startCaptured,
+    // כשלא היה דפדוף אין פעולה שאפשר לסייע בה; נשמר "לא ניתן לקבוע".
+    assistance: noTurn || draft.assistance === '' ? 'unknown' : draft.assistance,
+    coderId: existing?.coderId ?? context.reviewer,
     codingVersion: existing?.codingVersion ?? CURRENT_PAGE_TURN_CODING_VERSION,
-    codedOn: draft.codedOn,
+    codedOn: toIsoDate(context.now),
+    reviewedAt: context.now.toISOString(),
     archivedOn: existing?.archivedOn ?? null,
   };
   return { pageTurnCodings: [coding] };

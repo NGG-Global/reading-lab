@@ -20,6 +20,12 @@ import type {
   MappingStatus,
   OpenAtMiddle,
   PageTurnDirection,
+  StartCaptured,
+  TurnAssistance,
+  H3DecisionOutcome,
+  H3DecisionReason,
+  H3ExclusionReason,
+  H3Flag,
   ParticipantRole,
   ParticipantStatus,
   ParticipationStatus,
@@ -252,6 +258,7 @@ export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
   recording_condition_mismatch: 'הקלטה משויכת לתנאי של מפגש אחר',
   questionnaire_session_mismatch: 'שאלון משויך למפגש של ילד/ה אחר/ת',
   page_turn_condition_mismatch: 'קידוד דפדוף של תנאי שאינו הכתב המומצא',
+  h3_decision_coding_mismatch: 'הכרעת H3 שמאשרת תצפית של ילד/ה אחר/ת או של תנאי אחר',
   page_turn_recording_mismatch: 'קידוד דפדוף שההקלטה שלו אינה מסווגת לתנאי שקודד',
   invalid_value: 'ערך שאינו תקין',
   inconsistent_status: 'סטטוסים שאינם מתיישבים זה עם זה',
@@ -384,6 +391,10 @@ export const VALIDATION_ERROR_LABELS: Record<ValidationErrorCode, string> = {
     'יש להזין מועד בשניות (12.5), בדקות ושניות (1:05.250) או בשעות, דקות ושניות (1:02:03), או להשאיר ריק אם אינו ידוע.',
   time_not_applicable: 'כשלא היה דפדוף אין מועד אירוע. יש להשאיר את השדה ריק.',
   time_requires_recording: 'מועד האירוע נמדד מתחילת הקלטה. יש לבחור את ההקלטה, או להשאיר את המועד ריק.',
+  reviewer_unknown:
+    'לחשבון המחובר אין קוד חוקר/ת במחקר, ולכן אי אפשר לשמור בשמו/ה. יש לפנות למנהל/ת המחקר.',
+  observation_not_available: 'התצפית שנבחרה אינה עוד מתצפיות הילד/ה. יש לבחור תצפית מהרשימה.',
+  reason_required: 'יש לבחור נימוק: ההכרעה נוגעת למקרה שסומן לבדיקה או להחרגה.',
 };
 
 /** שמות השדות המותרים לייבוא, כפי שהם מופיעים בגיליון של המעבדה. */
@@ -821,17 +832,111 @@ export const CLASSIFICATION_DEVIATION_LABELS: Record<ClassificationDeviation, st
   condition_not_documented: 'הספר או השפה של התנאי לא תועדו במפגש.',
 };
 
-/** כיוון הדפדוף העצמאי הראשון (H3), מנקודת המבט של הילד/ה. */
+/**
+ * כיוון התנועה הפיזית של הדף (H3), מנקודת המבט של הילד/ה, בניסוח קצר לרשימות.
+ * התווית אומרת תמיד מאיזה צד ואל איזה צד עבר הדף.
+ */
 export const PAGE_TURN_DIRECTION_LABELS: Record<PageTurnDirection, string> = {
-  left_to_right: 'משמאל לימין',
-  right_to_left: 'מימין לשמאל',
+  left_to_right: 'הדף עבר משמאל הילד/ה אל ימין הילד/ה',
+  right_to_left: 'הדף עבר מימין הילד/ה אל שמאל הילד/ה',
   no_turn: 'לא היה דפדוף',
-  assisted: 'דפדוף בסיוע',
-  unclear: 'לא ברור',
+  assisted: 'דפדוף בסיוע (גרסת קידוד 1)',
+  unclear: 'לא ניתן לראות מאיזה צד לאיזה צד עבר הדף',
+};
+
+/** אפשרויות הכיוון בטופס התצפית: ניסוח מלא, מצד אל צד, מנקודת המבט של הילד/ה. */
+export const PAGE_TURN_DIRECTION_OPTION_LABELS: Record<PageTurnDirection, string> = {
+  left_to_right: 'הדף עבר מצד שמאל של הילד/ה אל צד ימין של הילד/ה',
+  right_to_left: 'הדף עבר מצד ימין של הילד/ה אל צד שמאל של הילד/ה',
+  no_turn: 'לא היה דפדוף בקטע',
+  assisted: 'דפדוף בסיוע (גרסת קידוד 1)',
+  unclear: 'היה דפדוף, אך לא ניתן לראות מאיזה צד לאיזה צד עבר הדף',
 };
 
 export const OPEN_AT_MIDDLE_LABELS: Record<OpenAtMiddle, string> = {
   yes: 'כן',
   no: 'לא',
   unknown: 'לא תועד',
+};
+
+export const START_CAPTURED_LABELS: Record<StartCaptured, string> = {
+  yes: 'כן, הקטע מתעד את הגשת הספר ואת הפעולה הראשונה בו',
+  no: 'לא, תחילת ההצגה של הספר לא צולמה',
+  unknown: 'לא ניתן לקבוע',
+};
+
+export const TURN_ASSISTANCE_LABELS: Record<TurnAssistance, string> = {
+  independent: 'הילד/ה הפך/ה את הדף לבד',
+  assisted: 'בסיוע: מבוגר/ת הפך/ה, הוביל/ה או החזיק/ה את הדף',
+  unknown: 'לא ניתן לקבוע',
+};
+
+/** הקוד המוסכם של הפעולה הראשונה (`first_turn`), כפי שהוא מופיע בייצוא. */
+export const FIRST_TURN_LABELS: Record<
+  'left_to_right' | 'right_to_left' | 'no_turn' | 'assisted' | 'unclear' | 'not_reviewed',
+  string
+> = {
+  left_to_right: 'דפדוף עצמאי משמאל הילד/ה אל ימינו/ה',
+  right_to_left: 'דפדוף עצמאי מימין הילד/ה אל שמאלו/ה',
+  no_turn: 'לא היה דפדוף',
+  assisted: 'הפעולה נעשתה בסיוע',
+  unclear: 'לא ברור',
+  not_reviewed: 'טרם נסקר',
+};
+
+export const H3_DECISION_OUTCOME_LABELS: Record<H3DecisionOutcome, string> = {
+  approved: 'אישור תצפית כתצפית הפרוטוקול',
+  excluded: 'החרגה מ-H3',
+};
+
+export const H3_DECISION_REASON_LABELS: Record<H3DecisionReason, string> = {
+  first_observed_turn: 'זו הפעולה הראשונה שנצפתה במפגש הפרוטוקול',
+  start_verified: 'תחילת ההצגה אומתה ממקור אחר (קטע אחר או תיעוד המפגש)',
+  presentation_verified: 'אופן הגשת הספר אומת לפי תיעוד המפגש',
+  first_independent_after_assisted: 'הדפדוף העצמאי הראשון אחרי פעולה בסיוע, לפי החלטת הצוות',
+  consensus_review: 'הכרעה אחרי סקירה משותפת של התצפיות',
+  protocol_session: 'זה המפגש שנקבע כמפגש הפרוטוקול',
+  protocol_deviation: 'חריגה מהפרוטוקול',
+  video_insufficient: 'הווידאו אינו מאפשר קביעה',
+  other: 'אחר (מתועד מחוץ למערכת)',
+};
+
+/** דגלים לבדיקה: מקרים שהמערכת אינה מכריעה בהם בעצמה. */
+export const H3_FLAG_LABELS: Record<H3Flag, string> = {
+  assisted_first_action:
+    'הפעולה הראשונה שנצפתה נעשתה בסיוע, ויש תצפיות מאוחרות יותר. המערכת אינה בוחרת פעולה מאוחרת יותר בעצמה.',
+  start_not_captured: 'תחילת ההצגה של הספר לא צולמה או שלא ניתן לקבוע זאת.',
+  chronology_uncertain: 'סדר הקטעים של התנאי אינו ודאי (קטע ללא מועד התחלה או תצפית ללא קטע).',
+  later_clip: 'התצפית בקטע מאוחר; ייתכן שהפעולה הראשונה בקטע מוקדם יותר.',
+  non_standard_presentation: 'הספר לא הוגש פתוח באמצע, או שהדבר לא תועד.',
+  multiple_sessions: 'יש תצפיות מכמה מפגשים. יש לבחור את מפגש הפרוטוקול.',
+  conflicting_observations:
+    'יש תצפיות שונות זו מזו (קטע, כיוון, סיוע, תיעוד תחילת ההצגה או אופן ההגשה).',
+  multiple_decisions: 'יש יותר מהכרעה פעילה אחת לילד/ה.',
+};
+
+/** קבוצות הסטטוס במסך הכרעת H3. */
+export const H3_STATUS_GROUP_LABELS: Record<
+  'needs_adjudication' | 'pending_approval' | 'eligible' | 'excluded' | 'not_reviewed',
+  string
+> = {
+  needs_adjudication: 'דורש הכרעה',
+  pending_approval: 'ממתין לאישור',
+  eligible: 'נכלל בניתוח',
+  excluded: 'מוחרג',
+  not_reviewed: 'טרם נסקר',
+};
+
+export const H3_EXCLUSION_REASON_LABELS: Record<H3ExclusionReason, string> = {
+  withdrawn: 'הילד/ה פרש/ה מהמחקר',
+  not_reviewed: 'טרם נסקר',
+  pending_approval: 'ממתין לאישור',
+  needs_adjudication: 'דורש הכרעה',
+  decision_outdated: 'התצפיות השתנו אחרי ההכרעה',
+  excluded_by_decision: 'הוחרג בהכרעה',
+  no_turn: 'לא היה דפדוף',
+  assisted: 'הפעולה נעשתה בסיוע',
+  unclear: 'כיוון לא ברור',
+  assistance_unknown: 'לא ניתן לקבוע אם הפעולה הייתה עצמאית',
+  unknown_convention: 'גרסת קידוד ללא מוסכמה מוכרת',
 };

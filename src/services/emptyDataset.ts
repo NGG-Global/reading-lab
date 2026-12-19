@@ -14,5 +14,6 @@ export function createEmptyDataset(asOf: IsoDate, origin: DataOrigin): StudyData
     questionnaires: [],
     tasks: [],
     pageTurnCodings: [],
+    h3Decisions: [],
   };
 }

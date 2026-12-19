@@ -2,8 +2,9 @@ import type { StudyDataset } from '../models';
 
 /**
  * מערך הנתונים ללא רשומות שהועברו לארכיון, וללא המפגשים, התנאים, ההקלטות,
- * השאלונים וקידודי הדפדוף שלהן. משמש לחישוב מדדי הסיכום; הנתונים המקוריים אינם
- * משתנים. קידוד שהועבר לארכיון בעצמו נשאר: הוא מסונן במקום שבו הוא נספר.
+ * השאלונים, קידודי הדפדוף והכרעות H3 שלהן. משמש לחישוב מדדי הסיכום; הנתונים
+ * המקוריים אינם משתנים. קידוד או הכרעה שהועברו לארכיון בעצמם נשארים: הם מסוננים
+ * במקום שבו הם נספרים.
  */
 export function excludeArchived(dataset: StudyDataset): StudyDataset {
   const archivedIds = new Set(
@@ -29,5 +30,6 @@ export function excludeArchived(dataset: StudyDataset): StudyDataset {
     pageTurnCodings: dataset.pageTurnCodings.filter((coding) =>
       conditionIds.has(coding.conditionId),
     ),
+    h3Decisions: dataset.h3Decisions.filter((decision) => !archivedIds.has(decision.childId)),
   };
 }

@@ -395,6 +395,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       questionnaires,
       tasks,
       pageTurnCodings,
+      h3Decisions,
     ] = await Promise.all([
         studyResult,
         table('study_members', COLUMNS.studyMembers),
@@ -406,6 +407,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('questionnaires', COLUMNS.questionnaires),
         table('tasks', COLUMNS.tasks),
         table('page_turn_codings', COLUMNS.pageTurnCodings),
+        table('h3_decisions', COLUMNS.h3Decisions),
       ]);
 
     if (study.error) throw classifyDataApiError(study.error, study.status);
@@ -429,6 +431,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         questionnaires: byId(questionnaires, 'questionnaires'),
         tasks: byId(tasks, 'tasks'),
         page_turn_codings: byId(pageTurnCodings, 'page_turn_codings'),
+        h3_decisions: byId(h3Decisions, 'h3_decisions'),
       },
     };
     this.applyCache(cache);
@@ -448,6 +451,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         questionnaires: [...cache.tables.questionnaires.values()],
         tasks: [...cache.tables.tasks.values()],
         pageTurnCodings: [...cache.tables.page_turn_codings.values()],
+        h3Decisions: [...cache.tables.h3_decisions.values()],
       },
       this.today(),
     );
@@ -555,6 +559,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('questionnaires', 'id', affected.questionnaires),
       select('tasks', 'id', affected.tasks),
       select('page_turn_codings', 'id', affected.pageTurnCodings),
+      select('h3_decisions', 'id', affected.h3Decisions),
     ];
     const results = await Promise.all(requests);
     const cache = this.cache;

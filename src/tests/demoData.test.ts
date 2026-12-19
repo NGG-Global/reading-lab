@@ -5,11 +5,13 @@ import { collectProtocolDeviations, deriveObservedOrder } from '../services/coun
 import { validateDataset } from '../services/datasetValidation';
 import {
   DEMO_DYAD_COUNT,
+  DEMO_REVIEWER_CODE,
   DEMO_SCENARIOS,
   generateDemoDataset,
   loadDemoData,
 } from '../services/demoData';
-import { summarizePageTurnCoding } from '../services/pageTurnCoding';
+import { assessH3, type H3ChildAssessment } from '../services/h3Assessment';
+import { CURRENT_PAGE_TURN_CODING_VERSION, summarizePageTurnCoding } from '../services/pageTurnCoding';
 import { findSiblings, listChildren } from '../services/participants';
 import {
   buildSessionConditionOverview,
@@ -481,7 +483,12 @@ describe('synthetic page-turn codings (H3)', () => {
       expect(session?.experimentDate !== null && session?.experimentDate !== undefined).toBe(true);
       expect(coding.codedOn >= (session?.experimentDate ?? '')).toBe(true);
       expect(coding.codedOn <= AS_OF).toBe(true);
-      expect(coding.codingVersion).toBe('1');
+      expect(coding.codingVersion).toBe(CURRENT_PAGE_TURN_CODING_VERSION);
+      // תצפית בגרסה 2: כיוון פיזי בלבד, סיוע ותחילת הצגה מתועדים, ומועד סקירה.
+      expect(coding.direction).not.toBe('assisted');
+      expect(coding.assistance).not.toBeNull();
+      expect(coding.startCaptured).not.toBeNull();
+      expect(coding.reviewedAt?.startsWith(coding.codedOn)).toBe(true);
     }
   });
 
@@ -526,8 +533,89 @@ describe('synthetic page-turn codings (H3)', () => {
     expect(state).toMatchObject({
       status: 'coded',
       coding: { direction: 'no_turn', firstTurnTimeMs: null },
-      derived: { value: null, conventionVersion: '1' },
+      derived: { value: null, conventionVersion: CURRENT_PAGE_TURN_CODING_VERSION },
     });
+  });
+});
+
+describe('synthetic H3 adjudication (Phase 10C)', () => {
+  const assessments = assessH3(dataset);
+  function assessmentOf(index: number): H3ChildAssessment {
+    const { id } = childAt(index);
+    const assessment = assessments.find((candidate) => candidate.child.id === id);
+    if (!assessment) throw new Error(`no assessment for child ${String(index)}`);
+    return assessment;
+  }
+
+  it('shows every status group, with eligible children of both directions', () => {
+    const reasons = new Set(
+      assessments.flatMap((assessment) =>
+        assessment.outcome.status === 'excluded' ? [assessment.outcome.reason] : [],
+      ),
+    );
+    for (const reason of ['not_reviewed', 'pending_approval', 'needs_adjudication', 'no_turn'] as const) {
+      expect(reasons.has(reason)).toBe(true);
+    }
+    const values = new Set(
+      assessments.flatMap((assessment) =>
+        assessment.outcome.status === 'eligible' ? [assessment.outcome.hebrewConsistent] : [],
+      ),
+    );
+    expect(values).toEqual(new Set([0, 1]));
+  });
+
+  it('decides only single observations without flags, and never a scripted case that needs review', () => {
+    expect(dataset.h3Decisions.length).toBeGreaterThan(3);
+    for (const decision of dataset.h3Decisions) {
+      const assessment = assessments.find((candidate) => candidate.child.id === decision.childId);
+      expect(assessment?.observations).toHaveLength(1);
+      expect(assessment?.childFlags).toEqual([]);
+      expect(assessment?.observations[0]?.flags).toEqual([]);
+      expect(decision).toMatchObject({ outcome: 'approved', reason: null, archivedOn: null });
+      expect(decision.codingId).toBe(assessment?.observations[0]?.coding.id);
+    }
+    // ההחלטה אינה מתבססת על דבר שנסקר אחריה.
+    expect(assessments.some((assessment) =>
+      assessment.outcome.status === 'excluded' && assessment.outcome.reason === 'decision_outdated',
+    )).toBe(false);
+  });
+
+  it('approves the no-turn observation as the protocol observation, which stays missing', () => {
+    expect(assessmentOf(DEMO_SCENARIOS.pageTurnNoTurn).outcome).toEqual({
+      status: 'excluded',
+      reason: 'no_turn',
+      details: [],
+    });
+  });
+
+  it('flags the two coders, the missed start, the two sessions and the assisted first action', () => {
+    expect(assessmentOf(DEMO_SCENARIOS.pageTurnTwoCoders)).toMatchObject({
+      childFlags: ['conflicting_observations'],
+      decision: null,
+      outcome: { status: 'excluded', reason: 'needs_adjudication' },
+    });
+    const missedStart = assessmentOf(DEMO_SCENARIOS.h3StartNotCaptured);
+    expect(missedStart.observations[0]?.flags).toEqual(['start_not_captured']);
+    expect(missedStart.outcome).toMatchObject({ status: 'excluded', reason: 'needs_adjudication' });
+
+    const twoSessions = assessmentOf(DEMO_SCENARIOS.h3TwoSessions);
+    expect(twoSessions.observations.map((entry) => entry.session.sequence)).toEqual([1, 2]);
+    expect(twoSessions.childFlags).toContain('multiple_sessions');
+    expect(twoSessions.outcome).toMatchObject({ status: 'excluded', reason: 'needs_adjudication' });
+
+    const assisted = assessmentOf(DEMO_SCENARIOS.h3AssistedFirstTwoClips);
+    expect(assisted.observations.map((entry) => [entry.firstTurn, entry.clipPosition])).toEqual([
+      ['assisted', 1],
+      ['right_to_left', 2],
+    ]);
+    expect(assisted.childFlags).toContain('assisted_first_action');
+    expect(assisted.observations[1]?.flags).toEqual(['start_not_captured', 'later_clip']);
+    expect(assisted.outcome).toMatchObject({ status: 'excluded', reason: 'needs_adjudication' });
+  });
+
+  it('records the demo reviewer as a researcher code, never a name', () => {
+    expect(DEMO_REVIEWER_CODE).toMatch(/^RA-\d{2}$/);
+    for (const decision of dataset.h3Decisions) expect(decision.decidedBy).toMatch(/^RA-\d{2}$/);
   });
 });
 

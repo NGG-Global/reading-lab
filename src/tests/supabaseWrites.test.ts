@@ -16,7 +16,7 @@ import {
   type QueryResponse,
   type RpcCall,
 } from './fakeSupabase';
-import { pageTurnCoding } from './fixtures';
+import { h3Decision, observation, pageTurnCoding } from './fixtures';
 
 /*
  * שמירה דרך הפונקציה save_study_changes, מול שרת מדומה. השרת המדומה מיישם את
@@ -72,6 +72,7 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     questionnaires: [],
     tasks: [],
     page_turn_codings: [],
+    h3_decisions: [],
   };
 }
 
@@ -83,6 +84,14 @@ const TABLE_OF: Record<string, string> = {
   questionnaire: 'questionnaires',
   task: 'tasks',
   page_turn_coding: 'page_turn_codings',
+  h3_decision: 'h3_decisions',
+};
+
+/** מועד השרת: כמו מיגרציה 0010, זמן הסקירה וזמן ההכרעה נקבעים בשרת ואינם נשלחים. */
+const SERVER_NOW = '2026-12-18T10:00:00+00:00';
+const SERVER_TIME_COLUMN: Record<string, string> = {
+  page_turn_coding: 'reviewed_at',
+  h3_decision: 'decided_at',
 };
 
 /** שרת מדומה של פונקציית השמירה: הכול או כלום, עם בדיקת גרסאות. */
@@ -97,12 +106,14 @@ function saveFunction(tables: Tables) {
       if (!table) return failure(400, '22023');
       if (operation.kind === 'create') {
         if (table.some((row) => row.id === operation.id)) return failure(409, '23505');
+        const serverTime = SERVER_TIME_COLUMN[operation.entity];
         table.push({
           id: operation.id ?? '',
           study_id: STUDY_ID,
           archived_at: null,
           version: 1,
           ...operation.values,
+          ...(serverTime === undefined ? {} : { [serverTime]: SERVER_NOW }),
         });
         if (operation.entity === 'session') {
           createdSessions.add(operation.id ?? '');
@@ -145,6 +156,10 @@ function saveFunction(tables: Tables) {
         row.archived_at = '2026-12-18T10:00:00Z';
       } else {
         const { archived, ...values } = operation.values ?? {};
+        const serverTime = SERVER_TIME_COLUMN[operation.entity];
+        if (serverTime !== undefined && Object.entries(values).some(([key, value]) => row[key] !== value)) {
+          row[serverTime] = SERVER_NOW;
+        }
         Object.assign(row, values);
         if (archived !== undefined) row.archived_at = archived ? '2026-12-18T10:00:00Z' : null;
       }
@@ -478,13 +493,16 @@ describe('SupabaseStudyRepository – saving', () => {
           direction: 'left_to_right',
           presented_open_at_middle: 'yes',
           first_turn_time_ms: 14250,
+          start_captured: null,
+          assistance: null,
           coder_member_id: 'member-02',
           coded_on: '2026-12-10',
         },
       },
     ]);
     const stored = (await repository.getSnapshot()).dataset.pageTurnCodings;
-    expect(stored).toEqual([{ ...coding, id }]);
+    // זמן הסקירה נקבע בשרת: הערך מהטופס (`null`) אינו נשלח.
+    expect(stored).toEqual([{ ...coding, id, reviewedAt: SERVER_NOW }]);
 
     // עדכון: מצב הארכיון נשלח תמיד; התנאי וגרסת הקידוד אינם נשלחים.
     const before = fake.calls.length;
@@ -507,6 +525,8 @@ describe('SupabaseStudyRepository – saving', () => {
           direction: 'unclear',
           presented_open_at_middle: 'yes',
           first_turn_time_ms: null,
+          start_captured: null,
+          assistance: null,
           coder_member_id: 'member-02',
           coded_on: '2026-12-10',
           archived: false,
@@ -518,6 +538,115 @@ describe('SupabaseStudyRepository – saving', () => {
     const snapshot = await repository.getSnapshot();
     expect(snapshot.versions[id ?? '']).toBe(2);
     expect(snapshot.dataset.pageTurnCodings[0]?.direction).toBe('unclear');
+  });
+
+  it('saves an observation and an H3 decision in one call, the decider as a membership and the times from the server', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const fictional = uuid(4);
+    const coding = observation('RL-PT-001', fictional, {
+      recordingId: RECORDING,
+      direction: 'right_to_left',
+      firstTurnTimeMs: 12_500,
+      startCaptured: 'no',
+      assistance: 'independent',
+      coderId: 'RA-01',
+      // זמן הסקירה מהדפדפן אינו נשלח: השרת קובע אותו.
+      reviewedAt: '2030-01-01T00:00:00.000Z',
+    });
+    const decision = h3Decision('H3-001', CHILD, {
+      codingId: 'RL-PT-001',
+      reason: 'start_verified',
+      decidedBy: 'RA-01',
+      decidedAt: '2030-01-01T00:00:00.000Z',
+    });
+    const receipt = await repository.save([
+      { kind: 'create', entity: 'pageTurnCoding', record: coding },
+      { kind: 'create', entity: 'h3Decision', record: decision },
+    ]);
+    const codingId = receipt.createdIds['RL-PT-001'];
+    const decisionId = receipt.createdIds['H3-001'];
+    expect(fake.rpcCalls[0]?.args.p_operations).toEqual([
+      {
+        entity: 'page_turn_coding',
+        kind: 'create',
+        id: codingId,
+        values: {
+          condition_id: fictional,
+          coding_version: '2',
+          recording_id: RECORDING,
+          direction: 'right_to_left',
+          presented_open_at_middle: 'yes',
+          first_turn_time_ms: 12_500,
+          start_captured: 'no',
+          assistance: 'independent',
+          coder_member_id: MEMBERSHIP_ID,
+          coded_on: '2026-12-10',
+        },
+      },
+      {
+        entity: 'h3_decision',
+        kind: 'create',
+        id: decisionId,
+        values: {
+          participant_id: CHILD,
+          outcome: 'approved',
+          // ההכרעה מצביעה על התצפית שנוצרה באותה שמירה.
+          coding_id: codingId,
+          reason: 'start_verified',
+          decided_by_member_id: MEMBERSHIP_ID,
+        },
+      },
+    ]);
+    const sent = JSON.stringify(fake.rpcCalls[0]?.args.p_operations);
+    expect(sent).not.toContain('reviewed_at');
+    expect(sent).not.toContain('decided_at');
+    expect(sent).not.toContain('2030-01-01');
+
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.dataset.pageTurnCodings[0]).toMatchObject({ id: codingId, reviewedAt: SERVER_NOW });
+    expect(snapshot.dataset.h3Decisions).toEqual([
+      { ...decision, id: decisionId, codingId, decidedAt: SERVER_NOW },
+    ]);
+
+    // החרגה: התצפית מוסרת מההכרעה, הנימוק נשלח, ומצב הארכיון נשלח תמיד בעדכון.
+    const before = fake.calls.length;
+    await repository.save([
+      {
+        kind: 'update',
+        entity: 'h3Decision',
+        record: { ...decision, id: decisionId ?? '', outcome: 'excluded', codingId: null, reason: 'video_insufficient' },
+        expectedVersion: 1,
+      },
+    ]);
+    expect(fake.rpcCalls[1]?.args.p_operations).toEqual([
+      {
+        entity: 'h3_decision',
+        kind: 'update',
+        id: decisionId,
+        version: 1,
+        values: {
+          outcome: 'excluded',
+          coding_id: null,
+          reason: 'video_insufficient',
+          decided_by_member_id: MEMBERSHIP_ID,
+          archived: false,
+        },
+      },
+    ]);
+    const reads = fake.calls.slice(before).filter((call) => !call.single);
+    expect(reads.map((call) => call.table)).toEqual(['h3_decisions']);
+  });
+
+  it('rejects an H3 decision by someone who is not a member of the study before sending anything', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    await expect(
+      repository.save([
+        { kind: 'create', entity: 'h3Decision', record: h3Decision('H3-001', CHILD, { codingId: null, outcome: 'excluded', reason: 'other', decidedBy: 'RA-99' }) },
+      ]),
+    ).rejects.toMatchObject({ reason: 'unknown_reference' });
+    expect(fake.rpcCalls).toEqual([]);
   });
 
   it('rejects a page-turn coding by a coder who is not a member of the study before sending anything', async () => {

@@ -40,6 +40,11 @@ interface LocalVideoPlayerProps {
   /** תיאור ההקלטה לאישור השיוך, למשל "נבדק 027, מפגש 2, קטע 3". */
   recordingLabel: string;
   onAssociationChange: (association: VideoAssociation) => void;
+  /**
+   * זמן הנגן בשניות כשהווידאו מושהה, לקליטה בתצפית הדפדוף. `null` – אין וידאו, הווידאו
+   * מתנגן או שמשכו טרם נטען. זמן הנגן בלבד: לא חותמת זמן של משקפי המעקב.
+   */
+  onPausedTimeChange?: (seconds: number | null) => void;
 }
 
 /**
@@ -52,6 +57,7 @@ export function LocalVideoPlayer({
   recording,
   recordingLabel,
   onAssociationChange,
+  onPausedTimeChange,
 }: LocalVideoPlayerProps) {
   const inputId = useId();
   const scrubId = useId();
@@ -77,6 +83,11 @@ export function LocalVideoPlayer({
   useEffect(() => {
     onAssociationChange(association);
   }, [association, onAssociationChange]);
+
+  const pausedTime = video === null || isPlaying || duration === null ? null : elapsed;
+  useEffect(() => {
+    onPausedTimeChange?.(pausedTime);
+  }, [pausedTime, onPausedTimeChange]);
 
   const resetPlayback = () => {
     setDuration(null);

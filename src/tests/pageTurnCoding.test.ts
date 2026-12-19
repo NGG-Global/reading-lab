@@ -15,6 +15,7 @@ import {
 import {
   buildPageTurnCodingArchiveChanges,
   buildPageTurnCodingChanges,
+  canCorrectCoding,
   createPageTurnCodingDraft,
   validatePageTurnCodingDraft,
   type PageTurnCodingDraft,
@@ -24,6 +25,7 @@ import {
   child,
   conditionsFor,
   datasetOf,
+  observation,
   pageTurnCoding,
   recording,
   session,
@@ -65,8 +67,20 @@ describe('hebrew_consistent', () => {
     }
   });
 
+  it('derives version 2 from the physical direction and the assistance together', () => {
+    const v2 = (direction: PageTurnDirection, assistance: 'independent' | 'assisted' | 'unknown') =>
+      deriveHebrewConsistent({ direction, assistance, codingVersion: '2' });
+    expect(v2('left_to_right', 'independent')).toEqual({ value: 1, conventionVersion: '2' });
+    expect(v2('right_to_left', 'independent')).toEqual({ value: 0, conventionVersion: '2' });
+    // סיוע, או עצמאות שלא ניתן לקבוע, אינם דפדוף עצמאי – גם כשהכיוון נראה.
+    expect(v2('left_to_right', 'assisted')).toEqual({ value: null, conventionVersion: '2' });
+    expect(v2('right_to_left', 'unknown')).toEqual({ value: null, conventionVersion: '2' });
+    expect(v2('no_turn', 'unknown')).toEqual({ value: null, conventionVersion: '2' });
+    expect(v2('unclear', 'independent')).toEqual({ value: null, conventionVersion: '2' });
+  });
+
   it('leaves the value missing for a coding version without a known convention', () => {
-    for (const codingVersion of ['2', '', 'toString', '__proto__', 'constructor']) {
+    for (const codingVersion of ['3', '', 'toString', '__proto__', 'constructor']) {
       expect(deriveHebrewConsistent({ direction: 'left_to_right', codingVersion })).toEqual({
         value: null,
         conventionVersion: null,
@@ -75,7 +89,7 @@ describe('hebrew_consistent', () => {
   });
 
   it('codes new records with the current version', () => {
-    expect(CURRENT_PAGE_TURN_CODING_VERSION).toBe('1');
+    expect(CURRENT_PAGE_TURN_CODING_VERSION).toBe('2');
   });
 });
 
@@ -152,66 +166,56 @@ describe('recording time', () => {
   });
 });
 
-describe('page-turn coding form', () => {
-  const context = { recordingIds: ['R-1', 'R-2'], allowedCoders: null };
+describe('page-turn observation form (coding version 2)', () => {
+  const context = { recordingIds: ['R-1', 'R-2'], reviewer: 'RA-01' };
+  const now = new Date('2026-12-18T10:15:00.000Z');
   const valid: PageTurnCodingDraft = {
     direction: 'left_to_right',
+    assistance: 'independent',
+    startCaptured: 'yes',
     presentedOpenAtMiddle: 'yes',
     recordingId: 'R-1',
     firstTurnTime: '0:14.250',
-    coderId: 'RA-01',
-    codedOn: '2026-12-10',
   };
 
-  it('starts a new coding with the signed-in coder and today, and nothing else chosen', () => {
-    expect(createPageTurnCodingDraft(null, { coderId: 'RA-02', today: '2026-12-18' })).toEqual({
+  it('starts a new observation on the clip shown, with nothing else chosen', () => {
+    expect(createPageTurnCodingDraft(null, { recordingId: 'R-2' })).toEqual({
       direction: '',
+      assistance: '',
+      startCaptured: 'unknown',
       presentedOpenAtMiddle: 'unknown',
-      recordingId: '',
+      recordingId: 'R-2',
       firstTurnTime: '',
-      coderId: 'RA-02',
-      codedOn: '2026-12-18',
     });
   });
 
-  it('accepts a complete coding', () => {
+  it('accepts a complete observation, and no turn without assistance or time', () => {
     expect(validatePageTurnCodingDraft(valid, context)).toEqual({});
     expect(
       validatePageTurnCodingDraft(
-        { ...valid, direction: 'no_turn', recordingId: '', firstTurnTime: '' },
+        { ...valid, direction: 'no_turn', assistance: '', firstTurnTime: '' },
         context,
       ),
     ).toEqual({});
   });
 
-  it('requires the direction, the coder and the coding date', () => {
+  it('requires a physical direction, the assistance and a known reviewer', () => {
     expect(
-      validatePageTurnCodingDraft({ ...valid, direction: '', coderId: ' ', codedOn: '' }, context),
-    ).toEqual({ direction: 'required', coderId: 'required', codedOn: 'required' });
-    expect(validatePageTurnCodingDraft({ ...valid, codedOn: '2026-02-30' }, context)).toEqual({
-      codedOn: 'invalid_date',
+      validatePageTurnCodingDraft({ ...valid, direction: '', assistance: '' }, { ...context, reviewer: null }),
+    ).toEqual({ direction: 'required', assistance: 'required', coderId: 'reviewer_unknown' });
+    // "בסיוע" אינו כיוון מגרסה 2: הסיוע נרשם בנפרד.
+    expect(validatePageTurnCodingDraft({ ...valid, direction: 'assisted' }, context)).toEqual({
+      direction: 'required',
     });
   });
 
-  it('accepts only an identifier as coder, and only a study member in the database', () => {
-    expect(validatePageTurnCodingDraft({ ...valid, coderId: 'שם מלא' }, context)).toEqual({
-      coderId: 'invalid_identifier',
-    });
-    expect(
-      validatePageTurnCodingDraft(
-        { ...valid, coderId: 'RA-09' },
-        { ...context, allowedCoders: ['RA-01'] },
-      ),
-    ).toEqual({ coderId: 'unknown_researcher' });
-  });
-
-  it('measures an event time from a recording of the condition, and never without a turn', () => {
+  it('measures an event time from a clip of the condition, and never without a turn', () => {
     expect(validatePageTurnCodingDraft({ ...valid, recordingId: '' }, context)).toEqual({
       firstTurnTime: 'time_requires_recording',
     });
-    expect(validatePageTurnCodingDraft({ ...valid, direction: 'no_turn' }, context)).toEqual({
-      firstTurnTime: 'time_not_applicable',
-    });
+    expect(
+      validatePageTurnCodingDraft({ ...valid, direction: 'no_turn', assistance: '' }, context),
+    ).toEqual({ firstTurnTime: 'time_not_applicable' });
     expect(validatePageTurnCodingDraft({ ...valid, recordingId: 'R-3' }, context)).toEqual({
       recordingId: 'recording_not_in_condition',
     });
@@ -220,11 +224,13 @@ describe('page-turn coding form', () => {
     });
   });
 
-  it('creates a new record with the next identifier and the current coding version', () => {
+  it('creates a version 2 record for the signed-in reviewer, at the time of saving', () => {
     const dataset = datasetWith({
       pageTurnCodings: [pageTurnCoding('RL-PT-004', fictional.id, { archivedOn: '2026-12-09' })],
     });
-    expect(buildPageTurnCodingChanges(dataset, fictional.id, valid, null)).toEqual({
+    expect(
+      buildPageTurnCodingChanges(dataset, fictional.id, valid, null, { reviewer: 'RA-02', now }),
+    ).toEqual({
       pageTurnCodings: [
         {
           id: 'RL-PT-005',
@@ -233,29 +239,61 @@ describe('page-turn coding form', () => {
           direction: 'left_to_right',
           presentedOpenAtMiddle: 'yes',
           firstTurnTimeMs: 14_250,
-          coderId: 'RA-01',
-          codingVersion: '1',
-          codedOn: '2026-12-10',
+          startCaptured: 'yes',
+          assistance: 'independent',
+          coderId: 'RA-02',
+          codingVersion: '2',
+          codedOn: '2026-12-18',
+          reviewedAt: '2026-12-18T10:15:00.000Z',
           archivedOn: null,
         },
       ],
     });
   });
 
-  it('updates a coding in place, keeping its condition, coding version and archive state', () => {
-    const existing = pageTurnCoding('RL-PT-001', fictional.id, { codingVersion: 'legacy-0' });
+  it('stores no turn with an unknown assistance and no time', () => {
+    const [coding] =
+      buildPageTurnCodingChanges(
+        datasetWith(),
+        fictional.id,
+        { ...valid, direction: 'no_turn', assistance: '', firstTurnTime: '' },
+        null,
+        { reviewer: 'RA-01', now },
+      ).pageTurnCodings ?? [];
+    expect(coding).toMatchObject({ direction: 'no_turn', assistance: 'unknown', firstTurnTimeMs: null });
+  });
+
+  it('corrects an observation in place, keeping its reviewer, version and archive state', () => {
+    const existing = observation('RL-PT-001', fictional.id, { coderId: 'RA-01', recordingId: 'R-1' });
     const dataset = datasetWith({ pageTurnCodings: [existing] });
-    const draft = createPageTurnCodingDraft(existing, { coderId: null, today: '2026-12-18' });
-    expect(draft).toMatchObject({ direction: 'left_to_right', firstTurnTime: '', coderId: 'RA-01' });
+    const draft = createPageTurnCodingDraft(existing);
+    expect(draft).toMatchObject({ direction: 'left_to_right', assistance: 'independent', firstTurnTime: '' });
     const changes = buildPageTurnCodingChanges(
       dataset,
       'ignored-condition',
-      { ...draft, direction: 'assisted' },
+      { ...draft, assistance: 'assisted', firstTurnTime: '3.2' },
       existing,
+      { reviewer: 'RA-01', now },
     );
     expect(changes.pageTurnCodings).toEqual([
-      { ...existing, direction: 'assisted' },
+      {
+        ...existing,
+        assistance: 'assisted',
+        firstTurnTimeMs: 3_200,
+        codedOn: '2026-12-18',
+        reviewedAt: '2026-12-18T10:15:00.000Z',
+      },
     ]);
+  });
+
+  it('lets only the reviewer of an active version 2 observation correct it', () => {
+    const own = observation('PT-1', fictional.id, { coderId: 'RA-01' });
+    expect(canCorrectCoding(own, 'RA-01')).toBe(true);
+    expect(canCorrectCoding(own, 'RA-02')).toBe(false);
+    expect(canCorrectCoding(own, null)).toBe(false);
+    expect(canCorrectCoding({ ...own, archivedOn: '2026-12-12' }, 'RA-01')).toBe(false);
+    // תצפית בגרסת קידוד 1 נשארת כפי שנרשמה.
+    expect(canCorrectCoding(pageTurnCoding('PT-2', fictional.id), 'RA-01')).toBe(false);
   });
 
   it('archives a coding instead of deleting it', () => {
@@ -265,10 +303,23 @@ describe('page-turn coding form', () => {
     });
   });
 
-  it('offers the recordings classified to the condition, in recording order', () => {
+  it('offers the clips classified to the condition by start time, never by identifier', () => {
     expect(listCodableRecordings(datasetWith(), fictional.id).map((r) => r.id)).toEqual([
       'R-1',
       'R-2',
+    ]);
+    // קטעים ללא מועד התחלה: בסוף, בסדר מערך הנתונים – גם כשהמזהה "קודם" בסדר האלפביתי.
+    const unknownStarts = datasetWith({
+      recordings: [
+        recording('R-B', 'S-1', fictional.id, { recordedAt: null }),
+        recording('R-A', 'S-1', fictional.id, { recordedAt: null }),
+        recording('R-Z', 'S-1', fictional.id, { recordedAt: '2026-12-01T09:00:00Z' }),
+      ],
+    });
+    expect(listCodableRecordings(unknownStarts, fictional.id).map((r) => r.id)).toEqual([
+      'R-Z',
+      'R-B',
+      'R-A',
     ]);
   });
 });
@@ -319,26 +370,29 @@ describe('page-turn codings in the dataset', () => {
     const repository = new InMemoryStudyRepository(datasetWith());
     const dataset = await repository.getDataset();
     if (!dataset) throw new Error('no dataset');
-    const draft = createPageTurnCodingDraft(null, { coderId: 'RA-01', today: '2026-12-18' });
+    const now = new Date('2026-12-18T10:00:00.000Z');
+    const draft = createPageTurnCodingDraft(null);
     const created = buildPageTurnCodingChanges(
       dataset,
       fictional.id,
-      { ...draft, direction: 'right_to_left' },
+      { ...draft, direction: 'right_to_left', assistance: 'independent' },
       null,
+      { reviewer: 'RA-01', now },
     );
     await repository.save(planWriteOperations(created));
     const snapshot = await repository.getSnapshot();
     const saved = snapshot?.dataset.pageTurnCodings[0];
     if (!snapshot || !saved) throw new Error('coding not saved');
-    expect(saved).toMatchObject({ id: 'RL-PT-001', direction: 'right_to_left', codingVersion: '1' });
+    expect(saved).toMatchObject({ id: 'RL-PT-001', direction: 'right_to_left', codingVersion: '2' });
 
     const version = snapshot.versions[saved.id] ?? 0;
     const update = withExpectedVersions(
       buildPageTurnCodingChanges(
         snapshot.dataset,
         fictional.id,
-        { ...createPageTurnCodingDraft(saved, { coderId: null, today: '2026-12-18' }), direction: 'unclear' },
+        { ...createPageTurnCodingDraft(saved), direction: 'unclear' },
         saved,
+        { reviewer: 'RA-01', now },
       ),
       { [saved.id]: version },
     );
@@ -350,7 +404,7 @@ describe('page-turn codings in the dataset', () => {
       reason: 'conflict',
     });
     expect((await repository.getDataset())?.pageTurnCodings).toEqual([
-      { ...saved, direction: 'unclear' },
+      { ...saved, direction: 'unclear', assistance: 'independent' },
     ]);
   });
 });

@@ -27,6 +27,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { LtrText } from '../ui/LtrText';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { PageTurnObservationPanel } from '../h3/PageTurnObservationPanel';
 import { LocalVideoPlayer, type VideoAssociation } from './LocalVideoPlayer';
 import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
@@ -240,9 +241,22 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
   const [view, setView] = useState<ClassificationStatus>('pending');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reachedEnd, setReachedEnd] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
+  const [classificationDirty, setClassificationDirty] = useState(false);
+  const [observationDirty, setObservationDirty] = useState(false);
+  const isDirty = classificationDirty || observationDirty;
   const [association, setAssociation] = useState<VideoAssociation>('none');
+  const [pausedTime, setPausedTime] = useState<number | null>(null);
+  /**
+   * קטע שסווג לתנאי הכתב המומצא נשאר מוצג אחרי השמירה, לרישום תצפית הדפדוף. נשמר סדר
+   * התצוגה מרגע השמירה, כדי שהמעבר לקטע הבא יהיה לפי אותו סדר.
+   */
+  const [stayedAfterSave, setStayedAfterSave] = useState<{ id: string; order: string[] } | null>(
+    null,
+  );
   const { guard, dialog } = useUnsavedGuard(isDirty);
+  useEffect(() => {
+    onDirtyChange(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   const queue = useMemo(() => buildClassificationQueue(dataset, [view]), [dataset, view]);
   const sessions = useMemo(() => buildClassificationQueue(dataset, CLASSIFICATION_STATUSES), [dataset]);
@@ -257,15 +271,24 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
 
   const handleDirtyChange = useCallback(
     (dirty: boolean) => {
-      setIsDirty(dirty);
-      onDirtyChange(dirty);
+      setClassificationDirty(dirty);
       // עם תחילת העריכה הקטע ננעל, כך ששינוי בראש התור לא יחליף אותו.
       if (dirty && activeId !== null) setSelectedId(activeId);
     },
-    [onDirtyChange, activeId],
+    [activeId],
+  );
+  const handleObservationDirtyChange = useCallback(
+    (dirty: boolean) => {
+      setObservationDirty(dirty);
+      if (dirty && activeId !== null) setSelectedId(activeId);
+    },
+    [activeId],
   );
   const handleAssociationChange = useCallback((next: VideoAssociation) => {
     setAssociation(next);
+  }, []);
+  const handlePausedTimeChange = useCallback((seconds: number | null) => {
+    setPausedTime(seconds);
   }, []);
   const recording =
     activeId === null ? null : (dataset.recordings.find((entry) => entry.id === activeId) ?? null);
@@ -274,12 +297,26 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
     : undefined;
   const clip = group?.clips.find((candidate) => candidate.recording.id === activeId);
   const position = activeId === null ? -1 : queue.order.indexOf(activeId);
-  const previousId = activeId === null ? null : previousInQueue(queue.order, activeId);
-  const nextId = activeId === null ? null : nextInQueue(queue.order, queue.order, activeId);
+  const stayed = stayedAfterSave?.id === activeId ? stayedAfterSave : null;
+  const previousId = activeId === null ? null : previousInQueue(stayed?.order ?? queue.order, activeId);
+  const nextId =
+    activeId === null ? null : nextInQueue(stayed?.order ?? queue.order, queue.order, activeId);
+  const fictionalCondition =
+    recording === null
+      ? null
+      : (dataset.conditions.find(
+          (condition) =>
+            condition.id === recording.conditionId && condition.type === 'fictional_script',
+        ) ?? null);
+  const blockedByVideo =
+    association === 'unconfirmed'
+      ? 'יש לאשר שהווידאו שנבחר שייך להקלטה זו, או להסיר אותו, לפני השמירה.'
+      : null;
 
   const select = (id: string | null) => {
-    setIsDirty(false);
-    onDirtyChange(false);
+    setClassificationDirty(false);
+    setObservationDirty(false);
+    setStayedAfterSave(null);
     setReachedEnd(id === null);
     setSelectedId(id);
   };
@@ -292,8 +329,9 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
 
   const changeView = (next: ClassificationStatus) => {
     guard(() => {
-      setIsDirty(false);
-      onDirtyChange(false);
+      setClassificationDirty(false);
+      setObservationDirty(false);
+      setStayedAfterSave(null);
       setReachedEnd(false);
       setSelectedId(null);
       setView(next);
@@ -424,6 +462,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                   recording={recording}
                   recordingLabel={recordingLabel}
                   onAssociationChange={handleAssociationChange}
+                  onPausedTimeChange={handlePausedTimeChange}
                 />
 
                 <div className="border-t border-line pt-4">
@@ -435,13 +474,23 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                       recording={recording}
                       onDirtyChange={handleDirtyChange}
                       withQualityFlags
-                      saveBlockedReason={
-                        association === 'unconfirmed'
-                          ? 'יש לאשר שהווידאו שנבחר שייך להקלטה זו, או להסיר אותו, לפני השמירה.'
-                          : null
+                      saveBlockedReason={blockedByVideo}
+                      submitLabel={(type) =>
+                        type === 'fictional_script'
+                          ? 'שמירה והמשך לתצפית הדפדוף'
+                          : 'שמירה ומעבר לבאה'
                       }
-                      submitLabel="שמירה ומעבר לבאה"
-                      onSaved={() => {
+                      onSaved={({ conditionId }) => {
+                        const fictional = dataset.conditions.some(
+                          (condition) =>
+                            condition.id === conditionId && condition.type === 'fictional_script',
+                        );
+                        if (fictional) {
+                          // הקטע נשאר מוצג (עם הווידאו) לרישום תצפית הדפדוף.
+                          setSelectedId(recording.id);
+                          setStayedAfterSave({ id: recording.id, order: [...queue.order] });
+                          return;
+                        }
                         const following = nextInQueue(queue.order, orderRef.current, recording.id);
                         select(following);
                       }}
@@ -462,6 +511,39 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                     <ReadOnlyClassification dataset={dataset} recording={recording} />
                   )}
                 </div>
+
+                {stayed ? (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-accent bg-accent-soft px-3 py-2 text-sm text-accent-ink"
+                  >
+                    <span>
+                      הסיווג נשמר. הקטע סווג לתנאי הכתב המומצא ונשאר מוצג לרישום תצפית הדפדוף.
+                    </span>
+                    <Button
+                      size="sm"
+                      icon={<ChevronLeft size={15} aria-hidden="true" />}
+                      disabled={nextId === null}
+                      onClick={() => {
+                        navigate(nextId);
+                      }}
+                    >
+                      מעבר לקטע הבא
+                    </Button>
+                  </div>
+                ) : null}
+
+                {fictionalCondition ? (
+                  <PageTurnObservationPanel
+                    key={`h3-${recording.id}`}
+                    dataset={dataset}
+                    recording={recording}
+                    condition={fictionalCondition}
+                    playerTime={association === 'confirmed' ? pausedTime : null}
+                    saveBlockedReason={blockedByVideo}
+                    onDirtyChange={handleObservationDirtyChange}
+                  />
+                ) : null}
 
                 <SessionClips dataset={dataset} group={group} activeId={recording.id} />
 

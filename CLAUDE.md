@@ -80,6 +80,18 @@ Remote playback from Pupil Cloud (10B.2) is not built; the design note is
 ("Classification review") before changing the queue, the player or the
 classification form.
 
+Phase 10C adds the H3 observation and adjudication: an observation panel next
+to the video of a fictional-script clip in the classification queue (coding
+version 2: physical direction, assistance, whether the start was captured,
+presentation, clip and paused player time; the reviewer is the signed-in
+member), a "הכרעת H3" tab in the recordings workspace that derives one outcome
+per child and requires an explicit, reasoned decision (`H3Decision`), the
+synthetic demo export `H3_Binomial_Test.csv` with an `Exclusions.csv` report,
+migration 0010 (`page_turn_codings` columns, `h3_decisions`) and backup
+version 6. It runs no statistical test. Read `docs/data-model.md` ("Page-turn
+coding" and "H3 adjudication") and section 4 of
+`docs/research-analysis-specification.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -147,12 +159,15 @@ src/
     sync/           Connection state, last synchronisation, refresh, save feedback.
     brand/          Logo (vector paths traced from the original), loader, empty-state motif.
     layout/         App shell: sidebar, header, mobile drawer, navigation config.
-    ui/             Generic primitives (Button, Card, Badge, Modal, Tabs, Field, ...).
+    ui/             Generic primitives (Button, Card, Badge, Modal, Tabs, Field,
+                    ChoiceGroup, ...).
     workflow/       Stage markers and legend shared by every screen.
     dashboard/      Overview widgets, attention list, coverage map and charts.
     participants/   Participants table, filters, forms and the detail workspace.
     recordings/     Recordings table, filters, summary cards, detail drawer, history,
                     the classification queue, its form and the local video player.
+    h3/             H3 observation form and panel (queue), observation details,
+                    the adjudication workspace and the decision dialog.
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps).
     importExport/   Import wizard, CSV export and JSON backup cards.
@@ -174,7 +189,8 @@ supabase/         Database: migrations, generated setup.sql, preflight queries,
   config.toml     `verify_jwt = true` for each function.
 docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `supabase-setup.md`, `authentication.md`, `shared-data.md`,
-                  `acceptance-phase8.md`, `pupil-cloud-integration.md`,
+                  `acceptance-phase8.md`, `acceptance-phase10b1.md`,
+                  `acceptance-phase10c.md`, `pupil-cloud-integration.md`,
                   `pupil-cloud-api.md`, `pupil-connection-test.md`,
                   `pupil-edge-functions-setup.md`, `pupil-recording-sync-setup.md`,
                   `research-analysis-specification.md`).
@@ -236,10 +252,33 @@ The rules below are binding.
   `not_reviewed` is never stored (it is the absence of an active coding), and
   `hebrew_consistent` is never stored: `deriveHebrewConsistent` computes it from
   the direction and the convention of the coding version. Several active
-  codings of one condition are shown as `multiple`; never choose, merge or vote
-  between them. Codings are archived, never deleted. No eligibility, export,
-  count or share of directions without a written decision (open questions 6
-  and 7 of the specification).
+  codings of one condition are never chosen, merged or voted between
+  automatically. Codings are archived, never deleted.
+- **Observations (coding version 2, Phase 10C)** keep the *physical* direction
+  from the child's viewpoint (`left_to_right`, `right_to_left`, `no_turn`,
+  `unclear`; never `assisted`), `assistance` (`independent`, `assisted`,
+  `unknown`), `startCaptured` (yes / no / unknown) and `reviewedAt` (set by the
+  database). The labels name the side the sheet moved from and to. The
+  reviewer is the signed-in member (`useReviewerCode`; demo `RA-01`); the
+  database accepts only the caller's own membership and only the reviewer
+  corrects an observation. `firstTurnTimeMs` is local player time, never an
+  eye-tracker timestamp, never described as frame-accurate. Version 1 codings
+  stay as they are.
+- **H3 adjudication (Phase 10C)** (`services/h3Assessment.ts`). The child is
+  the unit: several clips, sessions or reviewers yield one outcome. Observations
+  are ordered by session number, the clip's `recordedAt` instant and video
+  time – never by identifier. An assisted first action, a start not captured,
+  uncertain chronology, a later clip, a non-standard presentation, several
+  sessions and differing observations are **flags**: never take a later action
+  automatically. A child is eligible only through an active `H3Decision` that
+  approves one observation whose first turn is `left_to_right` (1) or
+  `right_to_left` (0), with a reason code when any flag applies; nothing is
+  preselected. Everything else is excluded with a reason code and is missing,
+  never 0. Eligibility never depends on mapping, AOI annotation, quality
+  review, the shared-reading conditions or CDI-III. At most one active decision
+  per child; a decision changes no observation; a newer observation makes it
+  `decision_outdated`. Withdrawn children are excluded (provisional, open
+  question 30). No count, share or test of directions on screen.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -378,6 +417,15 @@ The rules below are binding.
   quality flags, in one versioned update). "שמירה ומעבר לבאה" moves on only
   after the repository confirmed the save; skipping saves nothing. Never show
   eye-tracking measures.
+- **H3 observation in the queue (10C).** After a clip is classified to the
+  fictional-script condition the queue stays on it and shows
+  `PageTurnObservationPanel`: the observations of the whole condition (every
+  clip, in chronological order) and a form for this clip. "קליטת זמן הנגן"
+  takes the paused player time only after the reviewer confirmed the video;
+  the value stays editable. The H3 decision is saved from the "הכרעת H3" tab
+  (`H3DecisionDialog`, `buildH3DecisionChanges`) with the versions it started
+  from; the decider is the signed-in member and archiving is for
+  administrators.
 - **Local video only (10B.1).** `LocalVideoPlayer` plays a file the reviewer
   selects on the device through `URL.createObjectURL`, held in component state
   and revoked when the clip changes, the file is removed, the tab is left, the
@@ -442,13 +490,20 @@ backup"). The points below are binding.
   text by hand. The recordings workspace exports the rows shown
   (`buildRecordingTableExport`), metadata and statuses only, in the demo only
   (`canExport`).
+- **H3 export (10C, demo only, `canExport`).** `buildH3Exports` writes
+  `H3_Binomial_Test.csv` (`participant_id`, `first_turn`, `hebrew_consistent`;
+  one row per eligible child, 0/1 numeric) and `Exclusions.csv`
+  (`participant_id`, `hypothesis`, `reason_code`, `detail_codes`) from the same
+  assessment as the screen. The participant code is the identifier in both.
+  Never add times, media, recording or record identifiers, reviewer codes or
+  user identities to the analysis file.
 - **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 5 (classification review of recordings); versions 4
-  and 3 are read with every recording `pending`, versions 2 and 1 also without
-  codings and with `recordedAt: null`.
+  current version is 6 (H3 observations and decisions); version 5 is read
+  without decisions, versions 4 and 3 also with every recording `pending`,
+  versions 2 and 1 also without codings and with `recordedAt: null`.
 - **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
   `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
 - `dataset.origin` is `synthetic` or `imported`; pages show
@@ -795,7 +850,9 @@ The visual system is defined as tokens in `src/index.css`:
 
 Full specification: `docs/research-analysis-specification.md`. Phase 10A
 documented it; Phase 11 implemented the raw H3 page-turn coding and the on-screen
-derivation of `hebrew_consistent` only. Nothing else of it is implemented. The
+derivation of `hebrew_consistent`; Phase 10C the H3 observation, adjudication,
+eligibility and the demo-only `H3_Binomial_Test.csv` and `Exclusions.csv`.
+Nothing else of it is implemented. The
 points below are binding for
 every phase that touches fixations, annotations, derived metrics, eligibility
 or analysis exports.
@@ -935,6 +992,21 @@ or analysis exports.
   `importExport.test.ts`; `media-src` in `supabaseConfig.test.ts` and
   `scripts/validate-dist.test.mjs`; migration 0009 in `rls-tests.sql`
   (1300–1318). Browser checks use a synthetic test-pattern video only.
+- H3 observation and adjudication (Phase 10C): chronology (never by
+  identifier), flags, conflicting reviewers, two sessions, decisions and
+  reasons, outdated and archived decisions, independence from mapping, quality
+  and CDI-III, the required fixture (two valid directions and three
+  non-scorable children → two rows, 1 and 0, and three exclusions) and the
+  exact CSV content in `h3Assessment.test.ts`; the tab, decision dialog,
+  exports, 390px layout and roles (viewer, researcher, administrator,
+  conflict, decision on behalf of another member) in `h3Workspace.test.tsx`;
+  the panel, paused-time capture, observations across clips and the viewer in
+  `classificationQueue.test.tsx`; the observation form and roles in
+  `pageTurnCodingTab.test.tsx`; the demo scenarios in `demoData.test.ts`;
+  backup version 6 in `importExport.test.ts`; the read and write path of
+  `h3_decisions` in `supabaseRepositories.test.ts` and
+  `supabaseWrites.test.ts`; migration 0010 in `rls-tests.sql` (1400–1432) and
+  step 8 of `test-database.sh` (preflight).
 
 ### Developing without real data
 
@@ -987,7 +1059,7 @@ branch for review. Nothing is merged automatically.
 | 11    | H3 page-turn coding (raw coding, versioned derivation), migration 0008, backup version 4 | In review |
 | 10B.1 | Post-session classification queue, local video playback, migration 0009, backup version 5 | In review |
 | 10B.2 | Remote scene playback from Pupil Cloud (design note only)               | Planned |
-| 10C   | H3 adjudication and synthetic JASP export                               | Planned |
+| 10C   | H3 observation in the queue, adjudication, synthetic JASP export, migration 0010, backup version 6 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1014,7 +1086,13 @@ queue and migration 0009, built on synthetic data and mocks only; **migration
 0009 has not been run on the Supabase project** (`docs/supabase-setup.md`,
 section 16; acceptance checklist `docs/acceptance-phase10b1.md`). A configured
 build of Phase 10B.1 reads the new recording columns and cannot load the study
-before 0009 has run. The current `rls-tests.sql` assumes all nine migrations.
+before 0009 has run. Phase 10C added the H3 observation, adjudication and
+migration 0010, built on synthetic data and mocks only; **migration 0010 has
+not been run on the Supabase project** (`docs/supabase-setup.md`, section 17,
+after 0009 and the preflight query; acceptance checklist
+`docs/acceptance-phase10c.md`). A configured build of Phase 10C reads
+`h3_decisions` and the new coding columns and cannot load the study before
+0010 has run. The current `rls-tests.sql` assumes all ten migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1110,6 +1188,13 @@ These were decided provisionally in Phase 1 and should be confirmed:
   millisecond event times from the start of the recording, the signed-in
   researcher as the default coder, and no eligibility rule (see
   `docs/data-model.md`, open question 28).
+- H3 observation and adjudication (Phase 10C): convention version 2, an
+  unknown start or presentation and every version 1 coding as flags, the
+  exclusion of withdrawn children, video-time differences not counted as a
+  conflict, the reason codes, the convention version kept out of
+  `H3_Binomial_Test.csv`, the byte order mark and text identifiers in JASP
+  (not verified), and the demo reviewer `RA-01` (see `docs/data-model.md`,
+  open question 30).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

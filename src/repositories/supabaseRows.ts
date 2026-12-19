@@ -10,6 +10,9 @@ import type {
   IsoDate,
   MappingStatus,
   MembershipStatus,
+  H3Decision,
+  H3DecisionOutcome,
+  H3DecisionReason,
   OpenAtMiddle,
   PageTurnCoding,
   PageTurnDirection,
@@ -28,11 +31,13 @@ import type {
   SessionCompletionReason,
   SessionStatus,
   Sex,
+  StartCaptured,
   Story,
   StudyDataset,
   StudyRole,
   TaskCategory,
   TaskStatus,
+  TurnAssistance,
   WriteEntity,
 } from '../models';
 import { toIsoDate } from '../utils/dates';
@@ -161,6 +166,20 @@ const pageTurnDirection = vocabulary<PageTurnDirection>({
   unclear: true,
 });
 const openAtMiddle = vocabulary<OpenAtMiddle>({ yes: true, no: true, unknown: true });
+const startCaptured = vocabulary<StartCaptured>({ yes: true, no: true, unknown: true });
+const turnAssistance = vocabulary<TurnAssistance>({ independent: true, assisted: true, unknown: true });
+const h3Outcome = vocabulary<H3DecisionOutcome>({ approved: true, excluded: true });
+const h3Reason = vocabulary<H3DecisionReason>({
+  first_observed_turn: true,
+  start_verified: true,
+  presentation_verified: true,
+  first_independent_after_assisted: true,
+  consensus_review: true,
+  protocol_session: true,
+  protocol_deviation: true,
+  video_insufficient: true,
+  other: true,
+});
 
 const id = z.string().min(1);
 const version = z.number().int().positive();
@@ -178,6 +197,9 @@ const nullableNumber = z
     }
     return number;
   });
+
+/** חותמת זמן (`timestamptz`) כפי שהוחזרה. ערך שאינו מועד תקין – מבנה לא צפוי. */
+const timestamp = z.string().refine((value) => !Number.isNaN(new Date(value).getTime()));
 
 /** חותמת זמן של העברה לארכיון → תאריך (לפי אזור הזמן של המשתמש). */
 const archivedOn = z
@@ -216,7 +238,9 @@ export const COLUMNS = {
   tasks:
     'id, title, category, status, due_on, assignee_member_id, participant_id, recording_id, archived_at, version',
   pageTurnCodings:
-    'id, condition_id, recording_id, direction, presented_open_at_middle, first_turn_time_ms, coder_member_id, coding_version, coded_on, archived_at, version',
+    'id, condition_id, recording_id, direction, presented_open_at_middle, first_turn_time_ms, start_captured, assistance, coder_member_id, coding_version, coded_on, reviewed_at, archived_at, version',
+  h3Decisions:
+    'id, participant_id, outcome, coding_id, reason, decided_by_member_id, decided_at, archived_at, version',
 } as const;
 
 /** הטבלאות שהאפליקציה כותבת אליהן, והעמודות שנקראות מכל אחת. */
@@ -228,6 +252,7 @@ export const WRITABLE_TABLES = {
   questionnaires: COLUMNS.questionnaires,
   tasks: COLUMNS.tasks,
   page_turn_codings: COLUMNS.pageTurnCodings,
+  h3_decisions: COLUMNS.h3Decisions,
 } as const;
 
 export type WritableTable = keyof typeof WRITABLE_TABLES;
@@ -241,6 +266,7 @@ export const ENTITY_TABLES = {
   questionnaire: 'questionnaires',
   task: 'tasks',
   pageTurnCoding: 'page_turn_codings',
+  h3Decision: 'h3_decisions',
 } as const satisfies Record<WriteEntity, WritableTable>;
 
 /** עמודות יומן הביקורת שהאפליקציה קוראת (ללא `details`). */
@@ -423,9 +449,24 @@ const pageTurnCodingRow = z.object({
   direction: pageTurnDirection,
   presented_open_at_middle: openAtMiddle,
   first_turn_time_ms: z.number().int().nonnegative().nullable(),
+  start_captured: startCaptured.nullable(),
+  assistance: turnAssistance.nullable(),
   coder_member_id: id,
   coding_version: z.string().min(1),
   coded_on: isoDate,
+  reviewed_at: timestamp.nullable(),
+  archived_at: archivedOn,
+  version,
+});
+
+const h3DecisionRow = z.object({
+  id,
+  participant_id: id,
+  outcome: h3Outcome,
+  coding_id: z.string().nullable(),
+  reason: h3Reason.nullable(),
+  decided_by_member_id: id,
+  decided_at: timestamp,
   archived_at: archivedOn,
   version,
 });
@@ -451,6 +492,7 @@ export interface StudyRows {
   questionnaires: unknown;
   tasks: unknown;
   pageTurnCodings: unknown;
+  h3Decisions: unknown;
 }
 
 function mapParticipant(row: z.output<typeof participantRow>): Participant {
@@ -510,7 +552,8 @@ export interface MappedStudy {
  * - מודל האפליקציה מכיר ארכיון של נבדקים ושל קידודי דפדוף. מפגשים, הקלטות, שאלונים
  *   ומשימות שהועברו לארכיון במסד אינם נטענים (וגם התנאים, ההקלטות וקידודי הדפדוף של
  *   מפגש בארכיון). קידוד בארכיון נטען עם `archivedOn`: הוא נשאר עדות לקידוד שבוטל.
- * - `coderId` של קידוד דפדוף הוא קוד החוקר/ת, כמו `researcherId`.
+ * - `coderId` של קידוד דפדוף ו-`decidedBy` של הכרעת H3 הם קוד החוקר/ת, כמו `researcherId`.
+ * - הכרעות H3 בארכיון נטענות עם `archivedOn`, כמו קידודים.
  * - `versions` – הגרסה של כל רשומה שנטענה, לבקרת עריכה מקבילה.
  */
 export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
@@ -650,9 +693,28 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       direction: row.direction,
       presentedOpenAtMiddle: row.presented_open_at_middle,
       firstTurnTimeMs: row.first_turn_time_ms,
+      startCaptured: row.start_captured,
+      assistance: row.assistance,
       coderId: toResearcherCode(row.coder_member_id) ?? row.coder_member_id,
       codingVersion: row.coding_version,
       codedOn: row.coded_on,
+      reviewedAt: row.reviewed_at,
+      archivedOn: row.archived_at,
+    }));
+
+  const childIds = new Set(participants.filter((p) => p.role === 'child').map((p) => p.id));
+  const decisionRows = parseRows(h3DecisionRow, rows.h3Decisions, 'h3_decisions');
+  decisionRows.forEach(track);
+  const h3Decisions: H3Decision[] = decisionRows
+    .filter((decision) => childIds.has(decision.participant_id))
+    .map((row) => ({
+      id: row.id,
+      childId: row.participant_id,
+      outcome: row.outcome,
+      codingId: row.coding_id,
+      reason: row.reason,
+      decidedBy: toResearcherCode(row.decided_by_member_id) ?? row.decided_by_member_id,
+      decidedAt: row.decided_at,
       archivedOn: row.archived_at,
     }));
 
@@ -673,6 +735,7 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       questionnaires,
       tasks,
       pageTurnCodings,
+      h3Decisions,
     },
     versions,
     researcherCodes: memberRows

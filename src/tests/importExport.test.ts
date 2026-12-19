@@ -52,6 +52,8 @@ import {
   child,
   conditionsFor,
   datasetOf,
+  h3Decision,
+  observation,
   pageTurnCoding,
   questionnaire,
   recording,
@@ -985,7 +987,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 6, '1', '2', '3', '4', '5', null, undefined]) {
+    for (const schemaVersion of [0, 7, '1', '2', '3', '4', '5', '6', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1005,10 +1007,11 @@ describe('JSON backup', () => {
     });
     const v1 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
       schemaVersion: number;
-      dataset: { tasks: Record<string, unknown>[]; pageTurnCodings?: unknown };
+      dataset: { tasks: Record<string, unknown>[]; pageTurnCodings?: unknown; h3Decisions?: unknown };
     };
     v1.schemaVersion = 1;
     delete v1.dataset.pageTurnCodings;
+    delete v1.dataset.h3Decisions;
     for (const task of v1.dataset.tasks) {
       delete task.assigneeId;
       delete task.participantId;
@@ -1036,10 +1039,11 @@ describe('JSON backup', () => {
 
     const v2 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
       schemaVersion: number;
-      dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown };
+      dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown; h3Decisions?: unknown };
     };
     v2.schemaVersion = 2;
     delete v2.dataset.pageTurnCodings;
+    delete v2.dataset.h3Decisions;
     for (const entry of v2.dataset.recordings) removeClassification(entry);
     // קובץ מגרסה 2 עם השדה החדש אינו תקין: הגרסה לא הכירה אותו.
     expect(parseBackup(JSON.stringify(v2))).toMatchObject({ ok: false, error: 'invalid_structure' });
@@ -1072,9 +1076,10 @@ describe('JSON backup', () => {
 
     const v3 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
       schemaVersion: number;
-      dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown };
+      dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown; h3Decisions?: unknown };
     };
     v3.schemaVersion = 3;
+    delete v3.dataset.h3Decisions;
     for (const entry of v3.dataset.recordings) removeClassification(entry);
     // גרסה 3 לא הכירה קידודי דפדוף: קובץ שכולל אותם אינו תקין.
     expect(parseBackup(JSON.stringify(v3))).toMatchObject({ ok: false, error: 'invalid_structure' });
@@ -1107,9 +1112,10 @@ describe('JSON backup', () => {
 
     const v4 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
       schemaVersion: number;
-      dataset: { recordings: Record<string, unknown>[] };
+      dataset: { recordings: Record<string, unknown>[]; h3Decisions?: unknown };
     };
     v4.schemaVersion = 4;
+    delete v4.dataset.h3Decisions;
     // גרסה 4 לא הכירה את סקירת הסיווג: קובץ שכולל אותה אינו תקין.
     expect(parseBackup(JSON.stringify(v4))).toMatchObject({ ok: false, error: 'invalid_structure' });
     for (const entry of v4.dataset.recordings) removeClassification(entry);
@@ -1120,6 +1126,91 @@ describe('JSON backup', () => {
       'pending',
     ]);
     expect(older.ok && older.dataset.recordings[0]?.conditionId).toBe(hebrew.id);
+  });
+
+  it('keeps observations and H3 decisions in version 6, and reads version 5 without decisions', () => {
+    const conditions = conditionsFor('S-1', 'A');
+    const fictional = conditions.find((condition) => condition.type === 'fictional_script');
+    if (!fictional) throw new Error('fixture without a fictional-script condition');
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S-1', 'RL-C-001')],
+      conditions,
+      recordings: [recording('R-1', 'S-1', fictional.id)],
+      pageTurnCodings: [
+        observation('RL-PT-001', fictional.id, { recordingId: 'R-1', firstTurnTimeMs: 12_500 }),
+        pageTurnCoding('RL-PT-002', fictional.id, { coderId: 'RA-02' }),
+      ],
+      h3Decisions: [h3Decision('H3-001', 'RL-C-001', { codingId: 'RL-PT-001', reason: 'first_observed_turn' })],
+    });
+    const current = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(current).toMatchObject({ ok: true, issues: [] });
+    expect(current.ok && current.dataset.pageTurnCodings).toEqual(dataset.pageTurnCodings);
+    expect(current.ok && current.dataset.h3Decisions).toEqual(dataset.h3Decisions);
+
+    const v5 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
+      schemaVersion: number;
+      dataset: { pageTurnCodings: Record<string, unknown>[]; h3Decisions?: unknown };
+    };
+    v5.schemaVersion = 5;
+    // גרסה 5 לא הכירה הכרעות ושדות תצפית: קובץ שכולל אותם אינו תקין.
+    expect(parseBackup(JSON.stringify(v5))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    delete v5.dataset.h3Decisions;
+    expect(parseBackup(JSON.stringify(v5))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    v5.dataset.pageTurnCodings = v5.dataset.pageTurnCodings.filter((entry) => entry.codingVersion === '1');
+    for (const entry of v5.dataset.pageTurnCodings) {
+      delete entry.startCaptured;
+      delete entry.assistance;
+      delete entry.reviewedAt;
+    }
+    const older = parseBackup(JSON.stringify(v5));
+    expect(older).toMatchObject({ ok: true });
+    expect(older.ok && older.dataset.h3Decisions).toEqual([]);
+    expect(older.ok && older.dataset.pageTurnCodings).toEqual([
+      pageTurnCoding('RL-PT-002', fictional.id, { coderId: 'RA-02' }),
+    ]);
+  });
+
+  it('rejects an observation or a decision that the database would refuse', () => {
+    const conditions = conditionsFor('S-1', 'A');
+    const fictional = conditions.find((condition) => condition.type === 'fictional_script');
+    if (!fictional) throw new Error('fixture without a fictional-script condition');
+    const base = createBackup(
+      datasetOf({
+        participants: [child('RL-C-001')],
+        sessions: [session('S-1', 'RL-C-001')],
+        conditions,
+        pageTurnCodings: [observation('RL-PT-001', fictional.id)],
+        h3Decisions: [h3Decision('H3-001', 'RL-C-001', { codingId: 'RL-PT-001' })],
+      }),
+      exportedAt,
+    );
+    const invalidCodings: Record<string, unknown>[] = [
+      { direction: 'assisted' },
+      { startCaptured: null },
+      { assistance: null },
+      { assistance: 'partly' },
+      { reviewedAt: '2026-12-10' },
+    ];
+    for (const change of invalidCodings) {
+      const draft = structuredClone(base) as unknown as { dataset: { pageTurnCodings: Record<string, unknown>[] } };
+      Object.assign(at(draft.dataset.pageTurnCodings, 0), change);
+      expect(parseBackup(JSON.stringify(draft))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    }
+    const invalidDecisions: Record<string, unknown>[] = [
+      { codingId: null },
+      { outcome: 'excluded' },
+      { outcome: 'excluded', codingId: null, reason: null },
+      { outcome: 'pending' },
+      { reason: 'guess' },
+      { decidedAt: 'yesterday' },
+      { comment: 'free text' },
+    ];
+    for (const change of invalidDecisions) {
+      const draft = structuredClone(base) as unknown as { dataset: { h3Decisions: Record<string, unknown>[] } };
+      Object.assign(at(draft.dataset.h3Decisions, 0), change);
+      expect(parseBackup(JSON.stringify(draft))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    }
   });
 
   it('rejects a classification that the database would refuse', () => {

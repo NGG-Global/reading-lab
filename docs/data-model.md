@@ -39,6 +39,8 @@ erDiagram
     STORY |o--o{ CONDITION : "storyId (optional)"
     CONDITION ||--o{ PAGE_TURN_CODING : "conditionId (fictional script only)"
     RECORDING |o--o{ PAGE_TURN_CODING : "recordingId (optional)"
+    CHILD ||--o{ H3_DECISION : "childId (one active at most)"
+    PAGE_TURN_CODING |o--o{ H3_DECISION : "codingId (approval only)"
 
     CHILD {
         string id PK "internal identifier"
@@ -120,10 +122,23 @@ erDiagram
         string recordingId FK "nullable"
         enum direction "left_to_right, right_to_left, no_turn, assisted, unclear"
         enum presentedOpenAtMiddle "yes, no, unknown"
-        int firstTurnTimeMs "nullable"
+        int firstTurnTimeMs "video time, nullable"
+        enum startCaptured "yes, no, unknown; null in version 1"
+        enum assistance "independent, assisted, unknown; null in version 1"
         string coderId "researcher code"
         string codingVersion
         date codedOn
+        string reviewedAt "instant, nullable"
+        date archivedOn "nullable"
+    }
+    H3_DECISION {
+        string id PK
+        string childId FK
+        enum outcome "approved, excluded"
+        string codingId FK "approved only"
+        enum reason "nullable"
+        string decidedBy "researcher code"
+        string decidedAt "instant"
         date archivedOn "nullable"
     }
 ```
@@ -328,48 +343,128 @@ version). The audit log stores column names, never values.
   questionnaire without a date means the date is unknown; a date on a
   questionnaire that was not completed is reported as a data issue.
 
-### Page-turn coding (H3, Phase 11)
+### Page-turn coding (H3, Phases 11 and 10C)
 
-The raw coding of hypothesis H3
+The raw observation of hypothesis H3
 ([`research-analysis-specification.md`](research-analysis-specification.md),
-section 4): the physical direction of the child's **first independent page
-turn** in the fictional-script book, from the child's viewpoint. Models in
-`models/pageTurn.ts`, rules in `services/pageTurnCoding.ts`, the form in
-`services/pageTurnCodingEditing.ts`.
+section 4): the first action with the fictional-script book, as a reviewer saw
+it in a clip. Models in `models/pageTurn.ts`, rules in
+`services/pageTurnCoding.ts`, the form in `services/pageTurnCodingEditing.ts`.
 
-- **Raw data only.** A `PageTurnCoding` stores what a human coder observed:
-  `direction` (`left_to_right`, `right_to_left`, `no_turn`, `assisted`,
-  `unclear`), whether the book was presented open at the middle
-  (`yes`/`no`/`unknown`), the event time in milliseconds from the start of the
-  recording (`null` when unknown), the recording that was watched (optional),
-  the coder's researcher code, the coding date and the **coding version**.
-- **`not_reviewed` is not stored.** A condition without an active coding is
-  "not reviewed" (`summarizePageTurnCoding`). Nothing is created by default.
-- **The derived value is never stored.** `hebrew_consistent` is computed by
-  `deriveHebrewConsistent` from the direction and the convention of the coding
-  version: version 1 maps `left_to_right` → 1, `right_to_left` → 0, everything
-  else → missing (`null`). A future protocol change adds a version; existing
-  codings keep the version they were created with and are derived by it. An
-  unknown version derives nothing.
-- **One condition, several codings.** A second coder adds a second coding.
-  Several active codings are shown side by side as `multiple`; the application
-  neither chooses one nor merges them, and the derived value of the condition
-  stays undecided until the research team decides (inter-rater reliability is
-  open question 7 of the specification).
-- **Only the fictional-script condition is coded**, and the recording, when
-  given, must belong to the same session. The form offers only recordings
-  classified to that condition. An event time requires a recording and is not
-  allowed for `no_turn`.
-- **Archived, never deleted.** An archived coding keeps `archivedOn`, stays in
-  the dataset and in backups, and is no longer active. In the database only
-  administrators archive. The condition and the coding version cannot change
-  after creation.
-- **Not implemented:** eligibility for H3 (open question 6 of the
-  specification), the H3 export, any count or share of directions on screen.
-- Reclassifying a recording after it was coded is not blocked; it is reported
-  by `validateDataset` (`page_turn_recording_mismatch`), like a coding of a
-  condition that is not the fictional-script one
+- **Coding version 2 (Phase 10C) is the observation scheme.** A
+  `PageTurnCoding` of version 2 stores:
+  - `direction`: the **physical** movement of the sheet from the child's
+    viewpoint – `left_to_right` (from the child's left side to the child's
+    right side), `right_to_left`, `no_turn` (no page was turned in the clip) or
+    `unclear` (a page was turned, but the sides cannot be seen). The labels on
+    screen name the side the sheet moved **from** and **to**;
+  - `assistance`: `independent`, `assisted` or `unknown`. From version 2
+    `assisted` is never a direction, so the direction of an assisted turn is
+    kept as seen;
+  - `startCaptured`: `yes`, `no` or `unknown` – whether the clip shows the
+    start of the presentation, so that the action seen is the first one;
+  - `presentedOpenAtMiddle` (`yes`/`no`/`unknown`), the clip watched
+    (`recordingId`, optional), `firstTurnTimeMs` and the reviewer;
+  - `reviewedAt`: the review instant, set by the database on every change of
+    the observation (in the demo: the save time).
+- **Video time, not eye-tracker time.** `firstTurnTimeMs` is the player time in
+  milliseconds from the start of the clip's scene video. In the queue it is
+  captured from the **paused** local player (`LocalVideoPlayer`,
+  `onPausedTimeChange`) and can be corrected by hand before saving; it is
+  offered only for a video the reviewer confirmed as belonging to the clip. It
+  is not frame-accurate and the form says so. An event time requires a clip and
+  is not allowed for `no_turn`.
+- **The reviewer is the signed-in member.** There is no reviewer field: the
+  database accepts a version 2 observation only in the caller's own name, and
+  only its reviewer may correct it (`canCorrectCoding`). In the demo the
+  reviewer is `DEMO_REVIEWER_CODE` (`RA-01`). A membership without a
+  researcher code cannot record observations.
+- **Version 1 (Phase 11) is kept as recorded**: `assisted` as a direction,
+  `startCaptured`, `assistance` and `reviewedAt` `null`. It is shown and
+  derived, never corrected in place.
+- **Raw data only.** `not_reviewed` is not stored (a condition without an
+  active coding is "not reviewed", `summarizePageTurnCoding`), and
+  `hebrew_consistent` is never stored.
+- **The agreed first-turn code** (`firstTurnOf`) maps an observation onto the
+  codes of the specification: assistance `assisted` (or a version 1 `assisted`)
+  → `assisted`; `no_turn` and `unclear` → themselves; a visible direction with
+  assistance `unknown` → `unclear`; otherwise the direction. `not_reviewed` is
+  the absence of an observation.
+- **The convention is versioned.** `deriveHebrewConsistent` maps
+  `left_to_right` → 1 and `right_to_left` → 0 under conventions 1 and 2
+  (identical), everything else → missing, and an assisted or
+  unknown-independence observation → missing. An unknown version derives
+  nothing. The per-observation value is shown in the participant card as "not
+  for analysis"; the analysis value exists only for an approved observation
+  (see "H3 adjudication").
+- **Several observations are kept side by side**: per clip, per session and
+  per reviewer. The queue panel lists all observations of the condition in clip
+  order; the application never chooses, merges or votes between them.
+- **Only the fictional-script condition is observed.** The queue shows the
+  observation panel only for a clip classified to that condition; the
+  participant card offers manual entry without a player.
+- **Archived, never deleted.** An archived observation keeps `archivedOn`,
+  stays in the dataset and in backups, and is no longer active. In the database
+  only administrators archive. The condition and the coding version cannot
+  change after creation.
+- Reclassifying a recording after it was observed is not blocked; it is
+  reported by `validateDataset` (`page_turn_recording_mismatch`), like an
+  observation of a condition that is not the fictional-script one
   (`page_turn_condition_mismatch`).
+
+### H3 adjudication (Phase 10C)
+
+The child is the statistical unit, so several clips, sessions or reviewers
+never create several outcomes. `services/h3Assessment.ts` computes one outcome
+per child; `services/h3DecisionEditing.ts` builds decisions;
+`components/h3/` renders the "הכרעת H3" tab of the recordings page.
+
+- **Chronology.** A child's observations are ordered by session number, then by
+  the clip's position among the clips of the condition by the `recordedAt`
+  instant, then by video time – **never by identifier**. A clip without a start
+  time has no position.
+- **Flags** (`H3Flag`) mark cases the application never decides itself:
+  `assisted_first_action` (the first observed action was assisted and later
+  observations exist), `start_not_captured` (start `no` or `unknown`; also
+  every version 1 observation), `chronology_uncertain` (several clips and a
+  clip without a start time, or an observation without a clip), `later_clip`
+  (the observation is not in the first clip), `non_standard_presentation`
+  (not presented open at the middle, or not documented),
+  `multiple_sessions`, `conflicting_observations` (observations differ in clip,
+  direction, assistance, start or presentation; a different video time alone is
+  not a conflict) and `multiple_decisions`.
+- **Decision.** `H3Decision` holds at most one active decision per child:
+  `approved` with the selected `codingId`, or `excluded` without one. A reason
+  code (`H3DecisionReason`) is required for an exclusion and for approving when
+  any flag applies. Nothing is preselected, even for a single observation. The
+  decider is the signed-in member and `decidedAt` is set at save time (by the
+  database). A decision changes no observation.
+- **Outcome** (`H3Outcome`): `eligible` only for an explicitly approved, active
+  observation whose first-turn code is `left_to_right` or `right_to_left`,
+  with a reason when flagged and no observation reviewed after the decision;
+  then `first_turn` and `hebrew_consistent` (1 or 0) and the convention version.
+  Otherwise `excluded` with a reason (`H3ExclusionReason`): `not_reviewed`,
+  `pending_approval` (an unflagged observation awaits explicit approval),
+  `needs_adjudication` (with the flags as details), `decision_outdated` (an
+  observation was reviewed or archived after the decision), `excluded_by_decision`,
+  `no_turn`, `assisted`, `unclear`, `assistance_unknown`, `unknown_convention`
+  or `withdrawn` (provisional rule, open question 30). All of them are missing,
+  never zero.
+- **Independent of everything else.** Eligibility for H3 does not depend on
+  mapping, AOI annotation, quality review or flags of any recording, on the
+  shared-reading conditions or on the CDI-III questionnaire.
+- **Archived children and caregivers** are not assessed. Archiving a decision
+  (administrators) returns the child to `pending_approval` or
+  `needs_adjudication`; the record is kept.
+- **Exports (demo only).** `buildH3Exports` writes `H3_Binomial_Test.csv`
+  (`participant_id`, `first_turn`, `hebrew_consistent`; one row per eligible
+  child) and `Exclusions.csv` (`participant_id`, `hypothesis`, `reason_code`,
+  `detail_codes`; one row per other active child) through `toCsv`: UTF-8 with
+  byte order mark, CRLF, the participant code as text exactly as stored, and
+  numeric 0/1. Neither file contains times, media, recording or record
+  identifiers, reviewer codes or the convention version. The application runs
+  no statistical test. In the database workspace export is not offered
+  (`canExport`).
 
 ### Null is not zero
 
@@ -618,14 +713,18 @@ exports, is available in the demo workspace only.
 
 ### JSON backup
 
-`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 5,
-exportedAt, dataset }`. Version 5 adds the classification review of recordings
-(`classificationStatus`, `observedStoryId`, `observedPrintedLanguage`);
-version 4 added `pageTurnCodings`; version 3 added `recordedAt` to recordings;
-version 2 added the assignee and the child and recording links of tasks.
-Versions 4 to 1 are still accepted: every recording is read as `pending` with
-no observation, versions 3 to 1 without page-turn codings, versions 2 and 1
-with `recordedAt: null`, and version 1 tasks without links. An older file that carries a newer field is
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 6,
+exportedAt, dataset }`. Version 6 adds H3 decisions (`h3Decisions`) and the
+observation fields of page-turn codings (`startCaptured`, `assistance`,
+`reviewedAt`), with the rules of migration 0010; version 5 added the
+classification review of recordings (`classificationStatus`, `observedStoryId`,
+`observedPrintedLanguage`); version 4 added `pageTurnCodings`; version 3 added
+`recordedAt` to recordings; version 2 added the assignee and the child and
+recording links of tasks. Versions 5 to 1 are still accepted: versions 5 and 4
+without decisions and with version 1 codings only (the new fields `null`),
+versions 4 to 1 with every recording `pending` and no observation, versions 3
+to 1 without page-turn codings, versions 2 and 1 with `recordedAt: null`, and
+version 1 tasks without links. An older file that carries a newer field is
 rejected (unknown key). Restoring validates the whole file against a strict Zod
 schema of the permitted model before anything is loaded:
 
@@ -661,11 +760,16 @@ condition without a recording, missing, untransferred and corrupted files, a
 failed mapping, two protocol deviations, a child without a questionnaire record,
 unknown sex and unreported exposure percentages, an undocumented session,
 cancellations, a questionnaire score of zero and scores that were not entered.
-Since Phase 11 it also contains raw page-turn codings for about 70% of the
+Since Phase 11 it also contains page-turn observations for about 70% of the
 completed sessions in which the fictional-script book was presented, including a
-condition coded by two coders with different directions and a condition without
-a page turn. The codings use a separate random sequence, so the rest of the
-demo data is unchanged.
+condition observed by two reviewers with different directions and a condition
+without a page turn. Since Phase 10C the observations use coding version 2, and
+three scripted children cover the cases that need adjudication: a start that was
+not captured, observations from two sessions, and an assisted first action
+followed by an independent turn in a later clip. Demo H3 decisions approve some
+single, unflagged observations (always the no-turn one); every flagged case
+stays undecided. The observations and decisions use separate random sequences,
+so the rest of the demo data is unchanged.
 
 All demo values – ages, durations, spread counts, questionnaire scores,
 researcher identifiers and versions – are arbitrary. They say nothing about the
@@ -771,6 +875,18 @@ These points were decided provisionally and should be confirmed:
     a condition automatically only on an exact story and printed-language
     match; and whether a test clip should also be archived (it is kept as a
     reference today).
+30. **H3 observations and adjudication (Phase 10C).** Coding version 2 and its
+    convention (identical to version 1); a missing or unknown start, any
+    presentation other than "open at the middle" and every version 1 coding
+    treated as flags that need a reasoned decision; a withdrawn child excluded
+    from H3 (`withdrawn`), even with an approved observation; differences in
+    video time alone not counted as conflicting observations; the reason-code
+    vocabulary; one active decision per child; the convention version kept on
+    screen but not in `H3_Binomial_Test.csv`; whether JASP reads the byte order
+    mark and the text identifiers as expected (not verified); and the demo
+    reviewer `RA-01`. See
+    [`research-analysis-specification.md`](research-analysis-specification.md),
+    sections 4 and 9.
 
 ## מילון נתונים
 
@@ -916,23 +1032,42 @@ These points were decided provisionally and should be confirmed:
 הציונים נשמרים כפי שהוזנו. המערכת אינה מחשבת ציונים, אינה מגדירה ציון מרבי ואינה
 כוללת נורמות או אחוזונים. ציון אפס הוא תוצאה; ציון שלא הוזן נשמר כ-`null`.
 
-### קידוד דפדוף – `PageTurnCoding`
+### תצפית דפדוף – `PageTurnCoding`
 
 | שדה                     | סוג              | חובה | תיאור                                                                                   |
 | ----------------------- | ---------------- | ---- | --------------------------------------------------------------------------------------- |
-| `id`                    | מחרוזת           | כן   | מזהה הקידוד, למשל `RL-PT-014`.                                                          |
+| `id`                    | מחרוזת           | כן   | מזהה התצפית, למשל `RL-PT-014`.                                                          |
 | `conditionId`           | מחרוזת           | כן   | תנאי הכתב המומצא של המפגש. אינו משתנה לאחר היצירה.                                      |
-| `recordingId`           | מחרוזת או `null` | לא   | ההקלטה שנצפתה; הקלטה של אותו מפגש בלבד.                                                 |
-| `direction`             | ערך מרשימה       | כן   | `left_to_right`, `right_to_left`, `no_turn`, `assisted`, `unclear`. מנקודת המבט של הילד/ה. |
+| `recordingId`           | מחרוזת או `null` | לא   | הקטע שנצפה; הקלטה של אותו מפגש בלבד.                                                    |
+| `direction`             | ערך מרשימה       | כן   | התנועה הפיזית של הגיליון מנקודת המבט של הילד/ה: `left_to_right` (מצד שמאל של הילד/ה אל צד ימין), `right_to_left`, `no_turn`, `unclear`. בגרסה 1 גם `assisted`. |
+| `assistance`            | ערך מרשימה או `null` | מגרסה 2 | `independent`, `assisted`, `unknown` – מי הפך/ה את הדף. `null` בגרסה 1.           |
+| `startCaptured`         | ערך מרשימה או `null` | מגרסה 2 | `yes`, `no`, `unknown` – האם הקטע מתעד את תחילת ההצגה. `null` בגרסה 1.            |
 | `presentedOpenAtMiddle` | ערך מרשימה       | כן   | `yes`, `no`, `unknown` – האם הספר הוגש פתוח באמצע.                                      |
-| `firstTurnTimeMs`       | מספר או `null`   | לא   | מועד הדפדוף באלפיות שנייה מתחילת ההקלטה. מחייב הקלטה; אין מועד כשלא היה דפדוף.          |
-| `coderId`               | מחרוזת           | כן   | קוד החוקר/ת שקידד/ה.                                                                    |
+| `firstTurnTimeMs`       | מספר או `null`   | לא   | זמן הנגן באלפיות שנייה מתחילת קובץ הווידאו של הקטע. אינו חותמת זמן של משקפי המעקב ואינו מדויק לרמת פריים. מחייב קטע; אין זמן כשלא היה דפדוף. |
+| `coderId`               | מחרוזת           | כן   | קוד החוקר/ת שסקר/ה. מגרסה 2: המשתמש/ת המחובר/ת בלבד.                                   |
 | `codingVersion`         | מחרוזת           | כן   | גרסת הקידוד; קובעת את המוסכמה לגזירת `hebrew_consistent`. אינה משתנה לאחר היצירה.        |
-| `codedOn`               | תאריך            | כן   | תאריך הקידוד.                                                                           |
-| `archivedOn`            | תאריך או `null`  | לא   | תאריך ההעברה לארכיון. קידוד בארכיון נשמר ואינו נספר.                                    |
+| `codedOn`               | תאריך            | כן   | תאריך הסקירה.                                                                           |
+| `reviewedAt`            | מועד או `null`   | לא   | מועד הסקירה, נקבע בשמירה (במסד – בשרת). `null` בקידודים שנרשמו לפני שלב 10C.            |
+| `archivedOn`            | תאריך או `null`  | לא   | תאריך ההעברה לארכיון. תצפית בארכיון נשמרת ואינה נספרת.                                  |
 
-"טרם קודד" אינו ערך שנשמר: זהו מצב של תנאי ללא קידוד פעיל. `hebrew_consistent`
-אינו שדה: הוא נגזר בתצוגה לפי גרסת הקידוד, ואינו נשמר.
+"טרם נסקר" אינו ערך שנשמר: זהו מצב של תנאי ללא תצפית פעילה. `hebrew_consistent`
+אינו שדה: הוא נגזר לפי גרסת הקידוד, ולניתוח רק מתצפית שאושרה בהכרעת H3.
+
+### הכרעת H3 – `H3Decision`
+
+| שדה          | סוג              | חובה | תיאור                                                                                   |
+| ------------ | ---------------- | ---- | --------------------------------------------------------------------------------------- |
+| `id`         | מחרוזת           | כן   | מזהה ההכרעה, למשל `RL-H3-003`.                                                          |
+| `childId`    | מחרוזת           | כן   | הילד/ה. לכל ילד/ה הכרעה פעילה אחת לכל היותר.                                            |
+| `outcome`    | ערך מרשימה       | כן   | `approved` – תצפית אושרה כתצפית הפרוטוקול; `excluded` – הילד/ה מוחרג/ת מ-H3.            |
+| `codingId`   | מחרוזת או `null` | באישור | התצפית שאושרה: של אותו/ה ילד/ה, בתנאי הכתב המומצא. `null` בהחרגה.                     |
+| `reason`     | ערך מרשימה או `null` | בהחרגה ובדגל | קוד הנימוק, למשל `start_verified` או `protocol_session`. אין טקסט חופשי.      |
+| `decidedBy`  | מחרוזת           | כן   | קוד החוקר/ת שהכריע/ה – המשתמש/ת המחובר/ת.                                               |
+| `decidedAt`  | מועד             | כן   | מועד ההכרעה, נקבע בשמירה (במסד – בשרת).                                                 |
+| `archivedOn` | תאריך או `null`  | לא   | תאריך ההעברה לארכיון (מנהלים בלבד). הכרעה בארכיון נשמרת ואינה פעילה.                    |
+
+הזכאות ל-H3, `first_turn` ו-`hebrew_consistent` אינם שדות: הם מחושבים מההכרעה
+ומהתצפיות, ואינם נשמרים.
 
 ### ספר סיפור – `Story`
 

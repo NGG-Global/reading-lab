@@ -1,5 +1,6 @@
 import type { RecordVersions } from './changes';
 import type { ExperimentalCondition } from './condition';
+import type { H3Decision } from './h3Decision';
 import type { PageTurnCoding } from './pageTurn';
 import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
@@ -31,6 +32,7 @@ export interface WritableRecords {
   questionnaire: Questionnaire;
   task: ResearchTask;
   pageTurnCoding: PageTurnCoding;
+  h3Decision: H3Decision;
 }
 
 export type WriteEntity = keyof WritableRecords;

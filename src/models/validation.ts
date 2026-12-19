@@ -22,7 +22,13 @@ export type ValidationErrorCode =
   /** מועד אירוע כשלא היה דפדוף. */
   | 'time_not_applicable'
   /** מועד אירוע ללא ההקלטה שממנה הוא נמדד. */
-  | 'time_requires_recording';
+  | 'time_requires_recording'
+  /** אין קוד חוקר/ת לחשבון המחובר, ולכן אי אפשר לזהות את הסוקר/ת. */
+  | 'reviewer_unknown'
+  /** תצפית שאינה עוד מתצפיות הילד/ה. */
+  | 'observation_not_available'
+  /** הכרעה שנדרש לה קוד נימוק. */
+  | 'reason_required';
 
 /** שגיאות לפי שם השדה. אובייקט ריק – הטופס תקין. */
 export type ValidationErrors = Record<string, ValidationErrorCode>;

@@ -11,10 +11,14 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * גרסה 2: משימות כוללות קישור לחוקר/ת, לנבדק/ת ולהקלטה.
  * גרסה 3: להקלטה מועד התחלה מקורי (`recordedAt`).
  * גרסה 4: קידודי הדפדוף הראשון (`pageTurnCodings`, השערה H3).
- * קבצים בגרסאות 1–3 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
- * ללא מועד התחלה (`null`), וללא קידודי דפדוף – דבר אינו מנוחש.
+ * גרסה 5: סקירת הסיווג של הקלטות (שלב 10B.1).
+ * גרסה 6: תצפית דפדוף בגרסת קידוד 2 (תחילת ההצגה, סיוע, מועד סקירה) והכרעות H3
+ * (`h3Decisions`, שלב 10C).
+ * קבצים בגרסאות 1–5 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
+ * ללא מועד התחלה (`null`), הקלטות עד גרסה 4 ממתינות לסיווג, קידודים עד גרסה 5 בלי
+ * השדות החדשים (`null`) ובלי הכרעות H3 – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 5;
+export const BACKUP_SCHEMA_VERSION = 6;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -212,7 +216,14 @@ const linkedTaskSchema = z.strictObject({
   recordingId: z.nullable(id),
 });
 
-const pageTurnCodingSchema = z.strictObject({
+/** מועד ב-RFC 3339 שקיים בלוח השנה. */
+const instant = z
+  .string()
+  .max(40)
+  .regex(RECORDED_AT_PATTERN)
+  .refine((value) => recordedAtInstant(value) !== null);
+
+const pageTurnCodingBase = {
   id,
   conditionId: id,
   recordingId: z.nullable(id),
@@ -223,11 +234,70 @@ const pageTurnCodingSchema = z.strictObject({
   codingVersion: z.string().min(1).max(20),
   codedOn: isoDate,
   archivedOn: z.nullable(isoDate),
-});
+};
+
+/**
+ * קידוד בגרסה 6 של הגיבוי. הכלל של מיגרציה 0010 נבדק גם כאן: מגרסת קידוד 2 יש
+ * תיעוד של תחילת ההצגה ושל הסיוע, והכיוון הוא פיזי בלבד (לא `assisted`).
+ */
+const pageTurnCodingSchema = z
+  .strictObject({
+    ...pageTurnCodingBase,
+    startCaptured: z.nullable(z.enum(['yes', 'no', 'unknown'])),
+    assistance: z.nullable(z.enum(['independent', 'assisted', 'unknown'])),
+    reviewedAt: z.nullable(instant),
+  })
+  .refine(
+    (coding) =>
+      coding.codingVersion === '1' ||
+      (coding.startCaptured !== null && coding.assistance !== null && coding.direction !== 'assisted'),
+  );
+
+/** קידוד בגרסאות 4–5 של הגיבוי: גרסת קידוד 1, ללא השדות של 10C (`null`). */
+const pageTurnCodingSchemaV4 = z
+  .strictObject(pageTurnCodingBase)
+  .transform((coding) => ({ ...coding, startCaptured: null, assistance: null, reviewedAt: null }));
+
+/** הכרעת H3. הכללים של מיגרציה 0010: אישור מצביע על תצפית, החרגה – עם נימוק ובלי תצפית. */
+const h3DecisionSchema = z
+  .strictObject({
+    id,
+    childId: id,
+    outcome: z.enum(['approved', 'excluded']),
+    codingId: z.nullable(id),
+    reason: z.nullable(
+      z.enum([
+        'first_observed_turn',
+        'start_verified',
+        'presentation_verified',
+        'first_independent_after_assisted',
+        'consensus_review',
+        'protocol_session',
+        'protocol_deviation',
+        'video_insufficient',
+        'other',
+      ]),
+    ),
+    decidedBy: id,
+    decidedAt: instant,
+    archivedOn: z.nullable(isoDate),
+  })
+  .refine((decision) =>
+    decision.outcome === 'approved'
+      ? decision.codingId !== null
+      : decision.codingId === null && decision.reason !== null,
+  );
 
 /** גרסאות 1–3 אינן כוללות קידודי דפדוף: בשחזור הרשימה ריקה. */
-function withoutCodings<T extends object>(dataset: T): T & { pageTurnCodings: [] } {
-  return { ...dataset, pageTurnCodings: [] };
+function withoutCodings<T extends object>(
+  dataset: T,
+): T & { pageTurnCodings: []; h3Decisions: [] } {
+  return { ...dataset, pageTurnCodings: [], h3Decisions: [] };
+}
+
+/** גרסאות 4–5 אינן כוללות הכרעות H3: בשחזור הרשימה ריקה. */
+function withoutDecisions<T extends object>(dataset: T): T & { h3Decisions: [] } {
+  return { ...dataset, h3Decisions: [] };
 }
 
 const datasetSchema = z.strictObject({
@@ -235,15 +305,28 @@ const datasetSchema = z.strictObject({
   recordings: z.array(recordingSchema),
   tasks: z.array(linkedTaskSchema),
   pageTurnCodings: z.array(pageTurnCodingSchema),
+  h3Decisions: z.array(h3DecisionSchema),
 }) satisfies z.ZodType<StudyDataset, unknown>;
 
+/** גרסה 5: קידודים בגרסת קידוד 1 בלבד, ללא הכרעות H3. */
+const datasetSchemaV5 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchema),
+    tasks: z.array(linkedTaskSchema),
+    pageTurnCodings: z.array(pageTurnCodingSchemaV4),
+  })
+  .transform(withoutDecisions) satisfies z.ZodType<StudyDataset, unknown>;
+
 /** גרסה 4: הקלטות ללא סקירת סיווג. */
-const datasetSchemaV4 = z.strictObject({
-  ...datasetFields,
-  recordings: z.array(recordingSchemaV3),
-  tasks: z.array(linkedTaskSchema),
-  pageTurnCodings: z.array(pageTurnCodingSchema),
-}) satisfies z.ZodType<StudyDataset, unknown>;
+const datasetSchemaV4 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchemaV3),
+    tasks: z.array(linkedTaskSchema),
+    pageTurnCodings: z.array(pageTurnCodingSchemaV4),
+  })
+  .transform(withoutDecisions) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 3: ללא קידודי דפדוף. */
 const datasetSchemaV3 = z
@@ -284,6 +367,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV5 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(5),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV5,
 });
 
 const backupSchemaV4 = z.strictObject({
@@ -381,6 +471,7 @@ export function parseBackup(text: string): BackupParseResult {
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
   const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
     [BACKUP_SCHEMA_VERSION, backupSchema],
+    [5, backupSchemaV5],
     [4, backupSchemaV4],
     [3, backupSchemaV3],
     [2, backupSchemaV2],

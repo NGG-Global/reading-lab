@@ -1,5 +1,6 @@
 import type { DataOrigin, IsoDate, ParticipationStatus } from './common';
 import type { ExperimentalCondition } from './condition';
+import type { H3Decision } from './h3Decision';
 import type { PageTurnCoding } from './pageTurn';
 import type { Participant } from './participant';
 import type { ConditionType, Story } from './protocol';
@@ -23,6 +24,8 @@ export interface StudyDataset {
   tasks: ResearchTask[];
   /** קידודי הדפדוף הראשון (H3), כולל קידודים שהועברו לארכיון. */
   pageTurnCodings: PageTurnCoding[];
+  /** הכרעות H3 לכל ילד/ה, כולל הכרעות שהועברו לארכיון. */
+  h3Decisions: H3Decision[];
 }
 
 /**
@@ -128,6 +131,8 @@ export type DataIssueCode =
   | 'page_turn_condition_mismatch'
   /** קידוד דפדוף שההקלטה שלו אינה מסווגת לתנאי שקודד. */
   | 'page_turn_recording_mismatch'
+  /** הכרעת H3 שמאשרת תצפית של ילד/ה אחר/ת, או של תנאי שאינו הכתב המומצא. */
+  | 'h3_decision_coding_mismatch'
   | 'invalid_value'
   | 'inconsistent_status';
 
@@ -139,7 +144,8 @@ export type DataEntity =
   | 'recording'
   | 'questionnaire'
   | 'task'
-  | 'page_turn_coding';
+  | 'page_turn_coding'
+  | 'h3_decision';
 
 export interface DataIssue {
   code: DataIssueCode;

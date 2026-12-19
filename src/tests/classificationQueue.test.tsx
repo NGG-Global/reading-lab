@@ -528,3 +528,190 @@ describe('the queue in the shared database', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('page-turn observation in the queue (Phase 10C)', () => {
+  const PANEL = 'תצפית הדפדוף הראשון בספר הכתב המומצא (H3)';
+  const DIRECTION = 'תנועת הגיליון בפעולה הראשונה, מנקודת המבט של הילד/ה';
+
+  function observationPanel(): HTMLElement {
+    return screen.getByRole('region', { name: PANEL });
+  }
+
+  async function choose(view: { user: DemoView['user'] }, legend: string, label: string) {
+    const radio = within(within(observationPanel()).getByRole('group', { name: legend }))
+      .getAllByRole('radio')
+      .find((candidate) => candidate.closest('label')?.textContent.startsWith(label));
+    if (!radio) throw new Error(`no choice "${label}" in "${legend}"`);
+    await view.user.click(radio);
+  }
+
+  async function classifyFictional(view: { user: DemoView['user'] }) {
+    await classifyAs(view, 'הספר בכתב המומצא');
+    await view.user.click(screen.getByRole('button', { name: 'שמירה והמשך לתצפית הדפדוף' }));
+    await screen.findByText(/הסיווג נשמר\. הקטע סווג לתנאי הכתב המומצא/);
+  }
+
+  it('shows the panel only for the fictional-script condition, and stays on the clip after classifying it', async () => {
+    const view = await openDemoQueue();
+    expect(screen.queryByRole('region', { name: PANEL })).not.toBeInTheDocument();
+    await classifyAs(view, 'לא משנה מה · מודפס בעברית');
+    expect(screen.getByRole('button', { name: 'שמירה ומעבר לבאה' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: PANEL })).not.toBeInTheDocument();
+
+    await classifyFictional(view);
+    expect(await stored(view.repository, 'R-Z')).toMatchObject({
+      classificationStatus: 'verified',
+      conditionId: 'S-27:fictional_script',
+    });
+    // הקטע נשאר מוצג לרישום התצפית, אף שאינו עוד בתור הממתינות.
+    expect(reviewHeading()).toBe('נבדק 027 · מפגש 1 · קטע 1 מתוך 5');
+    expect(within(observationPanel()).getByText('טרם נרשמה תצפית בתנאי זה.')).toBeInTheDocument();
+    expect(within(observationPanel()).getByText(/R-Z/)).toBeInTheDocument();
+
+    await view.user.click(screen.getByRole('button', { name: 'מעבר לקטע הבא' }));
+    // הקטע הבא בסדר הצילום, כמו בשמירה של תנאי אחר.
+    expect(reviewHeading()).toBe('נבדק 027 · מפגש 1 · קטע 2 מתוך 5');
+    expect(screen.queryByRole('region', { name: PANEL })).not.toBeInTheDocument();
+  });
+
+  it('captures the paused player time only for a confirmed video, allows correcting it, and saves no media', async () => {
+    const view = await openDemoQueue();
+    await classifyFictional(view);
+    const capture = within(observationPanel()).getByRole('button', { name: 'קליטת הזמן מהנגן המושהה' });
+    expect(capture).toBeDisabled();
+    expect(within(observationPanel()).getByText(/הקליטה זמינה כשהווידאו אושר כשייך לקטע/)).toBeInTheDocument();
+    expect(within(observationPanel()).getByText(/אינו חותמת הזמן של משקפי המעקב, ואינו מדויק לרמת פריים/)).toBeInTheDocument();
+
+    await chooseVideo(view, 'synthetic-027-clip1.mp4', 40);
+    fireEvent.change(screen.getByRole('slider', { name: 'מיקום בווידאו' }), { target: { value: '12.5' } });
+    // הווידאו טרם אושר כשייך לקטע: אין קליטה, והשמירה חסומה.
+    expect(capture).toBeDisabled();
+    await view.user.click(screen.getByRole('checkbox', { name: /אישרתי שהווידאו שנבחר הוא של ההקלטה R-Z/ }));
+    expect(capture).toBeEnabled();
+
+    // בזמן ניגון אין קליטה: הזמן נקלט מנגן מושהה בלבד.
+    await view.user.click(screen.getByRole('button', { name: 'הפעלה' }));
+    expect(capture).toBeDisabled();
+    await view.user.click(screen.getByRole('button', { name: 'השהיה' }));
+    await view.user.click(capture);
+    const time = within(observationPanel()).getByRole('textbox', { name: 'זמן הפעולה בווידאו (לא חובה)' });
+    expect(time).toHaveValue('0:12.500');
+    expect(within(observationPanel()).getByText(/הזמן נקלט מהנגן, ואפשר לתקן אותו ידנית/)).toBeInTheDocument();
+    await view.user.clear(time);
+    await view.user.type(time, '0:12.4');
+
+    await choose(view, DIRECTION, 'הדף עבר מצד ימין של הילד/ה אל צד שמאל');
+    await choose(view, 'מי הפך/ה את הדף', 'הילד/ה הפך/ה את הדף לבד');
+    await choose(view, 'האם הקטע מתעד את תחילת ההצגה של הספר?', 'כן');
+    await choose(view, 'האם הספר הוגש לילד/ה פתוח באמצע?', 'כן');
+    await view.user.click(within(observationPanel()).getByRole('button', { name: 'שמירת התצפית' }));
+
+    await waitFor(async () => {
+      expect((await view.repository.getDataset())?.pageTurnCodings).toEqual([
+        expect.objectContaining({
+          conditionId: 'S-27:fictional_script',
+          recordingId: 'R-Z',
+          direction: 'right_to_left',
+          assistance: 'independent',
+          startCaptured: 'yes',
+          presentedOpenAtMiddle: 'yes',
+          firstTurnTimeMs: 12_400,
+          coderId: 'RA-01',
+          codingVersion: '2',
+        }),
+      ]);
+    });
+    // אחרי השמירה התצפית מוצגת ואפשר לתקן אותה.
+    expect(within(observationPanel()).getByText('תיקון התצפית שלך בקטע זה')).toBeInTheDocument();
+    expect(within(observationPanel()).getByRole('button', { name: 'שמירת התיקון' })).toBeDisabled();
+    const saved = JSON.stringify(await view.repository.getDataset());
+    expect(saved).not.toMatch(/synthetic-027|blob:|scene video/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the observations of every clip of the condition, in clip order', async () => {
+    const view = await openDemoQueue();
+    await classifyFictional(view);
+    await choose(view, DIRECTION, 'לא היה דפדוף בקטע');
+    await view.user.click(within(observationPanel()).getByRole('button', { name: 'שמירת התצפית' }));
+    await within(observationPanel()).findByText('תיקון התצפית שלך בקטע זה');
+
+    await view.user.click(screen.getByRole('button', { name: 'מעבר לקטע הבא' }));
+    await classifyFictional(view);
+    const panel = observationPanel();
+    expect(within(panel).getByText('תצפיות בתנאי זה (1), לפי סדר הקטעים')).toBeInTheDocument();
+    expect(within(panel).getByText('בקטע אחר של התנאי')).toBeInTheDocument();
+    expect(within(panel).getByText(/קטע 1 מתוך 2 בתנאי/)).toBeInTheDocument();
+    expect(within(panel).getByText('רישום תצפית בקטע זה')).toBeInTheDocument();
+
+    await choose(view, DIRECTION, 'הדף עבר מצד שמאל של הילד/ה אל צד ימין');
+    await choose(view, 'מי הפך/ה את הדף', 'הילד/ה הפך/ה את הדף לבד');
+    await view.user.click(within(panel).getByRole('button', { name: 'שמירת התצפית' }));
+    await waitFor(() => {
+      expect(within(observationPanel()).getByText('תצפיות בתנאי זה (2), לפי סדר הקטעים')).toBeInTheDocument();
+    });
+    // שתי התצפיות נשמרות כפי שנרשמו; התור אינו מכריע ביניהן.
+    const codings = (await view.repository.getDataset())?.pageTurnCodings ?? [];
+    expect(codings.map((coding) => [coding.recordingId, coding.direction])).toEqual([
+      ['R-Z', 'no_turn'],
+      ['R-Y', 'left_to_right'],
+    ]);
+    expect((await view.repository.getDataset())?.h3Decisions).toEqual([]);
+  });
+
+  it('warns before leaving an unsaved observation', async () => {
+    const view = await openDemoQueue();
+    await classifyFictional(view);
+    await choose(view, DIRECTION, 'לא היה דפדוף בקטע');
+    await view.user.click(screen.getByRole('button', { name: 'מעבר לקטע הבא' }));
+    expect(screen.getByRole('dialog', { name: 'יש שינויים שלא נשמרו' })).toBeInTheDocument();
+    await view.user.click(screen.getByRole('button', { name: 'המשך עריכה' }));
+    expect(within(observationPanel()).getByRole('button', { name: 'שמירת התצפית' })).toBeEnabled();
+  });
+
+  it('shows the observations to a viewer without a form', async () => {
+    const auth = new FakeAuthRepository();
+    auth.memberships = [membershipIn(STUDY_A, { role: 'viewer' })];
+    const dataset = (): StudyDataset => {
+      const base = queueDataset();
+      return {
+        ...base,
+        recordings: base.recordings.map((entry) =>
+          entry.id === 'R-Z'
+            ? { ...entry, classificationStatus: 'verified', conditionId: 'S-27:fictional_script' }
+            : entry,
+        ),
+        pageTurnCodings: [
+          {
+            id: 'RL-PT-001',
+            conditionId: 'S-27:fictional_script',
+            recordingId: 'R-Z',
+            direction: 'left_to_right',
+            presentedOpenAtMiddle: 'yes',
+            firstTurnTimeMs: 4_200,
+            startCaptured: 'yes',
+            assistance: 'independent',
+            coderId: 'RA-02',
+            codingVersion: '2',
+            codedOn: '2026-12-16',
+            reviewedAt: '2026-12-16T09:00:00.000Z',
+            archivedOn: null,
+          },
+        ],
+      };
+    };
+    const view = renderDatabaseApp({ auth, route: '/recordings', dataset });
+    await signIn(view);
+    await screen.findByRole('region', { name: 'טבלת ההקלטות' });
+    await openQueue(view);
+    const statuses = screen.getByRole('group', { name: 'סטטוס הסיווג המוצג' });
+    await view.user.click(within(statuses).getByRole('button', { name: /סווגה ואומתה/ }));
+    await selectClip(view, 'R-Z');
+    const panel = observationPanel();
+    expect(within(panel).getByText('בקטע המוצג')).toBeInTheDocument();
+    expect(within(panel).getByText('0:04.200')).toBeInTheDocument();
+    expect(within(panel).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /שמירת/ })).not.toBeInTheDocument();
+  });
+});
