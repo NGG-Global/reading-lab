@@ -29,6 +29,12 @@ the schema implements is described in [`data-model.md`](data-model.md).
   The connection test runs in a Supabase Edge Function and reads the database
   with the caller's JWT under the existing policies; it adds no table, policy,
   grant or function to the database.
+- **Phase 10A records the recording start and manual classification**
+  (migration 0007; see [below](#recording-start-and-classification-migration-0007)).
+  Two Edge Functions discover recordings of the authorized Pupil Cloud project
+  and save references through `save_study_changes` with the caller's JWT; they
+  add no table, policy, grant or function to the database. Synchronisation
+  refuses a study whose `data_origin` is not `study`.
 - **Synthetic data only.** Every study is created with `data_origin =
   'synthetic'`, and the API cannot change that value. Real research data requires
   the security and ethics review named in `CLAUDE.md`.
@@ -44,7 +50,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0005_recording_quality_flags.sql` | Five further quality flags in the `recordings.quality_flags` check constraint |
 | `supabase/migrations/0006_unique_pupil_recording_ids.sql` | Unique non-null Pupil Cloud recording identifier per study (non-archived references, case-insensitive) |
 | `supabase/preflight/0006_duplicate_pupil_recording_ids.sql` | Read-only query that lists the identifiers that would block 0006. Not a migration and not part of `setup.sql` |
-| `supabase/setup.sql` | The six migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0007_recording_start_and_classification.sql` | `recordings.recorded_at`; `save_study_changes` writes `recorded_at` on create and the condition (manual classification) on every recording update |
+| `supabase/setup.sql` | The seven migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -180,9 +187,10 @@ A reference with statuses; no media is stored.
 | Column | Notes |
 | ------ | ----- |
 | `session_id` | Required |
-| `condition_id` | Optional; must be a condition **of the same session**. Several recordings may share one condition |
+| `condition_id` | Optional; must be a condition **of the same session**. Several recordings may share one condition. `NULL` = awaiting book classification (Phase 10A), a valid state |
 | `pupil_cloud_recording_id` | Optional text; unique per study among non-archived references, ignoring letter case (0006) |
 | `duration_seconds` | `numeric(9,3)`, nullable |
+| `recorded_at` | `timestamptz`, nullable (0007): start of the recording as reported by Pupil Cloud; written on create, never changed by `save_study_changes` |
 | `availability` | `available`, `pending_transfer`, `missing`, `corrupted` |
 | `quality_review` | `not_reviewed`, `approved`, `requires_review`, `unusable` |
 | `mapping_status` | `not_started`, `in_progress`, `completed`, `failed`, `not_applicable` |
@@ -443,6 +451,24 @@ create unique index recordings_pupil_cloud_recording_unique
   checks the preflight output, and confirms that 0006 then fails and changes
   nothing.
 
+## Recording start and classification (migration 0007)
+
+- `recordings.recorded_at timestamptz` – the original start time from Pupil
+  Cloud, `NULL` when not known. Written when a reference is created; an update
+  through `save_study_changes` never changes it. Local experiment dates are
+  derived from it in `Asia/Jerusalem` by the application and the Edge Function;
+  the database stores the instant only.
+- `save_study_changes` (same signature, same security model as 0004): a
+  recording `create` also writes `recorded_at`; a recording `update` also writes
+  `condition_id` and **must** state it (`NULL` is a valid answer); an update
+  without the key raises `22023`, so a client cannot clear a classification by
+  omission. The composite foreign key `(study_id, session_id, condition_id)`
+  keeps the condition in the recording's own session (`23503` otherwise).
+- No table, policy or grant is added, and no existing row is changed.
+- **Deployment order:** run 0007 before publishing a Phase 10A frontend, which
+  selects `recorded_at`.
+- Tests: `rls-tests.sql` 1100–1112.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -462,6 +488,8 @@ The read path is implemented in `src/repositories/supabaseRows.ts`
 | `ExperimentalCondition.type` | `condition_type` |
 | `ExperimentalCondition.storyId` (catalogue key) | `story_id` → `stories.code` |
 | `Recording.pupilCloudId` | `pupil_cloud_recording_id` |
+| `Recording.recordedAt` | `recorded_at` |
+| `Recording.conditionId` (`null` = awaiting classification) | `condition_id` |
 | `Recording.mapping`, `aoiAnnotation` | `mapping_status`, `aoi_status` |
 | `Questionnaire.childId`, `type`, `version` | `participant_id`, `questionnaire_type`, `questionnaire_version` |
 | `ResearchTask` | `tasks` (+ optional assignee, participant and recording links) |
@@ -488,14 +516,15 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 201 tests in eleven groups: installation
+`supabase/tests/rls-tests.sql` holds 223 tests in eleven groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
 `save_study_changes` (roles, suspended and anonymous members, cross-study
 identifiers, version conflicts, rollback of a failing call, condition
 initialisation, archive rules, server-managed columns, the extended quality
-flag vocabulary). Each test runs with the database role and JWT
+flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
+manual classification). Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 

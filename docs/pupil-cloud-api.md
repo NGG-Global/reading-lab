@@ -1,4 +1,4 @@
-# Pupil Cloud API – capability matrix (Phase 9C)
+# Pupil Cloud API – capability matrix (Phases 9C and 10A)
 
 This document records what the official Pupil Cloud API documents, as checked on
 **18 December 2026**, and what the project uses. It is the basis for the
@@ -292,28 +292,55 @@ deleted and is named exactly `daniel test`; and the **number** of
 `recording_ids`. Names, user identifiers, dates and the identifiers themselves
 are not returned to the browser. Details: `docs/pupil-connection-test.md`.
 
-## 5. Design for later recording discovery (not implemented)
+## 5. Recording discovery and synchronisation (Phase 10A)
 
-Recording discovery and synchronisation stay disabled in 9C. When they are
-designed, the documented endpoints allow a project-scoped path that never reads
-unrelated recordings:
+Implemented in `pupil-discover-recordings` and `pupil-sync-recordings`
+(`supabase/functions/_shared/discovery.ts`, `synchronization.ts`,
+`recordingReader.ts`, `recordingMetadata.ts`, `integrationScope.ts`). Every
+request uses `GET` on the fixed origin, with the same limits as the connection
+test (bounded timeout, 1 MiB response cap, no redirects, no automatic retry).
+The workspace recordings listing is never called.
 
-1. Read the project through `/workspaces/{ws}/projects/{pid}` (as the
-   connection test does) and keep its `recording_ids`.
-2. Optionally read `/workspaces/{ws}/projects/{pid}/recordings/`; every item
-   must carry `project_id = {pid}` and a `recording_id` that is in the project's
-   `recording_ids`, otherwise the whole listing is rejected
-   (`selectProjectRecordingIds`).
-3. Read each recording individually through
-   `/workspaces/{ws}/recordings/{rid}` **only for identifiers from step 1**, and
-   reject it unless `id` and `workspace_id` match (`checkRecordingDetail`).
-4. Return an allowlisted subset of fields (identifier, `recorded_at`,
-   `duration_ns`, and the participant code and condition once their source is
-   agreed), never names, files, URLs or thumbnails.
+| Step | Endpoint (specification) | What is kept |
+| ---- | ------------------------ | ------------ |
+| 1. Scope | `GET /workspaces/{ws}/projects/{pid}` | Identifier and name check (`daniel test`), the project's `recording_ids` (at most 2,000) |
+| 2. Recording | `GET /workspaces/{ws}/recordings/{rid}`, only for an identifier from step 1 | `id` and `workspace_id` must match; `recorded_at` (RFC 3339 with offset, kept as sent), `duration_ns` (integer, converted to seconds, rounded to milliseconds), `wearer_id`, processing from `gazepipeline_status` (`done`, `processing`/`queued`, `error`) or `is_processed`, availability from `trashed_at` and `is_uploaded` |
+| 3. Wearer | `GET /workspaces/{ws}/wearers/{wid}`, once per wearer per request (per-request cache) | `id` must match; `name` is kept only if it is a participant code (below); otherwise it is discarded and never returned |
 
-These checks exist as tested helpers in
-`supabase/functions/_shared/recordingScope.ts`. They are deliberately **not**
-part of the deployed function.
+The recording's `name`, files, URLs, thumbnails, template data, device details,
+gaze, fixations and wearer photographs are never read. The project-scoped
+listing `GET /workspaces/{ws}/projects/{pid}/recordings/` is checked by a
+tested helper (`projectRecordingListing.ts`) but not called: the project's
+`recording_ids` give the same scope with one request less.
+
+**Participant code.** The wearer name exactly as entered (no trimming, no case
+folding, leading zeros kept), accepted only when it matches
+`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` – the database rule for participant codes –
+and contains at least one digit. The digit rule keeps personal names out of
+every response; it is an assumption to confirm with the team.
+
+**Local date and time.** Derived from `recorded_at` in `Asia/Jerusalem`
+(`Intl.DateTimeFormat`), so a recording that starts at 00:30 local time belongs
+to that local date even when the UTC date is the previous day. The original
+`recorded_at` is stored unchanged (`recordings.recorded_at`, migration 0007).
+
+**Discovery.** One batch of 20 recordings per request, at most 4 parallel
+Pupil requests, a 30-second budget per request. A batch stopped by `429` or by
+the budget is returned as `partial` with the position to resume from and, when
+Pupil Cloud sent one, `Retry-After`; recordings not read are reported as
+`not_attempted`, never dropped. A fingerprint of the project's identifier list
+lets the browser detect a listing that changed between batches. Requests per
+batch: 1 (scope) + up to 20 (recordings) + one per distinct wearer.
+
+**Synchronisation.** The browser sends only which recordings go to which
+participant and session (`{ studyId, participants, sessions, recordings }`, at
+most 25 of each, 16 KiB). The server repeats steps 1–3 for those recordings,
+refuses any recording outside the project, whose wearer code differs from the
+participant, or whose local date differs from the session, and saves through
+`public.save_study_changes` with the caller's JWT (one transaction). A study
+not classified `study` is refused before any Pupil request.
+
+Nothing is created, changed or deleted in Pupil Cloud; nothing is downloaded.
 
 ## 6. Questions to confirm with Pupil Labs before live use
 
@@ -325,5 +352,9 @@ part of the deployed function.
    whether a read-only token can be issued.
 5. The purpose of the `workspace-id` security scheme.
 6. Whether the AOI geometry endpoint used by `aois_module` is supported.
-7. Where the lab records the participant code and the condition for a
-   recording (wearer, recording name, template, events).
+7. ~~Where the lab records the participant code and the condition.~~ Decided
+   for Phase 10A: the participant code is the wearer name; the condition is not
+   recorded in Pupil Cloud and is classified manually in the application.
+8. Whether a wearer can be shared across workspaces, and whether wearer names
+   are unique within a workspace (the application flags a code that appears
+   under several wearers for manual review).

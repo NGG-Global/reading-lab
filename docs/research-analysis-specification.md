@@ -1,0 +1,220 @@
+# Research analysis specification
+
+**Status.** Requirements recorded at the request of the research team during
+Phase 10A. **Nothing in this document is implemented.** It is binding for the
+design of every later phase that touches fixations, annotations, derived
+metrics, eligibility or analysis exports. Where it needs a decision that has
+not been made, it says so (section 9); those gaps must be closed in writing
+before the corresponding feature is built.
+
+The application does not perform inferential statistics. Its purpose is to
+prepare **clean, traceable, research-ready datasets** for analysis in **JASP**
+(and, equally, R or Python). Statistical tests are run outside the application.
+
+## 1. Rules that apply to every hypothesis
+
+1. **The participant (the child) is the statistical unit.** Fixations, spreads
+   and recordings are nested within participants and are never treated as
+   independent observations or as participants.
+2. **Four separate layers**, stored and exported separately, never merged into
+   one value:
+   | Layer | Examples | Who produces it |
+   | ----- | -------- | --------------- |
+   | Raw data | Fixations with start, duration and AOI hit; recording metadata | Pupil Cloud exports (by a reviewed import) |
+   | Human annotations | Spread segments, AOI definitions, page-turn coding, quality review | Researchers, with coder ID and version |
+   | Derived metrics | `pa_he`, `pa_en`, `pa_mean`, `hebrew_consistent` | Pure, tested functions over the two layers above |
+   | Analysis eligibility | `eligible_h1`, `eligible_h2`, `eligible_h3` with a reason | Explicit rules, and researcher decisions where the rule asks for one |
+3. **Separate eligibility per hypothesis.** A participant excluded from H1 may
+   still be eligible for H2 or H3, and the reverse. Missing data in one
+   condition never removes a participant from the whole study.
+4. **Missing is not zero.** A value that cannot be computed is missing (empty
+   cell), never `0`. This continues the existing rule of the data model
+   ("Null is not zero").
+5. **Provenance is preserved** for every derived value: measurement units, the
+   source recording IDs (internal and Pupil Cloud), the reference image
+   version, the AOI version, and for human coding the coder ID (researcher
+   code), the coding version and when it was coded.
+6. **Nothing is invented or corrected silently.** No imputation, no
+   residualisation, no automatic outlier removal, no scoring rules or norms that
+   the research team has not specified in writing.
+
+## 2. H1 – Print attention across writing systems
+
+**Test (in JASP):** Paired Samples t-test of `pa_he` against `pa_en`.
+
+For each participant and each condition (Hebrew book, English book):
+
+```
+PA_HE = text_fixation_ms_he / (text_fixation_ms_he + illustration_fixation_ms_he)
+PA_EN = text_fixation_ms_en / (text_fixation_ms_en + illustration_fixation_ms_en)
+```
+
+- `text_fixation_ms_*` and `illustration_fixation_ms_*` are **sums of valid
+  fixation durations in milliseconds**, aggregated across **all approved,
+  non-overlapping spreads and recording segments** of that condition, **before**
+  the ratio is calculated.
+- **Do not average per-spread percentages.** A spread with long looking must
+  weigh more than a short one; averaging ratios would weigh them equally.
+- If the denominator (`text + illustration`) is **0**, the ratio is **missing**.
+- If illustration fixations exist (> 0) and print fixations are 0, the ratio is
+  **0** (a real observed zero, not missing).
+- Several recordings of one condition (a restarted recording) contribute their
+  approved, non-overlapping segments to the same sums; no segment is counted
+  twice.
+- Export: one row per participant with `pa_he` and `pa_en` (and the sums they
+  were computed from, for traceability).
+
+## 3. H2 – Language development and print attention
+
+**Test (in JASP):** Multiple Linear Regression, controlling for chronological
+age.
+
+- **Dependent variable:** `pa_mean = (pa_he + pa_en) / 2`.
+- **Predictors:**
+  - CDI-III expressive vocabulary **raw** score – subject to confirmation of the
+    Hebrew questionnaire scoring protocol. Today the model stores the raw values
+    as entered (`Questionnaire.vocabularyScore`, `grammaticalComplexityScore`,
+    `languageUseScore`); which of them is the "expressive vocabulary" score, and
+    how it is obtained, must be confirmed (section 9).
+  - Age in months at the experiment date. Today this is
+    `Session.ageMonths`, entered by the researcher; no birth date is stored, by
+    design (privacy rule 2). The exported age is that value, unchanged.
+- **Preserve the original age variable.** Do not centre, standardise or
+  residualise any variable automatically; the analyst does that in JASP if
+  needed.
+- **Do not invent questionnaire scoring rules.** The existing rule stands:
+  CDI-III scores are raw values as entered, with no norms, percentiles or
+  maximum scores.
+
+## 4. H3 – First independent page-turn direction
+
+**Test (in JASP):** Exact Binomial Test of `hebrew_consistent` against
+probability 0.5.
+
+The researcher manually codes, in the video of the **fictional-script book**
+(`fictional_script` condition), the child's **first independent page turn**.
+
+**Raw coding (human annotation):**
+
+| Field | Values / unit |
+| ----- | ------------- |
+| `first_turn_direction` | `left_to_right`, `right_to_left`, `no_turn`, `assisted`, `unclear`, `not_reviewed` – the **physical** direction of the page movement **from the child's viewpoint** |
+| `presented_open_at_middle` | Whether the book was presented open at the middle: yes / no / unknown |
+| `first_turn_time_ms` | Time of the event, in milliseconds from the start of the identified recording (with that recording's ID) |
+| `coder_id` | Researcher code of the coder |
+| `coding_version` | Version of the coding scheme / convention used |
+
+**Derived variable `hebrew_consistent`:**
+
+| Raw direction | `hebrew_consistent` |
+| ------------- | ------------------- |
+| `left_to_right` | `1` – physical page movement from left to right, consistent with advancing through a Hebrew book |
+| `right_to_left` | `0` |
+| `no_turn`, `assisted`, `unclear`, `not_reviewed` | missing – no valid independent page turn |
+
+- The raw direction is always stored; the derived value is computed from it,
+  never typed in.
+- The **direction convention is documented and configurable**: if the protocol
+  changes (for example how "left" is defined for a book presented open at the
+  middle), the convention gets a new version, and every exported row states the
+  convention version it was derived with. Earlier codings are never rewritten.
+
+## 5. Data and provenance requirements
+
+- **Units:** durations in milliseconds (`_ms`), ages in months (`_months`),
+  times as ISO 8601 with offset; the unit is part of the variable name or the
+  data dictionary, never implied.
+- **Source recording IDs:** every fixation, spread and recording metric
+  carries the internal recording ID and the Pupil Cloud recording ID.
+- **Reference image and AOI versions:** a fixation's AOI assignment states the
+  reference image version and the AOI definition version it was computed with.
+  A changed AOI definition creates a new version; old assignments are kept.
+- **Spreads:** a spread segment states its recording, start and end (ms), the
+  spread number, and its approval status; overlapping segments are detected and
+  reported, never summed twice.
+- **Coding provenance:** coder ID, coding version and time for every human
+  annotation; a second coding is a new record, not an overwrite.
+
+## 6. Exports (future)
+
+All exports are generated from the same derived functions as the screens, so a
+number on screen and in a file can never differ.
+
+| File | Content (one row per …) |
+| ---- | ----------------------- |
+| `Daniel_Test_Master.csv` | Participant: identifiers, demographics as entered, all hypothesis variables and the three eligibility flags with reasons |
+| `H1_Paired_T_Test.csv` | Participant eligible for H1: `participant_code`, `pa_he`, `pa_en` |
+| `H2_Multiple_Regression.csv` | Participant eligible for H2: `participant_code`, `pa_mean`, CDI-III expressive raw score, `age_months` |
+| `H3_Binomial_Test.csv` | Participant eligible for H3: `participant_code`, `hebrew_consistent`, raw direction, convention version |
+| `Recording_Metrics.csv` | Recording: IDs, condition, durations and sums per AOI category, statuses |
+| `Spread_Metrics.csv` | Spread segment: recording, spread, start/end, sums per AOI category, approval |
+| `Fixations.csv` | Fixation: recording, start, duration, AOI, reference image and AOI versions |
+| `Exclusions.csv` | Exclusion or ineligibility: participant/recording/spread, hypothesis, reason code, decided by, when |
+| `Data_Dictionary.csv` | Variable: name, label, unit, type, allowed values, missing-value meaning, source |
+
+**Format rules:**
+
+- Stable **English** variable names in `snake_case`, compatible with JASP, R
+  and Python (the names above are a proposal; once published they do not
+  change without a version note).
+- UTF-8, decimal point, numbers without percentage symbols (ratios as 0–1
+  values), empty cells for missing values.
+- Participant identifiers exported **as text**, exactly as stored, including
+  leading zeros and twin suffixes (`007`, `9558a`). The data dictionary states
+  that the column is nominal text.
+
+## 7. What stays as it is until a phase changes it explicitly
+
+- `CLAUDE.md`: "No calculated questionnaire scores, percentiles or attention
+  metrics" and "Never show eye-tracking measures" remain binding. The phase that
+  introduces print attention changes them deliberately, with tests, not as a
+  side effect.
+- Privacy rule 7: downloading gaze or fixation data from Pupil Cloud is not part
+  of Phase 10A and requires the security and ethics review.
+- The published site may never contain real research data or these exports.
+
+## 8. Suggested order of later phases
+
+1. Fixation import from Pupil Cloud (server-side, reviewed), with AOI and
+   reference image versions.
+2. Spread segmentation and approval per recording.
+3. Page-turn coding for H3 (raw direction, provenance, convention version).
+4. Derived metrics as pure functions with hand-checked fixtures.
+5. Eligibility rules and decisions per hypothesis.
+6. Exports and data dictionary.
+
+This order is a recommendation, not a decision.
+
+## 9. Open questions for the research team
+
+1. **`pa_mean` with one condition missing.** The specification defines
+   `pa_mean` from both ratios. Proposal: missing when either is missing (no
+   single-condition substitute), with the participant still eligible for H3 and
+   listed in the master file. Confirm.
+2. **"Valid fixation"**: minimum duration, the fixation algorithm (Pupil Cloud's
+   detector or another), and treatment of fixations outside both AOIs.
+3. **"Approved spread" and "recording segment"**: who approves, on what
+   criteria, and how a spread visible in two recordings is handled.
+4. **CDI-III expressive vocabulary score**: which field of the Hebrew
+   questionnaire it is, and the scoring protocol (raw count only).
+5. **Age**: confirm that the entered age in months at the session is the
+   variable, given that birth dates are not stored.
+6. **H3 eligibility**: whether `presented_open_at_middle = no` or a session
+   without a fictional-script condition makes the participant ineligible, and
+   how a turn that is partly assisted is coded.
+7. **Inter-rater reliability** for H3 coding: whether a second coder and an
+   agreement statistic are required (not requested so far).
+8. **Assumption checks** (normality of differences for H1, regression
+   diagnostics for H2) and alternatives (for example Wilcoxon signed-rank) are
+   decided by the analyst in JASP; the exports must not pre-empt them.
+9. **Multiple testing**: whether a correction across H1–H3 is planned (affects
+   reporting, not the exports).
+10. **JASP and leading zeros**: JASP infers column types on import; whether a
+    column such as `007` is read as text must be verified in the JASP version
+    the team uses, and the analyst may need to set the column to nominal text.
+    In R and Python the column must be read as character (`colClasses`,
+    `dtype=str`).
+11. **Byte order mark**: the application's CSV writer (`toCsv`) adds a UTF-8
+    byte order mark and neutralises text cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return
+    for spreadsheet safety. Whether analysis exports keep these defaults must be
+    checked against JASP, R and Python before the exports are built.

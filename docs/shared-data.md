@@ -195,7 +195,8 @@ database enforces the same rules independently.
 | Read | ✓ | ✓ | ✓ | ✓ |
 | Create and update participants, sessions, conditions, recordings, CDI-III, tasks | – | ✓ | ✓ | – |
 | Quality review and quality flags in the recording drawer (Phase 9B) | – | ✓ | ✓ | – |
-| Approve Pupil Cloud matches and save references (demo only; discovery is not enabled) | – | ✓ | ✓ | – |
+| Classify a recording by condition in the recording drawer (Phase 10A) | – | ✓ | ✓ | – |
+| Discover Pupil Cloud recordings and import references (Phase 10A; import only in a study classified `study`) | – | ✓ | ✓ | – |
 | Run the Pupil Cloud connection test (Phase 9C, `canTestIntegrations`) | – | – | ✓ | – |
 | Read a record's audit history | – | – | ✓ | – |
 | Import new records from CSV | – | ✓ | ✓ | – |
@@ -286,10 +287,20 @@ In the database workspace:
 - **Synchronisation.** A save in the drawer goes through the provider like any
   other save; the table, the summary cards and the dashboard are recomputed from
   the confirmed snapshot. The history is re-read when the version changes.
-- **Pupil Cloud references.** Approved matches from the synchronisation preview
-  are saved as new recording references in one all-or-nothing save, after an
-  explicit confirmation, and only after the match was re-checked against the
-  current data. See [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
+- **Manual classification (Phase 10A).** The drawer's "סיווג לתנאי ניסוי"
+  section changes only `conditionId`, as one versioned update
+  (`buildRecordingClassificationChanges`), to one of the three conditions of
+  the recording's session or back to `null` ("ממתינה לסיווג ספר"). Migration
+  0007 requires the key on every recording update, so a client cannot clear a
+  classification by leaving it out; `buildRpcChangeSet` always sends it and
+  never sends `recorded_at` or `session_id` on an update.
+- **Pupil Cloud references (Phase 10A).** In the database workspace, the
+  references approved in the onboarding wizard are saved by the Edge Function
+  `pupil-sync-recordings`, not by the browser: it re-reads each recording from
+  the verified project and calls `save_study_changes` with the caller's JWT, in
+  requests of at most 25 recordings, each all or nothing. The study is refreshed
+  once afterwards. In the demo, the same records are one local save. See
+  [`pupil-cloud-integration.md`](pupil-cloud-integration.md).
 - **Unique Pupil Cloud identifiers (Phase 9C).** Once migration 0006 has run, a
   save that would give two non-archived references of the study the same Pupil
   Cloud identifier fails with `duplicate`; nothing is saved and the form keeps

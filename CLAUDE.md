@@ -39,10 +39,27 @@ Phase 9C adds a server-side connection test: the Supabase Edge Function
 `EdgeFunctionPupilCloudGateway` in the database workspace. It is limited to
 study administrators, scoped to one Pupil Cloud **project** (`daniel test`,
 identified by UUID in a server-side secret), disabled by default, and reads
-two documented resources only. Recording discovery and synchronisation against
-the live service are not enabled. Read `docs/pupil-cloud-api.md` and
+two documented resources only. Read `docs/pupil-cloud-api.md` and
 `docs/pupil-connection-test.md` before changing anything under
 `supabase/functions/` or the live gateway.
+
+Phase 10A adds live recording discovery and metadata synchronisation: the Edge
+Functions `pupil-discover-recordings` and `pupil-sync-recordings`, a four-step
+onboarding wizard on the integrations page, migration 0007
+(`recordings.recorded_at`, manual classification) and manual classification of
+recordings by condition in the recordings workspace. The participant code is
+the Pupil Cloud **wearer name**; recordings are linked to a participant and
+session first and classified by book and language manually afterwards.
+Synchronisation saves only into a study classified `study`; the current study
+is synthetic, so import stays blocked until the security and ethics review.
+Read `docs/pupil-cloud-integration.md` and `docs/pupil-recording-sync-setup.md`
+before changing the discovery, the synchronisation or the wizard.
+
+The purpose of the application is to prepare clean, traceable, research-ready
+datasets for statistical analysis in JASP. The planned hypotheses, variables
+and exports are specified in `docs/research-analysis-specification.md`; read it
+before designing any analysis-related feature (see "Research analysis (future
+phases)" below).
 
 ## Tech stack
 
@@ -110,7 +127,8 @@ src/
     dashboard/      Overview widgets, attention list, coverage map and charts.
     participants/   Participants table, filters, forms and the detail workspace.
     recordings/     Recordings table, filters, summary cards, detail drawer, history.
-    integrations/   Pupil Cloud card and the synchronisation preview dialog.
+    integrations/   Pupil Cloud card, counters and the onboarding wizard
+                    (SyncPreviewDialog with participant, session and summary steps).
     importExport/   Import wizard, CSV export and JSON backup cards.
     tasks/          Task form dialog.
   pages/          One component per route.
@@ -121,7 +139,8 @@ scripts/          Node scripts run in CI (build validation, setup.sql and Edge
                   `test-database.sh` for local database tests.
 supabase/         Database: migrations, generated setup.sql, preflight queries,
                   bootstrap example, tests.
-  functions/      Edge Functions (Deno): one folder per function, `_shared/`
+  functions/      Edge Functions (Deno): `pupil-connection-test`,
+                  `pupil-discover-recordings`, `pupil-sync-recordings`; `_shared/`
                   modules, `_tests/` (Vitest, mocked upstreams), `_types/`
                   (type shim for tsc). Type-checked by `tsconfig.functions.json`.
   dashboard/      Generated single-file bundles for deployment from the
@@ -131,7 +150,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `supabase-setup.md`, `authentication.md`, `shared-data.md`,
                   `acceptance-phase8.md`, `pupil-cloud-integration.md`,
                   `pupil-cloud-api.md`, `pupil-connection-test.md`,
-                  `pupil-edge-functions-setup.md`).
+                  `pupil-edge-functions-setup.md`, `pupil-recording-sync-setup.md`,
+                  `research-analysis-specification.md`).
 ```
 
 Dependency direction: `App/ResearchApp → pages → components → hooks → services →
@@ -162,6 +182,13 @@ The rules below are binding.
   names live only in the story catalogue (`services/studyProtocol.ts`).
 - **Recordings carry four independent statuses:** `availability`,
   `qualityReview`, `mapping`, `aoiAnnotation`. Do not derive one from another.
+- **Participant matching and condition classification are separate.** A
+  recording with a verified participant and session and `conditionId = null` is
+  "ממתינה לסיווג ספר" – a valid record, never invalid or unusable. The condition
+  is chosen manually from the session's own conditions; never assign it from
+  duration, order or anything else. A condition may have several recordings.
+- **`recordedAt` is kept as reported** (RFC 3339 with offset). Local dates and
+  times are derived in `Asia/Jerusalem` through `utils/researchTime.ts` only.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -211,18 +238,36 @@ The rules below are binding.
   `DatabaseServices.createPupilCloudGateway(studyId)`
   (`EdgeFunctionPupilCloudGateway`) for the database. The browser never calls
   Pupil Cloud and never holds a Pupil Labs token; the live gateway calls
-  Supabase Edge Functions only, sends `{ studyId }` and nothing else, and parses
-  the answer strictly (`parseConnectionTestBody`). Never show `connected` unless
-  the server returned it with every check passed; the demo reports
-  `simulated`. `features.discovery` is `false` for the live gateway: listing
-  and synchronisation reject with `not_enabled`. The connection test is offered
-  to administrators only (`canTestIntegrations`).
-- **Matching never guesses.** `buildSyncPreview` matches a participant label to
-  a child only on an identical code with no similar code in the study (case,
-  leading zeros, twin suffix); otherwise the item is ambiguous and can only be
-  rejected. Only `new` items can be approved, individually, and
-  `buildSyncChanges` re-checks them against the current data before one
-  all-or-nothing save; an outdated preview saves nothing.
+  Supabase Edge Functions only and parses every answer strictly
+  (`parseConnectionTestBody`, `parseDiscoveryBody`, `parseSyncBody`). It sends
+  `{ studyId }` to the connection test, `{ studyId, offset }` to discovery, and
+  to synchronisation only which recordings go to which participant and session –
+  never a time, duration, code or other value from Pupil Cloud. Never show
+  `connected` unless the server returned it with every check passed; the demo
+  reports `simulated`. The connection test is offered to administrators only
+  (`canTestIntegrations`); discovery and synchronisation to researchers and
+  administrators (`canEdit`).
+- **Matching never guesses.** `buildOnboardingPlan` matches a wearer code to a
+  child only on an identical code (no trimming, case folding or zero padding).
+  A code similar to a registered one (case, leading zeros, twin suffix) or
+  carried by several wearers is marked for manual review and never chosen
+  automatically. A new participant or session is created only after explicit
+  approval, with nothing invented (sex unknown, no age, no questionnaire). A
+  date with several sessions requires a manual choice. `selectAllSafe` selects
+  only safe, unsynchronised recordings; every item can be deselected; the last
+  step lists exactly what will be created and requires a confirmation.
+- **Synchronisation is server-side and idempotent.** `pupil-sync-recordings`
+  re-reads each recording from the verified project, refuses the whole request
+  on any mismatch, skips references that already exist (`already_synced`), and
+  saves through `save_study_changes` with the caller's JWT, at most 25
+  recordings per request, each all or nothing (`buildSyncBatches`,
+  `runServerSync`). It never changes an existing reference, classification,
+  flag, mapping or AOI status. It refuses a study whose `data_origin` is not
+  `study` before any Pupil request; the wizard blocks the import as well.
+- **Counters are never zero by default.** On the integrations page a value that
+  is not known (before discovery, while it runs, after a failure) is "–"; the
+  page distinguishes "טרם בוצע סנכרון", "אין הקלטות בפרויקט המחקר" and "שליפת
+  הנתונים נכשלה", and a partial discovery says how many recordings were read.
 - The dashboard's workflow stages, coverage map and "דורש טיפול" list are derived
   in `services/childWorkflow.ts` from the participant table rows. The unit is the
   child, and the recording, quality and mapping stages follow the same session
@@ -274,10 +319,14 @@ The rules below are binding.
 - Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
   The selected participant is component state. Neither appears in the URL.
 - Recordings are edited as references and statuses. Do not add any upload of
-  video files. The recording drawer edits only the quality review status and
+  video files. The recording drawer edits the quality review status and
   quality flags (`buildQualityReviewChanges`); mapping and AOI annotation are
-  edited in the participant card. Never show eye-tracking measures. The only file inputs are on the import/export page (CSV and
-  JSON backup), and they read the file in the browser.
+  edited in the participant card. The drawer also classifies the recording by
+  condition (`buildRecordingClassificationChanges`, `conditionId` only, a
+  condition of the same session or `null`). Never show eye-tracking measures,
+  and offer no video until Phase 10B (the drawer states this). The only file
+  inputs are on the import/export page (CSV and JSON backup), and they read the
+  file in the browser.
 - No calculated questionnaire scores, percentiles or attention metrics.
 
 ### Import, export and backup
@@ -318,7 +367,8 @@ backup"). The points below are binding.
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 2 (task links); version 1 files are still accepted.
+  current version is 3 (`recordedAt`); versions 2 and 1 are still accepted and
+  read with `recordedAt: null`.
 - **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
   `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
 - `dataset.origin` is `synthetic` or `imported`; pages show
@@ -407,11 +457,12 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   site, storing real data, or relaxing the Content-Security-Policy further
   requires the security and ethics review noted under Phase 7.
 
-### Edge Functions (Phase 9C)
+### Edge Functions (Phases 9C and 10A)
 
-Description: `docs/pupil-connection-test.md`; API sources:
-`docs/pupil-cloud-api.md`; deployment (Hebrew): `docs/pupil-edge-functions-setup.md`.
-The points below are binding.
+Description: `docs/pupil-connection-test.md`, `docs/pupil-cloud-integration.md`;
+API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
+`docs/pupil-edge-functions-setup.md` (secrets, connection test) and
+`docs/pupil-recording-sync-setup.md` (10A). The points below are binding.
 
 - **Manual deployment only**, from the Supabase Dashboard editor, using the
   generated bundle in `supabase/dashboard/` (`npm run build:edge-functions`;
@@ -425,21 +476,46 @@ The points below are binding.
 - **Fail closed.** `verify_jwt = true`; the function re-checks the user with
   their own JWT, then an active `admin` membership and a non-archived study
   under RLS (publishable key only – never a secret or service-role key), then
-  the configured study. The browser cannot supply a workspace, project, label,
-  recording or URL; only `{ studyId }` is accepted.
+  the configured study (`integrationScope.ts`). The connection test requires
+  an `admin`; discovery and synchronisation an `admin` or `researcher`. The
+  browser cannot supply a workspace, project, label or URL. Request bodies are
+  exact: `{ studyId }` (connection test), `{ studyId, offset }` (discovery),
+  `{ studyId, participants, sessions, recordings }` (synchronisation, at most
+  25 of each, 16 KiB); any other key rejects the request.
 - **Project scoping.** The research scope is the Pupil Cloud project, by UUID,
   read only through `/workspaces/{ws}/projects/{pid}`; its name must be exactly
-  `daniel test`. Never call the workspace recordings listing. Recording labels,
-  AOI labels and projects are different objects.
+  `daniel test`. Never call the workspace recordings listing. A recording is
+  read (`/workspaces/{ws}/recordings/{rid}`) only if the verified project lists
+  it, and must carry the same `id` and `workspace_id`; its wearer is read
+  (`/workspaces/{ws}/wearers/{wid}`) once per request through a per-request
+  cache. Recording labels, AOI labels and projects are different objects.
 - **Documented endpoints only**, on the fixed origin
   `https://api.cloud.pupil-labs.com/v2`: `GET` only, bounded timeouts, a 1 MiB
-  response cap, no redirects, no automatic retries, at most two Pupil requests
-  per test. Nothing is created, changed, deleted or downloaded in Pupil Cloud.
-- **Sanitised output.** Fixed state and reason codes, per-check outcomes and a
-  count. Never return upstream bodies, names, identifiers or tokens. No
-  `console` output (tests assert it).
-- `recordingScope.ts` (future discovery checks) is tested but must not be part
-  of a deployed function until discovery is reviewed.
+  response cap, no redirects, no automatic retries. The connection test makes
+  at most two Pupil requests. Discovery (revised for 10A by the project owner)
+  makes one scope request plus one per recording of a batch of 20 and one per
+  new wearer, at most 4 in parallel, within a 30-second budget per request, and
+  reports a stopped batch as `partial` with the resume position – never a
+  silent truncation; at most 2,000 recordings per project. Nothing is created,
+  changed, deleted or downloaded in Pupil Cloud: no video, audio, eye images,
+  gaze, fixations, photographs or download URLs.
+- **Sanitised output.** Fixed state and reason codes, per-check outcomes and
+  counts. Revised for 10A: discovery also returns, per recording of the
+  verified project only, the recording UUID, the participant code read from
+  the wearer name (only when it matches the participant-code pattern and
+  contains a digit; any other name is discarded, never returned), an opaque
+  wearer reference (truncated SHA-256 of project and wearer UUIDs), the
+  original `recorded_at`, local date and time (Asia/Jerusalem), duration in
+  seconds (`duration_ns` / 1e9, millisecond precision), processing and
+  availability. Never return upstream bodies, recording or wearer names other
+  than a valid code, workspace or project identifiers, wearer UUIDs, URLs or
+  tokens. No `console` output (tests assert it).
+- **Writes** happen only in `pupil-sync-recordings`, through one
+  `save_study_changes` call with the caller's JWT (`databaseWrite.ts`); only a
+  study with `data_origin = 'study'` is written. Discovery and the connection
+  test contain no write request (the bundle test asserts it).
+- `recordingScope.ts` and `projectRecordingListing.ts` are tested helpers that
+  no deployed function uses.
 
 ### Routing
 
@@ -522,9 +598,12 @@ explicit decision by the research team, not a code change alone.
    into a chat; `.env*` files are git-ignored. Never ask users to paste a
    token into the frontend, and never add a request from the browser to
    Pupil Cloud. Entering the token and enabling the integration on a real
-   project require the security and ethics review. Recording discovery,
-   synchronisation and any download of recordings, video, gaze or fixation
-   data are not part of 9C.
+   project require the security and ethics review. Revised for Phase 10A:
+   the Edge Functions may read recording metadata of the authorized project
+   and the wearer name as the participant code, and save references to the
+   study, which requires the study to be classified `study` (only after the
+   review). Any download of recordings, video, audio, gaze or fixation data is
+   not part of 10A.
 8. **No data files in git.** `.gitignore` blocks common data formats (`*.csv`,
    `*.xlsx`, video). Synthetic fixtures belong in TypeScript source.
 9. **Database: synthetic data only.** The frontend-only restriction was revised
@@ -618,6 +697,49 @@ The visual system is defined as tokens in `src/index.css`:
   and closes on Escape.
 - Status is never conveyed by colour alone – always pair with text or an icon.
 
+## Research analysis (future phases)
+
+Full specification: `docs/research-analysis-specification.md`. Nothing of it is
+implemented; Phase 10A only documents it. The points below are binding for
+every phase that touches fixations, annotations, derived metrics, eligibility
+or analysis exports.
+
+- The application prepares clean, traceable datasets for **JASP** (and R or
+  Python). It does not run inferential tests and has no analysis dashboards.
+- **The participant is the statistical unit.** Never treat fixations, spreads or
+  recordings as independent observations.
+- Keep **raw data, human annotations, derived metrics and analysis
+  eligibility** separate. Eligibility is decided **per hypothesis** (H1, H2,
+  H3); missing data in one condition never excludes a participant from the
+  whole study.
+- **H1** (Paired Samples t-test): `PA_HE` and `PA_EN` = text fixation ms /
+  (text + illustration fixation ms), with durations **summed across all
+  approved, non-overlapping spreads and recording segments before the ratio**;
+  never average per-spread percentages. Denominator 0 → missing; illustration
+  fixations with no print fixations → 0. One row per participant.
+- **H2** (Multiple Linear Regression): `PA_mean = (PA_HE + PA_EN) / 2`;
+  predictors CDI-III expressive vocabulary **raw** score (scoring protocol to be
+  confirmed) and age in months at the experiment date. Keep the original age;
+  never residualise automatically; never invent scoring rules.
+- **H3** (Exact Binomial Test vs 0.5): store the raw physical first independent
+  page-turn direction from the child's viewpoint (`left_to_right`,
+  `right_to_left`, `no_turn`, `assisted`, `unclear`, `not_reviewed`), whether
+  the book was presented open at the middle, the event time, coder ID and coding
+  version. Derive `hebrew_consistent` (1 = left to right, 0 = right to left,
+  missing otherwise) under a documented, versioned convention.
+- **Missing is not zero**; preserve units, source recording IDs, reference
+  image and AOI versions and coding provenance.
+- **Exports** (future): `Daniel_Test_Master.csv`, `H1_Paired_T_Test.csv`,
+  `H2_Multiple_Regression.csv`, `H3_Binomial_Test.csv`,
+  `Recording_Metrics.csv`, `Spread_Metrics.csv`, `Fixations.csv`,
+  `Exclusions.csv`, `Data_Dictionary.csv`: stable English variable names,
+  UTF-8, decimal points, no percentage symbols, empty cells for missing values,
+  participant identifiers as text (leading zeros and twin suffixes kept).
+- Until a phase changes them deliberately, the existing rules stand: no
+  attention metrics or eye-tracking measures on screen, no questionnaire
+  scoring, and no download of gaze or fixation data without the security and
+  ethics review.
+
 ## Testing
 
 - Tests live in `src/tests/` and run with `npm run test`.
@@ -676,6 +798,20 @@ The visual system is defined as tokens in `src/index.css`:
   `integrationsPage.test.tsx`. Migration 0006 in `rls-tests.sql` and step 7 of
   `test-database.sh` (preflight on planted duplicates). Never contact Pupil
   Cloud or a real Supabase project from a test.
+- Discovery and synchronisation (Phase 10A): the two Edge Functions in
+  `supabase/functions/_tests/discovery.test.ts` and `synchronization.test.ts`
+  (scope, roles, wrong workspace or project, batches, rate limits, timeouts,
+  partial failures, empty project, disabled integration, synthetic study,
+  idempotence, concurrent saves, no leakage, no console output);
+  `pupilServiceContract.test.ts` wires the real server handlers to the live
+  gateway (`// @vitest-environment node`) so that the contract cannot drift;
+  the discovery loop, sync run and strict parsers in `pupilDiscovery.test.ts`;
+  matching (exact codes, leading zeros, twins, unknown participants, missing
+  sessions, multiple and interrupted recordings) in `pupilCloudSync.test.ts`;
+  local time in `researchTime.test.ts`; the awaiting filter, start time and
+  manual classification in `recordingTable.test.ts` and
+  `recordingsPage.test.tsx`; migration 0007 in `rls-tests.sql` (1100–1112).
+  Fixtures use synthetic UUIDs and codes only.
 
 ## Incremental development strategy
 
@@ -695,7 +831,8 @@ branch for review. Nothing is merged automatically.
 | 8     | Shared research data: role-based writes, versions, synchronisation, tasks | In review |
 | 9B    | Recordings workspace, integrations page, sync preview (no live connection) | In review |
 | 9C    | Pupil Cloud API discovery, server-side connection test, migration 0006   | In review |
-| 9     | Pupil Labs integration (server-side, tokens never in the frontend)       | Planned |
+| 10A   | Recording discovery, metadata synchronisation, onboarding wizard, manual classification, migration 0007 | In review |
+| 10B   | Video review of recordings                                              | Planned |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -710,9 +847,12 @@ Phase 9B was implemented on the same branch; migration 0005 must be run on the
 Supabase project (`docs/supabase-setup.md`, section 12). Phase 9C added the
 connection test and migration 0006; neither has been deployed or run on the
 Supabase project (`docs/supabase-setup.md`, section 13;
-`docs/pupil-edge-functions-setup.md`). Entering the token, enabling the
-integration and Phase 9 – recording discovery and synchronisation through
-Supabase Edge Functions – require the same review.
+`docs/pupil-edge-functions-setup.md`). The project owner reported that the
+connection test has since succeeded against the real project. Phase 10A added
+discovery, synchronisation and migration 0007; none of it has been deployed or
+run on the Supabase project (`docs/pupil-recording-sync-setup.md`). Importing
+real recordings requires the study to be reclassified `study`, which requires
+the same review.
 
 ### Open questions for the research team
 
@@ -750,9 +890,17 @@ These were decided provisionally in Phase 1 and should be confirmed:
   synchronised reference, the 1-second duration tolerance and the study label
   (see `docs/pupil-cloud-integration.md`).
 - Phase 9C: the project `daniel test` as the research scope (by UUID, with an
-  exact name check), the connection test for administrators only, migration
-  0006 excluding archived references and ignoring letter case, and where the
-  participant code and condition are recorded in Pupil Cloud (see
+  exact name check), the connection test for administrators only, and
+  migration 0006 excluding archived references and ignoring letter case (see
   `docs/pupil-cloud-api.md`, section 6).
+- Phase 10A: a wearer name is read as a participant code only if it contains a
+  digit; a session created from recordings is `completed` with participation
+  `unknown`; the 2,000-recording limit; discovery and synchronisation times kept
+  in memory only; researchers (not only administrators) may discover and import
+  (see `docs/pupil-cloud-integration.md`, section 9).
+- Research analysis: the open questions in
+  `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
+  condition missing, valid fixations, approved spreads, the CDI-III expressive
+  score, H3 eligibility, inter-rater reliability, JASP handling of identifiers).
 
 The complete list is in `docs/data-model.md`.
