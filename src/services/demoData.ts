@@ -868,8 +868,12 @@ function demoRecordedAt(
   return `${experimentDate}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00Z`;
 }
 
+/**
+ * מזהה Pupil Cloud סינתטי בעליל בתבנית UUID, כמו מזהה הקלטה אמיתי, כדי שאפשר יהיה להדגים
+ * שיוך וידאו מתיקיית ייצוא לפי info.json (שלב 15). האפסים בתחילתו מסמנים שאינו אמיתי.
+ */
 function demoCloudId(random: SeededRandom): string {
-  return `demo-${random.int(0, 0xffffff).toString(16).padStart(6, '0')}`;
+  return `00000000-0000-4000-8000-000000${random.int(0, 0xffffff).toString(16).padStart(6, '0')}`;
 }
 
 function demoScores(

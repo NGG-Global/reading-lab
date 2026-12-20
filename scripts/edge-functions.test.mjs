@@ -45,6 +45,20 @@ describe('Edge Function dashboard bundles', () => {
     expect(bundle).not.toContain('selectProjectRecordingIds');
   });
 
+  it.each(EDGE_FUNCTIONS)('%s: never requests media, files or download links (Phase 15)', (name) => {
+    const bundle = buildBundle(name);
+    // Remote playback was found infeasible (docs/phase-10b2-remote-playback.md): no
+    // function lists or downloads recording files, archives or exports, and none
+    // follows a redirect to an undocumented storage origin.
+    expect(bundle).not.toMatch(/\/files\b/);
+    expect(bundle).not.toMatch(/\.zip\b/);
+    expect(bundle).not.toContain('raw-data-export');
+    expect(bundle).not.toMatch(/\b(download_url|transcoded_url|thumbnail_url|upload_url)\b/);
+    expect(bundle).not.toMatch(/\.mp4\b/i);
+    expect(bundle).not.toMatch(/redirect: '(follow|error)'/);
+    expect(bundle.match(/redirect: '[a-z]+'/g)?.every((value) => value === "redirect: 'manual'")).toBe(true);
+  });
+
   it('pupil-connection-test: contains neither discovery nor synchronisation', () => {
     const bundle = buildBundle('pupil-connection-test');
     expect(bundle).not.toContain('readProjectRecording');

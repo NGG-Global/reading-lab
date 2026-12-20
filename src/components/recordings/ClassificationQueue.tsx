@@ -1,5 +1,6 @@
-import { ChevronLeft, ChevronRight, CircleCheck, Flag, SkipForward } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleCheck, Flag, SkipForward, Video } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useSceneVideoBatch } from '../../hooks/useSceneVideoBatch';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { useCanEdit } from '../../hooks/useWorkspace';
@@ -13,6 +14,7 @@ import {
   type QueueClip,
   type QueueGroup,
 } from '../../services/recordingClassification';
+import { matchSceneVideos } from '../../services/sceneVideoBatch';
 import { cn } from '../../utils/cn';
 import { formatDate, formatDuration, formatNumber, MISSING_VALUE } from '../../utils/format';
 import {
@@ -30,12 +32,15 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { PageTurnObservationPanel } from '../h3/PageTurnObservationPanel';
 import { SpreadTimelinePanel } from '../stimuli/SpreadTimelinePanel';
 import {
+  isAssociated,
   LocalVideoPlayer,
+  type BatchHint,
   type VideoAssociation,
   type VideoPlayerController,
 } from './LocalVideoPlayer';
 import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
+import { SceneVideoBatchCard } from './SceneVideoBatchCard';
 
 const STATUS_TONES: Record<ClassificationStatus, 'pending' | 'success' | 'neutral' | 'warning'> = {
   pending: 'pending',
@@ -72,11 +77,13 @@ function clipTitle(clip: QueueClip): string {
 interface QueueListProps {
   groups: QueueGroup[];
   activeId: string | null;
+  /** קטעים שנמצא להם וידאו בתיקיית הייצוא שנבחרה. */
+  withVideo: ReadonlySet<string>;
   onSelect: (id: string) => void;
 }
 
 /** רשימת הקטעים בתצוגה, מקובצים לפי ילד/ה ומפגש, בסדר הכרונולוגי של המפגש. */
-function QueueList({ groups, activeId, onSelect }: QueueListProps) {
+function QueueList({ groups, activeId, withVideo, onSelect }: QueueListProps) {
   return (
     <ol className="space-y-3">
       {groups.map((group) => (
@@ -120,6 +127,12 @@ function QueueList({ groups, activeId, onSelect }: QueueListProps) {
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-xs">
                       <ClipTiming recording={clip.recording} />
+                      {withVideo.has(clip.recording.id) ? (
+                        <Badge tone="success">
+                          <Video size={12} aria-hidden="true" />
+                          וידאו מאומת זמין
+                        </Badge>
+                      ) : null}
                       {clip.recording.qualityFlags.length > 0 ? (
                         <Badge tone="warning">
                           <Flag size={12} aria-hidden="true" />
@@ -250,9 +263,17 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
   const [observationDirty, setObservationDirty] = useState(false);
   const [timelineDirty, setTimelineDirty] = useState(false);
   const isDirty = classificationDirty || observationDirty || timelineDirty;
-  const [association, setAssociation] = useState<VideoAssociation>('none');
-  const [pausedTime, setPausedTime] = useState<number | null>(null);
-  const [player, setPlayer] = useState<VideoPlayerController | null>(null);
+  // מצב הנגן נשמר עם מזהה הקטע שממנו הגיע, ונקרא רק עבור הקטע המוצג. כך זמן, שיוך או
+  // שליטה מנגן של קטע קודם לעולם אינם מגיעים לטפסים של קטע אחר.
+  const [associationState, setAssociationState] = useState<{ recordingId: string; value: VideoAssociation } | null>(
+    null,
+  );
+  const [pausedState, setPausedState] = useState<{ recordingId: string; seconds: number | null } | null>(null);
+  const [playerState, setPlayerState] = useState<{
+    recordingId: string;
+    controller: VideoPlayerController | null;
+  } | null>(null);
+  const sceneBatch = useSceneVideoBatch();
   /**
    * קטע שסווג לתנאי הכתב המומצא נשאר מוצג אחרי השמירה, לרישום תצפית הדפדוף. נשמר סדר
    * התצוגה מרגע השמירה, כדי שהמעבר לקטע הבא יהיה לפי אותו סדר.
@@ -298,15 +319,31 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
     },
     [activeId],
   );
-  const handleControllerChange = useCallback((controller: VideoPlayerController | null) => {
-    setPlayer(() => controller);
+  const handleControllerChange = useCallback(
+    (controller: VideoPlayerController | null, recordingId: string) => {
+      // ניתוק מנגן שירד מהמסך אינו מוחק את השליטה של הנגן שבא אחריו.
+      setPlayerState((current) =>
+        controller === null && current !== null && current.recordingId !== recordingId
+          ? current
+          : { recordingId, controller },
+      );
+    },
+    [],
+  );
+  const handleAssociationChange = useCallback((value: VideoAssociation, recordingId: string) => {
+    setAssociationState({ recordingId, value });
   }, []);
-  const handleAssociationChange = useCallback((next: VideoAssociation) => {
-    setAssociation(next);
+  const handlePausedTimeChange = useCallback((seconds: number | null, recordingId: string) => {
+    setPausedState({ recordingId, seconds });
   }, []);
-  const handlePausedTimeChange = useCallback((seconds: number | null) => {
-    setPausedTime(seconds);
-  }, []);
+  const batchMatches = useMemo(
+    () => (sceneBatch.batch === null ? null : matchSceneVideos(sceneBatch.batch, dataset)),
+    [sceneBatch.batch, dataset],
+  );
+  const withVideo = useMemo<ReadonlySet<string>>(
+    () => new Set(batchMatches === null ? [] : batchMatches.matches.keys()),
+    [batchMatches],
+  );
   const recording =
     activeId === null ? null : (dataset.recordings.find((entry) => entry.id === activeId) ?? null);
   const group = recording
@@ -325,6 +362,21 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
           (condition) =>
             condition.id === recording.conditionId && condition.type === 'fictional_script',
         ) ?? null);
+  const association: VideoAssociation =
+    recording !== null && associationState?.recordingId === recording.id ? associationState.value : 'none';
+  const pausedTime =
+    recording !== null && pausedState?.recordingId === recording.id ? pausedState.seconds : null;
+  const player =
+    recording !== null && playerState?.recordingId === recording.id ? playerState.controller : null;
+  const playerTime = isAssociated(association) ? pausedTime : null;
+  const batchMatch = recording === null ? null : (batchMatches?.matches.get(recording.id) ?? null);
+  const batchHint: BatchHint | null =
+    sceneBatch.batch === null || recording === null || batchMatch !== null
+      ? null
+      : recording.pupilCloudId === null
+        ? 'no_cloud_id'
+        : 'not_in_batch';
+  const inViewWithVideo = queue.order.filter((id) => withVideo.has(id)).length;
   const blockedByVideo =
     association === 'unconfirmed'
       ? 'יש לאשר שהווידאו שנבחר שייך להקלטה זו, או להסיר אותו, לפני השמירה.'
@@ -378,6 +430,8 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
           {formatNumber(queue.counts.pending)} קטעים ממתינים לסיווג במחקר
         </p>
       </div>
+
+      <SceneVideoBatchCard summary={batchMatches?.summary ?? null} inView={inViewWithVideo} />
 
       {queue.order.length === 0 && recording === null ? (
         <div className="rounded-xl border border-dashed border-line-strong bg-surface px-6 py-10 text-center">
@@ -477,9 +531,11 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                 </div>
 
                 <LocalVideoPlayer
-                  key={`video-${recording.id}`}
+                  key={`video-${recording.id}-${String(sceneBatch.version)}`}
                   recording={recording}
                   recordingLabel={recordingLabel}
+                  batchMatch={batchMatch}
+                  batchHint={batchHint}
                   onAssociationChange={handleAssociationChange}
                   onPausedTimeChange={handlePausedTimeChange}
                   onControllerChange={handleControllerChange}
@@ -559,7 +615,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                     dataset={dataset}
                     recording={recording}
                     condition={fictionalCondition}
-                    playerTime={association === 'confirmed' ? pausedTime : null}
+                    playerTime={playerTime}
                     saveBlockedReason={blockedByVideo}
                     onDirtyChange={handleObservationDirtyChange}
                   />
@@ -570,7 +626,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                     key={`spreads-${recording.id}`}
                     dataset={dataset}
                     recording={recording}
-                    playerTime={association === 'confirmed' ? pausedTime : null}
+                    playerTime={playerTime}
                     player={player}
                     saveBlockedReason={blockedByVideo}
                     onDirtyChange={handleTimelineDirtyChange}
@@ -602,7 +658,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                 אין קטעים נוספים בסטטוס זה.
               </p>
             ) : (
-              <QueueList groups={queue.groups} activeId={activeId} onSelect={navigate} />
+              <QueueList groups={queue.groups} activeId={activeId} withVideo={withVideo} onSelect={navigate} />
             )}
           </section>
         </div>

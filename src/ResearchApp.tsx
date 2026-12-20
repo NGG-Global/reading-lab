@@ -6,6 +6,7 @@ import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvi
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
+import { SceneVideoBatchProvider } from './components/SceneVideoBatchProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
 import { PupilCloudContext } from './hooks/pupilCloudContext';
 import { WorkspaceContext, type Workspace } from './hooks/workspaceContext';
@@ -60,6 +61,7 @@ export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppPr
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
             <ReferenceImageStoreProvider>
+              <SceneVideoBatchProvider>
               <GazeImportProvider>
                 <Routes>
                   <Route element={<AppShell />}>
@@ -111,6 +113,7 @@ export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppPr
                   </Route>
                 </Routes>
               </GazeImportProvider>
+              </SceneVideoBatchProvider>
             </ReferenceImageStoreProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>

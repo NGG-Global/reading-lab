@@ -324,7 +324,7 @@ describe('local scene video (demo)', () => {
     expect(screen.getByRole('button', { name: 'השהיה' })).toBeInTheDocument();
     await view.user.click(screen.getByRole('button', { name: '5 שניות קדימה' }));
     expect(video.currentTime).toBe(5);
-    expect(screen.getByRole('timer', { name: 'הזמן בנגן' })).toHaveTextContent('00:05.0 / 00:40.2');
+    expect(screen.getByRole('timer', { name: 'הזמן בנגן' })).toHaveTextContent('00:05.000 / 00:40.200');
     await view.user.click(screen.getByRole('button', { name: '5 שניות אחורה' }));
     expect(video.currentTime).toBe(0);
     fireEvent.change(screen.getByRole('slider', { name: 'מיקום בווידאו' }), { target: { value: '12.5' } });
