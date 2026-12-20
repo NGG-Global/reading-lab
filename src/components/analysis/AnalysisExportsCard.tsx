@@ -1,0 +1,146 @@
+import { Download } from 'lucide-react';
+import { useState } from 'react';
+import { useCapabilities } from '../../hooks/useWorkspace';
+import {
+  DICTIONARY_EXPORT_FILENAME,
+  EXCLUSIONS_EXPORT_FILENAME,
+  H1_EXPORT_FILENAME,
+  H2_EXPORT_FILENAME,
+  MASTER_EXPORT_FILENAME,
+  toExportFile,
+  type AnalysisExportTable,
+} from '../../services/analysisExports';
+import { formatCsvNumber, type CsvCell } from '../../services/csv';
+import { H3_EXPORT_FILENAME } from '../../services/h3Assessment';
+import { downloadFile } from '../../utils/download';
+import { formatCount } from '../../utils/format';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Field } from '../ui/Field';
+import { LtrText } from '../ui/LtrText';
+import { SelectInput } from '../ui/SelectInput';
+
+/** מספר השורות שמוצגות בתצוגה המקדימה. מספר השורות המלא מוצג תמיד. */
+const PREVIEW_ROWS = 8;
+
+const FILE_DESCRIPTIONS: Record<string, string> = {
+  [H1_EXPORT_FILENAME]: 'מבחן t למדגמים מזווגים: שורה לכל ילד/ה עם שני יחסים תקפים מאותו מפגש.',
+  [H2_EXPORT_FILENAME]: 'רגרסיה מרובה: ממוצע PA, ציון אוצר המילים הגולמי והגיל בחודשים כפי שהוזנו.',
+  [H3_EXPORT_FILENAME]: 'מבחן בינומי: כפי שנבנה בשלב 10C, מאותה הכרעה שבלשונית "הכרעת H3".',
+  [MASTER_EXPORT_FILENAME]: 'שורה לכל ילד/ה: הסכומים, היחסים, הזכאות לכל השערה, והעקיבות (גיבוב הקבצים, תמונות הייחוס וגרסאות ה-AOI).',
+  [EXCLUSIONS_EXPORT_FILENAME]: 'שורה לכל ילד/ה שאינו/ה בקובץ של השערה, עם קוד הסיבה וקודי הפירוט – לכל השערה בנפרד.',
+  [DICTIONARY_EXPORT_FILENAME]: 'מילון המשתנים: שם, קבצים, תיאור, יחידה, ערכים מותרים ומשמעות של תא ריק.',
+};
+
+/** הערך כפי שייכתב בקובץ: מספר בנקודה עשרונית, תא ריק לחסר. */
+function previewText(cell: CsvCell): string {
+  if (cell === null) return '';
+  return typeof cell === 'number' ? formatCsvNumber(cell) : cell;
+}
+
+/**
+ * קובצי הניתוח ל-JASP: תצוגה מקדימה תמיד, והורדה במצב ההדגמה בלבד (`canExport`). המערכת
+ * אינה מריצה מבחן סטטיסטי. אין בקבצים מזהי הקלטות, זמנים, מדיה או זהות סוקרים.
+ */
+export function AnalysisExportsCard({ tables }: { tables: readonly AnalysisExportTable[] }) {
+  const { canExport } = useCapabilities();
+  const [selected, setSelected] = useState(H1_EXPORT_FILENAME);
+  const preview = tables.find((table) => table.filename === selected) ?? tables[0];
+
+  return (
+    <Card
+      title="קובצי הניתוח ל-JASP"
+      headingId="analysis-exports-heading"
+      description="UTF-8, נקודה עשרונית, יחסים בין 0 ל-1 ללא סימן אחוז, תא ריק לערך חסר. המזהה בכל הקבצים הוא קוד הנבדק/ת כטקסט."
+    >
+      <div className="space-y-4">
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {tables.map((table) => (
+            <li key={table.filename} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-semibold text-ink">
+                  <LtrText mono>{table.filename}</LtrText>
+                  <span className="ms-2 text-xs font-normal text-ink-2">
+                    {formatCount(table.rows.length, 'שורה אחת', 'שורות')}
+                  </span>
+                </p>
+                <p className="text-xs leading-relaxed text-ink-2">{FILE_DESCRIPTIONS[table.filename]}</p>
+              </div>
+              {canExport ? (
+                <Button
+                  icon={<Download size={16} aria-hidden="true" />}
+                  aria-label={`הורדת ${table.filename}`}
+                  onClick={() => {
+                    downloadFile(toExportFile(table));
+                  }}
+                >
+                  הורדה
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+
+        {canExport ? null : (
+          <p className="text-xs text-ink-3">
+            ייצוא נתונים ממסד הנתונים המשותף אינו זמין בשלב זה. הייצוא זמין במצב ההדגמה בלבד; התצוגה המקדימה
+            מוצגת לבדיקה.
+          </p>
+        )}
+
+        <Field label="הקובץ בתצוגה המקדימה">
+          {(control) => (
+            <SelectInput
+              {...control}
+              value={preview?.filename ?? H1_EXPORT_FILENAME}
+              options={tables.map((table) => ({ value: table.filename, label: table.filename }))}
+              onChange={setSelected}
+            />
+          )}
+        </Field>
+
+        {preview ? (
+          <div
+            role="region"
+            aria-label={`תצוגה מקדימה של ${preview.filename}`}
+            tabIndex={0}
+            className="relative overflow-x-auto rounded-lg border border-line"
+            dir="ltr"
+          >
+            <table className="w-full border-collapse font-mono text-xs">
+              <caption className="px-3 py-2 text-start font-sans text-sm text-ink-2" dir="rtl">
+                {preview.rows.length === 0
+                  ? 'אין שורות נתונים – הקובץ יכיל את שורת הכותרות בלבד.'
+                  : preview.rows.length > PREVIEW_ROWS
+                    ? `${String(PREVIEW_ROWS)} השורות הראשונות מתוך ${String(preview.rows.length)}`
+                    : preview.rows.length === 1
+                      ? 'השורה היחידה'
+                      : `כל ${String(preview.rows.length)} השורות`}
+              </caption>
+              <thead className="border-b border-line-strong bg-surface-sunken text-ink-2">
+                <tr>
+                  {preview.headers.map((header) => (
+                    <th key={header} scope="col" className="whitespace-nowrap px-2.5 py-1.5 text-start font-medium">
+                      {header}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows.slice(0, PREVIEW_ROWS).map((row, rowIndex) => (
+                  <tr key={rowIndex} className="border-b border-line last:border-b-0">
+                    {row.map((cell, cellIndex) => (
+                      <td key={cellIndex} className="whitespace-nowrap px-2.5 py-1.5 text-start">
+                        {previewText(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}

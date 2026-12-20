@@ -112,11 +112,17 @@ device (a fixation file and, optionally, an AOI metrics file), with an
 explicit mapping of every column, time unit and AOI label value, checks them
 (duplicate files, repeated runs, overlapping sections, several labels on one
 fixation, reconciliation against the metrics file) and lets a researcher
-approve mapped sections. Everything is held in memory; nothing is saved and no
-migration was added. The pilot's export headers were not available, so no
-upstream schema is assumed and nothing has been validated against a real
-export. Read `docs/data-model.md` ("Gaze import") and section 5 of
-`docs/research-analysis-specification.md` before changing it.
+approve mapped sections. On the same page it derives the print-attention
+ratios (`PA_HE`, `PA_EN`, `PA_mean`, HE minus EN) from the approved sections,
+decides H1 and H2 eligibility (H3 is the 10C assessment), and previews six
+analysis files (`H1_Paired_T_Test.csv`, `H2_Multiple_Regression.csv`,
+`H3_Binomial_Test.csv`, `Daniel_Test_Master.csv`, `Exclusions.csv`,
+`Data_Dictionary.csv`), downloadable in the demo only. Everything is held in
+memory; nothing is saved and no migration was added. The pilot's export
+headers were not available, so no upstream schema is assumed and nothing has
+been validated against a real export. Read `docs/data-model.md` ("Gaze
+import" and "Print attention, eligibility and analysis exports") and sections
+2, 3, 5 and 6 of `docs/research-analysis-specification.md` before changing it.
 
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
@@ -197,8 +203,10 @@ src/
     stimuli/        Stimulus library (editions, image-set picker, reselection,
                     revisions) and the spread timeline panel and segment form.
     analysis/       Preparation for analysis: gaze files, column and value
-                    mapping, section review and findings.
-    GazeImportProvider.tsx  Gaze files, mapping and section reviews, in memory only.
+                    mapping, section review, findings, print attention and
+                    eligibility, and the JASP file preview and downloads.
+    GazeImportProvider.tsx  Gaze files, mapping, section reviews, session choices
+                    and the CDI-III confirmation, in memory only.
     ReferenceImageStoreProvider.tsx  Reference images of the visit, in memory only.
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps).
@@ -351,6 +359,20 @@ The rules below are binding.
   AOI version; nothing is excluded by a quality cutoff. Raw rows stay
   unchanged with their quarantine reason. The reference image of a section is
   chosen by the reviewer, never derived from spread segment times.
+- **Print attention and eligibility (Phase 13)** (`services/printAttention.ts`,
+  `services/analysisExports.ts`). Per child, **one** session and printed
+  language: sum the print and illustration ms of the counted sections, then
+  `PA = print / (print + illustration)`; never a per-section ratio, never an
+  average across sessions (several sessions with data → the researcher
+  chooses; until then missing and `session_selection_required`). Zero
+  denominator → missing; print 0 with illustration → 0. `PA_mean` and HE minus
+  EN only with both ratios. H1: both ratios. H2: also the session's age as
+  entered and exactly one completed CDI-III with a `vocabularyScore`, **and**
+  the explicit confirmation on the page that this field is the raw expressive
+  score (`cdiScoringVerified`, in memory, off by default). Never infer a score
+  from completion, never residualise. H3: `assessH3` unchanged. Eligibility is
+  independent per hypothesis; withdrawn children are excluded from all three
+  (provisional).
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -528,8 +550,10 @@ The rules below are binding.
   them read the files in the browser.
 - No calculated questionnaire scores, percentiles or norms. **Revised for
   Phase 13 at the project owner's request:** the analysis page (`#/analysis`)
-  shows fixation sums per gaze category and section, computed from local files
-  in memory; no other page shows eye-tracking measures or attention metrics.
+  shows fixation sums per gaze category and section, the print-attention
+  ratios and eligibility per hypothesis, computed in memory from local files
+  and approved sections; no other page shows eye-tracking measures or
+  attention metrics, and no page shows aggregate statistics or a test.
 
 ### Import, export and backup
 
@@ -587,6 +611,17 @@ backup"). The points below are binding.
   assessment as the screen. The participant code is the identifier in both.
   Never add times, media, recording or record identifiers, reviewer codes or
   user identities to the analysis file.
+- **Analysis exports (Phase 13, download demo only, `canExport`).**
+  `buildAnalysisExportTables` builds the six files from the same assessment as
+  the analysis page; the page previews them in both workspaces.
+  `H3_Binomial_Test.csv` is built by the 10C functions unchanged;
+  `Exclusions.csv` carries H1, H2 and H3 rows. The participant code is the
+  identifier everywhere; numbers are written with a decimal point and never in
+  exponent notation (`formatCsvNumber`), missing values as empty cells. The
+  master file's provenance is file hashes, reference image revisions and AOI
+  versions only – never recording identifiers, times, media, file names or
+  reviewer codes. Every exported variable is in `DATA_DICTIONARY` (a test
+  enforces it).
 - **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
@@ -976,17 +1011,19 @@ or analysis exports.
   missing otherwise) under a documented, versioned convention.
 - **Missing is not zero**; preserve units, source recording IDs, reference
   image and AOI versions and coding provenance.
-- **Exports** (future): `Daniel_Test_Master.csv`, `H1_Paired_T_Test.csv`,
-  `H2_Multiple_Regression.csv`, `H3_Binomial_Test.csv`,
-  `Recording_Metrics.csv`, `Spread_Metrics.csv`, `Fixations.csv`,
-  `Exclusions.csv`, `Data_Dictionary.csv`: stable English variable names,
+- **Exports**: `Daniel_Test_Master.csv`, `H1_Paired_T_Test.csv`,
+  `H2_Multiple_Regression.csv`, `H3_Binomial_Test.csv`, `Exclusions.csv` and
+  `Data_Dictionary.csv` are built (Phase 13; `Recording_Metrics.csv`,
+  `Spread_Metrics.csv` and `Fixations.csv` are future): stable English variable names,
   UTF-8, decimal points, no percentage symbols, empty cells for missing values,
   participant identifiers as text (leading zeros and twin suffixes kept).
 - Until a phase changes them deliberately, the existing rules stand: no
   questionnaire scoring, and no download of gaze or fixation data from Pupil
   Cloud by the application until a phase introduces it deliberately with an
   explicit decision of the project owner. Phase 13 changed the rule on screen
-  deliberately: gaze sums appear on the analysis page only. It downloads
+  deliberately: gaze sums and print-attention ratios appear on the analysis
+  page only, and CDI-III scores are passed on raw after an explicit
+  confirmation, never scored. It downloads
   nothing from Pupil Cloud; it reads files the team exported and saved on the
   device.
 
@@ -1128,6 +1165,16 @@ or analysis exports.
   `gazeImport.test.ts` on CSV text built in the test (`gazeFixtures.ts`); the
   page (in-memory reading, duplicate by content, mapping, approval, quarantine,
   demo files, database viewer, no network request) in `analysisPage.test.tsx`.
+- Print attention and analysis exports (Phase 13): the required fixture (HE
+  (1000, 9000) + (1000, 39000), EN (3000, 47000) → 0.04, 0.06, 0.05, −0.02),
+  sums before ratios, one missing language, zero denominator, genuine zero,
+  conflicting labels, duplicate files and repeated runs, session selection
+  (no averaging), missing, unconfirmed, multiple and incomplete CDI-III,
+  missing age, withdrawn children, an H3-only child, the exact H1 and H2 CSV
+  text, the H3 file identical to 10C, exclusions, the master file, the data
+  dictionary and text identifiers in `printAttention.test.ts`; the table, the
+  CDI-III confirmation, the preview and downloads in the demo versus none in
+  the database in `analysisPage.test.tsx`.
 
 ### Developing without real data
 
@@ -1336,6 +1383,12 @@ These were decided provisionally in Phase 1 and should be confirmed:
   the file limits, whether a reconciliation mismatch or an unverified
   classification should block approval, and whether gaze data should be
   stored in the database (see `docs/data-model.md`, open question 32).
+- Print attention and exports (Phase 13): which CDI-III field is the
+  expressive vocabulary raw score and its protocol (H2 stays empty until
+  confirmed on the page), the session choice when a child has data from more
+  than one, the exclusion of withdrawn children, the provenance columns, the
+  12-decimal rounding of ratios, and JASP's handling of the byte order mark
+  and text identifiers (see `docs/data-model.md`, open question 33).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

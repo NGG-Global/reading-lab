@@ -17,7 +17,17 @@ export interface GazeImportValue {
   removeFile: (sha256: string) => void;
   updateSettings: (update: (current: GazeImportSettings) => GazeImportSettings) => void;
   setReviews: (update: (current: Readonly<Record<string, GazeSectionReview>>) => Record<string, GazeSectionReview>) => void;
-  /** מסיר את כל הקבצים, המיפוי והסקירות מהזיכרון. */
+  /** המפגש שנבחר במפורש לחישוב ה-PA של כל ילד/ה (לפי מזהה הילד/ה). */
+  sessionSelections: Readonly<Record<string, string>>;
+  /** בוחר מפגש לילד/ה; `null` מבטל את הבחירה. */
+  selectSession: (childId: string, sessionId: string | null) => void;
+  /**
+   * צוות המחקר אישר במפורש ש`vocabularyScore` הוא ציון אוצר המילים ההבעתי הגולמי של
+   * CDI-III ואת פרוטוקול הניקוד. ברירת המחדל: לא אושר.
+   */
+  cdiScoringVerified: boolean;
+  setCdiScoringVerified: (verified: boolean) => void;
+  /** מסיר את כל הקבצים, המיפוי, הסקירות והבחירות מהזיכרון. */
   clear: () => void;
 }
 

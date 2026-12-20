@@ -21,6 +21,8 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
   const [files, setFiles] = useState<readonly GazeSourceFile[]>([]);
   const [settings, setSettings] = useState<GazeImportSettings>(createGazeSettings);
   const [reviews, setReviewState] = useState<Readonly<Record<string, GazeSectionReview>>>({});
+  const [sessionSelections, setSessionSelections] = useState<Readonly<Record<string, string>>>({});
+  const [cdiScoringVerified, setCdiScoringVerified] = useState(false);
   // הרשימה העדכנית, כדי שהוספה של כמה קבצים ברצף תזהה כפילות גם לפני רינדור נוסף.
   const filesRef = useRef<readonly GazeSourceFile[]>(files);
 
@@ -53,16 +55,50 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const selectSession = useCallback((childId: string, sessionId: string | null) => {
+    setSessionSelections((current) => {
+      const next = Object.fromEntries(Object.entries(current).filter(([key]) => key !== childId));
+      return sessionId === null ? next : { ...next, [childId]: sessionId };
+    });
+  }, []);
+
   const clear = useCallback(() => {
     filesRef.current = [];
     setFiles([]);
     setSettings(createGazeSettings());
     setReviewState({});
+    setSessionSelections({});
+    setCdiScoringVerified(false);
   }, []);
 
   const value = useMemo<GazeImportValue>(
-    () => ({ files, settings, reviews, addFile, removeFile, updateSettings, setReviews, clear }),
-    [files, settings, reviews, addFile, removeFile, updateSettings, setReviews, clear],
+    () => ({
+      files,
+      settings,
+      reviews,
+      addFile,
+      removeFile,
+      updateSettings,
+      setReviews,
+      sessionSelections,
+      selectSession,
+      cdiScoringVerified,
+      setCdiScoringVerified,
+      clear,
+    }),
+    [
+      files,
+      settings,
+      reviews,
+      addFile,
+      removeFile,
+      updateSettings,
+      setReviews,
+      sessionSelections,
+      selectSession,
+      cdiScoringVerified,
+      clear,
+    ],
   );
   return <GazeImportContext value={value}>{children}</GazeImportContext>;
 }

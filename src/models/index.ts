@@ -1,3 +1,4 @@
+export type * from './analysis';
 export type * from './auth';
 export type * from './changes';
 export type * from './common';

@@ -1,0 +1,689 @@
+import type { ChildParticipant, H1ExclusionReason, H2ExclusionReason, StudyDataset } from '../models';
+import { excludeArchived } from './archive';
+import { toCsv, type CsvCell } from './csv';
+import { CSV_MIME_TYPE, type ExportFile } from './exportCsv';
+import type { GazeSectionSummary } from './gazeImport';
+import {
+  assessH3,
+  buildH3ExclusionRows,
+  buildH3ExportRows,
+  H3_EXCLUSION_HEADERS,
+  H3_EXPORT_FILENAME,
+  H3_EXPORT_HEADERS,
+  type H3ChildAssessment,
+} from './h3Assessment';
+import { computePrintAttention, type ChildPrintAttention, type PaLanguageResult } from './printAttention';
+
+/*
+ * זכאות לכל השערה וקובצי הניתוח ל-JASP (שלב 13).
+ *
+ * הזכאות נקבעת בנפרד לכל השערה: ילד/ה שאינו/ה זכאי/ת ל-H1 עשוי/ה להיות זכאי/ת ל-H3, וההפך.
+ * H1 דורש שני יחסים תקפים (עברית ואנגלית) מאותו מפגש. H2 דורש בנוסף גיל בחודשים במפגש
+ * שנבחר וציון גולמי של אוצר מילים ב-CDI-III – רק לאחר שצוות המחקר אישר במפורש שהשדה
+ * `vocabularyScore` הוא ציון אוצר המילים ההבעתי הגולמי ואת פרוטוקול הניקוד. אין חישוב של
+ * ציון מתוך השלמת השאלון, אין נורמות ואין שארית (residualisation). H3 – ההערכה הקיימת
+ * (`assessH3`) כפי שהיא.
+ *
+ * כל הקבצים נבנים מאותה הערכה שמוצגת במסך. המזהה בכל הקבצים הוא קוד הנבדק כטקסט. ערך חסר
+ * נכתב כתא ריק, יחסים כמספרים בין 0 ל-1 בנקודה עשרונית וללא סימן אחוז. אין כאן מבחן
+ * סטטיסטי. הייצוא זמין בהדגמה בלבד (`canExport`).
+ */
+
+export type Eligibility<R extends string> = { eligible: true } | { eligible: false; reason: R; details: string[] };
+
+export interface AnalysisOptions {
+  /** המפגש שנבחר במפורש לכל ילד/ה (לפי מזהה הילד/ה). */
+  sessionSelections: Readonly<Record<string, string>>;
+  /**
+   * צוות המחקר אישר במפורש ש-`vocabularyScore` הוא ציון אוצר המילים ההבעתי הגולמי של
+   * CDI-III ואת פרוטוקול הניקוד. ברירת המחדל: לא אושר, ו-H2 אינו זכאי לאף ילד/ה.
+   */
+  cdiScoringVerified: boolean;
+}
+
+export interface ChildAnalysis {
+  child: ChildParticipant;
+  pa: ChildPrintAttention;
+  /** הגיל בחודשים במפגש שנבחר, כפי שהוזן. `null` – לא הוזן או שלא נבחר מפגש. */
+  ageMonths: number | null;
+  /** ציון אוצר המילים הגולמי כפי שהוזן, כשיש לילד/ה שאלון CDI-III אחד בדיוק. */
+  cdiVocabularyRaw: number | null;
+  h1: Eligibility<H1ExclusionReason>;
+  h2: Eligibility<H2ExclusionReason>;
+  h3: H3ChildAssessment;
+}
+
+function languageDetails(prefix: 'he' | 'en', result: PaLanguageResult): string[] {
+  return result.status === 'computed' ? [] : [`${prefix}_${result.status}`];
+}
+
+function assessH1(pa: ChildPrintAttention): Eligibility<H1ExclusionReason> {
+  if (pa.child.status === 'withdrawn') return { eligible: false, reason: 'withdrawn', details: [] };
+  if (pa.selectionRequired) {
+    return {
+      eligible: false,
+      reason: 'session_selection_required',
+      details: pa.candidateSessions.map((session) => `session_${String(session.sequence)}`),
+    };
+  }
+  if (pa.session === null) return { eligible: false, reason: 'no_approved_gaze_data', details: [] };
+  if (pa.hebrew.ratio === null || pa.english.ratio === null) {
+    return {
+      eligible: false,
+      reason: 'pa_missing',
+      details: [...languageDetails('he', pa.hebrew), ...languageDetails('en', pa.english)],
+    };
+  }
+  return { eligible: true };
+}
+
+function assessH2(
+  dataset: StudyDataset,
+  pa: ChildPrintAttention,
+  h1: Eligibility<H1ExclusionReason>,
+  options: AnalysisOptions,
+): Eligibility<H2ExclusionReason> {
+  if (pa.child.status === 'withdrawn') return { eligible: false, reason: 'withdrawn', details: [] };
+  const reasons: string[] = [];
+  if (pa.paMean === null) {
+    reasons.push('pa_mean_missing');
+    if (!h1.eligible) reasons.push(`h1_${h1.reason}`, ...h1.details);
+  }
+  if (!options.cdiScoringVerified) reasons.push('cdi_scoring_not_verified');
+  const questionnaires = dataset.questionnaires.filter(
+    (questionnaire) => questionnaire.childId === pa.child.id && questionnaire.type === 'CDI-III',
+  );
+  const [questionnaire] = questionnaires;
+  if (questionnaire === undefined) reasons.push('cdi_missing');
+  else if (questionnaires.length > 1) reasons.push('cdi_multiple');
+  else if (questionnaire.status !== 'completed') reasons.push('cdi_not_completed');
+  else if (questionnaire.vocabularyScore === null) reasons.push('cdi_score_missing');
+  if (pa.session?.ageMonths === null) reasons.push('age_missing');
+
+  const [reason, ...details] = reasons;
+  if (reason === undefined) return { eligible: true };
+  return { eligible: false, reason: reason as H2ExclusionReason, details };
+}
+
+/** ההערכה המלאה לכל ילד/ה פעיל/ה: PA, גיל, ציון גולמי וזכאות לכל השערה. */
+export function assessAnalysis(
+  source: StudyDataset,
+  sections: readonly GazeSectionSummary[],
+  options: AnalysisOptions,
+): ChildAnalysis[] {
+  const dataset = excludeArchived(source);
+  const printAttention = computePrintAttention(dataset, sections, options.sessionSelections);
+  const h3ByChild = new Map(assessH3(dataset).map((assessment) => [assessment.child.id, assessment]));
+  return printAttention.flatMap((pa) => {
+    const h3 = h3ByChild.get(pa.child.id);
+    if (h3 === undefined) return [];
+    const questionnaires = dataset.questionnaires.filter(
+      (questionnaire) => questionnaire.childId === pa.child.id && questionnaire.type === 'CDI-III',
+    );
+    const [only] = questionnaires;
+    const h1 = assessH1(pa);
+    return [
+      {
+        child: pa.child,
+        pa,
+        ageMonths: pa.session?.ageMonths ?? null,
+        cdiVocabularyRaw: questionnaires.length === 1 && only !== undefined ? only.vocabularyScore : null,
+        h1,
+        h2: assessH2(dataset, pa, h1, options),
+        h3,
+      },
+    ];
+  });
+}
+
+/* ---------- קבצים ---------- */
+
+export const H1_EXPORT_FILENAME = 'H1_Paired_T_Test.csv';
+export const H2_EXPORT_FILENAME = 'H2_Multiple_Regression.csv';
+export const MASTER_EXPORT_FILENAME = 'Daniel_Test_Master.csv';
+export const EXCLUSIONS_EXPORT_FILENAME = 'Exclusions.csv';
+export const DICTIONARY_EXPORT_FILENAME = 'Data_Dictionary.csv';
+
+export const H1_EXPORT_HEADERS = [
+  'participant_id',
+  'pa_he',
+  'pa_en',
+  'pa_he_minus_en',
+  'print_ms_he',
+  'illustration_ms_he',
+  'print_ms_en',
+  'illustration_ms_en',
+] as const;
+
+export const H2_EXPORT_HEADERS = ['participant_id', 'pa_mean', 'cdi_expressive_vocabulary_raw', 'age_months'] as const;
+
+export const MASTER_EXPORT_HEADERS = [
+  'participant_id',
+  'sex',
+  'participant_status',
+  'pa_session_number',
+  'pa_session_basis',
+  'print_ms_he',
+  'illustration_ms_he',
+  'sections_he',
+  'pa_he',
+  'print_ms_en',
+  'illustration_ms_en',
+  'sections_en',
+  'pa_en',
+  'pa_mean',
+  'pa_he_minus_en',
+  'age_months',
+  'cdi_vocabulary_score_raw',
+  'cdi_scoring_verified',
+  'first_turn',
+  'hebrew_consistent',
+  'eligible_h1',
+  'reason_h1',
+  'eligible_h2',
+  'reason_h2',
+  'eligible_h3',
+  'reason_h3',
+  'gaze_source_sha256',
+  'reference_images',
+  'aoi_versions',
+] as const;
+
+export const DICTIONARY_HEADERS = [
+  'variable',
+  'files',
+  'label',
+  'label_he',
+  'unit',
+  'type',
+  'allowed_values',
+  'missing_meaning',
+  'source',
+] as const;
+
+function joined(values: Iterable<string>): string | null {
+  const list = [...new Set(values)].sort();
+  return list.length === 0 ? null : list.join(';');
+}
+
+function referenceCode(dataset: StudyDataset, imageId: string | null): string | null {
+  if (imageId === null) return null;
+  const image = dataset.referenceImages.find((entry) => entry.id === imageId);
+  if (image === undefined) return null;
+  const edition = dataset.stimulusEditions.find((entry) => entry.id === image.editionId);
+  return `${edition?.editionCode ?? image.editionId}/${String(image.sequence)}/r${String(image.revision)}`;
+}
+
+function countedSections(analysis: ChildAnalysis): GazeSectionSummary[] {
+  return [...analysis.pa.hebrew.sections, ...analysis.pa.english.sections];
+}
+
+function exclusionRow(
+  code: string,
+  hypothesis: 'H1' | 'H2',
+  eligibility: Eligibility<string>,
+): CsvCell[][] {
+  return eligibility.eligible
+    ? []
+    : [[code, hypothesis, eligibility.reason, eligibility.details.length === 0 ? null : eligibility.details.join(';')]];
+}
+
+function reasonOf(eligibility: Eligibility<string>): string | null {
+  return eligibility.eligible ? null : eligibility.reason;
+}
+
+export function buildH1Rows(analyses: readonly ChildAnalysis[]): CsvCell[][] {
+  return analyses.flatMap((analysis) =>
+    analysis.h1.eligible
+      ? [
+          [
+            analysis.child.code,
+            analysis.pa.hebrew.ratio,
+            analysis.pa.english.ratio,
+            analysis.pa.paDifference,
+            analysis.pa.hebrew.printMs,
+            analysis.pa.hebrew.illustrationMs,
+            analysis.pa.english.printMs,
+            analysis.pa.english.illustrationMs,
+          ],
+        ]
+      : [],
+  );
+}
+
+export function buildH2Rows(analyses: readonly ChildAnalysis[]): CsvCell[][] {
+  return analyses.flatMap((analysis) =>
+    analysis.h2.eligible ? [[analysis.child.code, analysis.pa.paMean, analysis.cdiVocabularyRaw, analysis.ageMonths]] : [],
+  );
+}
+
+export function buildMasterRows(
+  dataset: StudyDataset,
+  analyses: readonly ChildAnalysis[],
+  options: AnalysisOptions,
+): CsvCell[][] {
+  return analyses.map((analysis) => {
+    const { pa, h3 } = analysis;
+    const sections = countedSections(analysis);
+    return [
+      analysis.child.code,
+      analysis.child.sex,
+      analysis.child.status,
+      pa.session?.sequence ?? null,
+      pa.basis,
+      pa.hebrew.printMs,
+      pa.hebrew.illustrationMs,
+      pa.session === null ? null : pa.hebrew.sections.length,
+      pa.hebrew.ratio,
+      pa.english.printMs,
+      pa.english.illustrationMs,
+      pa.session === null ? null : pa.english.sections.length,
+      pa.english.ratio,
+      pa.paMean,
+      pa.paDifference,
+      analysis.ageMonths,
+      analysis.cdiVocabularyRaw,
+      options.cdiScoringVerified ? 1 : 0,
+      h3.outcome.status === 'eligible' ? h3.outcome.firstTurn : null,
+      h3.outcome.status === 'eligible' ? h3.outcome.hebrewConsistent : null,
+      analysis.h1.eligible ? 1 : 0,
+      reasonOf(analysis.h1),
+      analysis.h2.eligible ? 1 : 0,
+      reasonOf(analysis.h2),
+      h3.outcome.status === 'eligible' ? 1 : 0,
+      h3.outcome.status === 'eligible' ? null : h3.outcome.reason,
+      joined(sections.map((section) => section.fileSha)),
+      joined(sections.flatMap((section) => referenceCode(dataset, section.review.referenceImageId) ?? [])),
+      joined(sections.map((section) => section.review.aoiVersion)),
+    ];
+  });
+}
+
+export function buildExclusionRows(analyses: readonly ChildAnalysis[]): CsvCell[][] {
+  return [
+    ...analyses.flatMap((analysis) => exclusionRow(analysis.child.code, 'H1', analysis.h1)),
+    ...analyses.flatMap((analysis) => exclusionRow(analysis.child.code, 'H2', analysis.h2)),
+    ...buildH3ExclusionRows(analyses.map((analysis) => analysis.h3)),
+  ];
+}
+
+interface DictionaryEntry {
+  variable: string;
+  files: readonly string[];
+  label: string;
+  labelHe: string;
+  unit: string | null;
+  type: string;
+  allowedValues: string | null;
+  missing: string | null;
+  source: string;
+}
+
+const H1 = H1_EXPORT_FILENAME;
+const H2 = H2_EXPORT_FILENAME;
+const H3 = H3_EXPORT_FILENAME;
+const MASTER = MASTER_EXPORT_FILENAME;
+const EXCLUSIONS = EXCLUSIONS_EXPORT_FILENAME;
+
+const RATIO_SOURCE =
+  'print_ms / (print_ms + illustration_ms), from sums over approved, non-quarantined sections of the selected session (never an average of per-section ratios)';
+
+const sumEntry = (variable: string, category: string, language: string, languageHe: string, categoryHe: string): DictionaryEntry => ({
+  variable,
+  files: [H1, MASTER],
+  label: `Sum of ${category} fixation durations, ${language} book`,
+  labelHe: `סכום משכי קיבועי ה${categoryHe} בספר ה${languageHe}`,
+  unit: 'ms',
+  type: 'continuous',
+  allowedValues: '>= 0',
+  missing: 'No approved section in this printed language in the selected session, or no session selected',
+  source: 'Gaze fixation file, duration column (single source of time); AOI metrics totals are compared, never added',
+});
+
+/** מילון המשתנים של כל הקבצים. */
+export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
+  {
+    variable: 'participant_id',
+    files: [H1, H2, H3, MASTER, EXCLUSIONS],
+    label: 'Participant code',
+    labelHe: 'קוד הנבדק/ת',
+    unit: null,
+    type: 'nominal text',
+    allowedValues: 'Exactly as stored; leading zeros and letter suffixes are significant',
+    missing: 'Never missing',
+    source: 'ChildParticipant.code',
+  },
+  {
+    variable: 'pa_he',
+    files: [H1, MASTER],
+    label: 'Print attention, Hebrew book',
+    labelHe: 'קשב לטקסט בספר העברי',
+    unit: 'ratio',
+    type: 'continuous',
+    allowedValues: '0 to 1 (0 = print 0 with illustration > 0)',
+    missing: 'No approved section, zero denominator (print + illustration = 0) or no session selected',
+    source: RATIO_SOURCE,
+  },
+  {
+    variable: 'pa_en',
+    files: [H1, MASTER],
+    label: 'Print attention, English book',
+    labelHe: 'קשב לטקסט בספר האנגלי',
+    unit: 'ratio',
+    type: 'continuous',
+    allowedValues: '0 to 1 (0 = print 0 with illustration > 0)',
+    missing: 'No approved section, zero denominator (print + illustration = 0) or no session selected',
+    source: RATIO_SOURCE,
+  },
+  {
+    variable: 'pa_he_minus_en',
+    files: [H1, MASTER],
+    label: 'Print attention, Hebrew minus English',
+    labelHe: 'הפרש הקשב לטקסט: עברית פחות אנגלית',
+    unit: 'ratio difference',
+    type: 'continuous',
+    allowedValues: '-1 to 1',
+    missing: 'pa_he or pa_en missing',
+    source: 'pa_he - pa_en, only when both exist',
+  },
+  sumEntry('print_ms_he', 'print', 'Hebrew', 'עברי', 'טקסט'),
+  sumEntry('illustration_ms_he', 'illustration', 'Hebrew', 'עברי', 'איור'),
+  sumEntry('print_ms_en', 'print', 'English', 'אנגלי', 'טקסט'),
+  sumEntry('illustration_ms_en', 'illustration', 'English', 'אנגלי', 'איור'),
+  {
+    variable: 'pa_mean',
+    files: [H2, MASTER],
+    label: 'Mean print attention (equal weight)',
+    labelHe: 'ממוצע הקשב לטקסט (משקל שווה)',
+    unit: 'ratio',
+    type: 'continuous',
+    allowedValues: '0 to 1',
+    missing: 'pa_he or pa_en missing (no single-language substitute)',
+    source: '(pa_he + pa_en) / 2, only when both exist',
+  },
+  {
+    variable: 'cdi_expressive_vocabulary_raw',
+    files: [H2],
+    label: 'CDI-III expressive vocabulary, raw score as entered',
+    labelHe: 'CDI-III אוצר מילים הבעתי, ציון גולמי כפי שהוזן',
+    unit: 'raw score',
+    type: 'continuous',
+    allowedValues: 'As entered; no norms, percentiles or scoring rules',
+    missing: 'Not exported: the child is excluded from H2 (see Exclusions.csv)',
+    source: 'Questionnaire.vocabularyScore, after the research team verified this field and its scoring protocol',
+  },
+  {
+    variable: 'age_months',
+    files: [H2, MASTER],
+    label: 'Age in months at the selected session',
+    labelHe: 'גיל בחודשים במפגש שנבחר',
+    unit: 'months',
+    type: 'continuous',
+    allowedValues: 'As entered; not rounded, centred or residualised',
+    missing: 'Not entered, or no session selected',
+    source: 'Session.ageMonths of the session the print-attention values come from',
+  },
+  {
+    variable: 'sex',
+    files: [MASTER],
+    label: 'Sex as entered',
+    labelHe: 'מין כפי שהוזן',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'female; male; unknown',
+    missing: 'unknown is a value, not a missing cell',
+    source: 'ChildParticipant.sex',
+  },
+  {
+    variable: 'participant_status',
+    files: [MASTER],
+    label: 'Participant status',
+    labelHe: 'סטטוס הנבדק/ת',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'registered; active; completed; withdrawn',
+    missing: 'Never missing',
+    source: 'ChildParticipant.status',
+  },
+  {
+    variable: 'pa_session_number',
+    files: [MASTER],
+    label: 'Session the print-attention values come from',
+    labelHe: 'המפגש שממנו נלקחו ערכי הקשב לטקסט',
+    unit: null,
+    type: 'ordinal',
+    allowedValues: 'Session sequence number',
+    missing: 'No approved gaze data, or several sessions and none selected',
+    source: 'Session.sequence',
+  },
+  {
+    variable: 'pa_session_basis',
+    files: [MASTER],
+    label: 'How the session was selected',
+    labelHe: 'אופן בחירת המפגש',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'only_session_with_data; researcher_choice',
+    missing: 'No session selected',
+    source: 'Analysis page; values are never averaged across sessions',
+  },
+  {
+    variable: 'sections_he',
+    files: [MASTER],
+    label: 'Approved sections counted, Hebrew book',
+    labelHe: 'מספר המקטעים שנספרו בספר העברי',
+    unit: 'count',
+    type: 'count',
+    allowedValues: '>= 0',
+    missing: 'No session selected',
+    source: 'Approved, non-quarantined mapped sections',
+  },
+  {
+    variable: 'sections_en',
+    files: [MASTER],
+    label: 'Approved sections counted, English book',
+    labelHe: 'מספר המקטעים שנספרו בספר האנגלי',
+    unit: 'count',
+    type: 'count',
+    allowedValues: '>= 0',
+    missing: 'No session selected',
+    source: 'Approved, non-quarantined mapped sections',
+  },
+  {
+    variable: 'cdi_vocabulary_score_raw',
+    files: [MASTER],
+    label: 'CDI-III vocabulary score as entered',
+    labelHe: 'ציון אוצר המילים ב-CDI-III כפי שהוזן',
+    unit: 'raw score',
+    type: 'continuous',
+    allowedValues: 'As entered',
+    missing: 'Not entered, no questionnaire, or more than one CDI-III questionnaire',
+    source: 'Questionnaire.vocabularyScore (no inference from completion)',
+  },
+  {
+    variable: 'cdi_scoring_verified',
+    files: [MASTER],
+    label: 'Research team verified the CDI-III expressive vocabulary field',
+    labelHe: 'צוות המחקר אישר את שדה אוצר המילים ההבעתי',
+    unit: null,
+    type: 'binary',
+    allowedValues: '1 = verified; 0 = not verified',
+    missing: 'Never missing',
+    source: 'Explicit confirmation on the analysis page (not stored)',
+  },
+  {
+    variable: 'first_turn',
+    files: [H3, MASTER],
+    label: 'First independent page-turn direction (physical, child viewpoint)',
+    labelHe: 'כיוון הדפדוף העצמאי הראשון (פיזי, מנקודת המבט של הילד/ה)',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'left_to_right; right_to_left',
+    missing: 'Not eligible for H3',
+    source: 'Approved H3 observation (Phase 10C)',
+  },
+  {
+    variable: 'hebrew_consistent',
+    files: [H3, MASTER],
+    label: 'First turn consistent with Hebrew reading direction',
+    labelHe: 'הדפדוף הראשון תואם את כיוון הקריאה בעברית',
+    unit: null,
+    type: 'binary',
+    allowedValues: '1 = left_to_right; 0 = right_to_left',
+    missing: 'Not eligible for H3',
+    source: 'Derived from first_turn under the coding convention',
+  },
+  ...(['h1', 'h2', 'h3'] as const).flatMap((hypothesis): DictionaryEntry[] => [
+    {
+      variable: `eligible_${hypothesis}`,
+      files: [MASTER],
+      label: `Eligible for ${hypothesis.toUpperCase()}`,
+      labelHe: `זכאות ל-${hypothesis.toUpperCase()}`,
+      unit: null,
+      type: 'binary',
+      allowedValues: '1 = eligible; 0 = not eligible',
+      missing: 'Never missing',
+      source: 'Per-hypothesis eligibility rules',
+    },
+    {
+      variable: `reason_${hypothesis}`,
+      files: [MASTER],
+      label: `Reason code when not eligible for ${hypothesis.toUpperCase()}`,
+      labelHe: `קוד הסיבה לאי-זכאות ל-${hypothesis.toUpperCase()}`,
+      unit: null,
+      type: 'nominal',
+      allowedValues: 'See Exclusions.csv reason_code',
+      missing: 'Eligible',
+      source: 'Per-hypothesis eligibility rules',
+    },
+  ]),
+  {
+    variable: 'gaze_source_sha256',
+    files: [MASTER],
+    label: 'SHA-256 of the fixation files the counted sections come from',
+    labelHe: 'גיבוב SHA-256 של קובצי הקיבועים שמהם הגיעו המקטעים שנספרו',
+    unit: null,
+    type: 'text',
+    allowedValues: 'Semicolon-separated hexadecimal hashes',
+    missing: 'No counted section',
+    source: 'Content hash of the local files (the files are not stored)',
+  },
+  {
+    variable: 'reference_images',
+    files: [MASTER],
+    label: 'Reference image revisions of the counted sections',
+    labelHe: 'גרסאות תמונות הייחוס של המקטעים שנספרו',
+    unit: null,
+    type: 'text',
+    allowedValues: 'edition_code/sequence/revision, semicolon-separated',
+    missing: 'No counted section',
+    source: 'Section review on the analysis page',
+  },
+  {
+    variable: 'aoi_versions',
+    files: [MASTER],
+    label: 'AOI definition versions of the counted sections',
+    labelHe: 'גרסאות הגדרת ה-AOI של המקטעים שנספרו',
+    unit: null,
+    type: 'text',
+    allowedValues: 'Semicolon-separated version codes',
+    missing: 'No counted section',
+    source: 'Section review on the analysis page',
+  },
+  {
+    variable: 'hypothesis',
+    files: [EXCLUSIONS],
+    label: 'Hypothesis the exclusion applies to',
+    labelHe: 'ההשערה שאליה מתייחסת ההחרגה',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'H1; H2; H3',
+    missing: 'Never missing',
+    source: 'Per-hypothesis eligibility',
+  },
+  {
+    variable: 'reason_code',
+    files: [EXCLUSIONS],
+    label: 'Main reason for the exclusion',
+    labelHe: 'הסיבה העיקרית להחרגה',
+    unit: null,
+    type: 'nominal',
+    allowedValues:
+      'H1: withdrawn; no_approved_gaze_data; session_selection_required; pa_missing. H2: withdrawn; pa_mean_missing; cdi_scoring_not_verified; cdi_missing; cdi_multiple; cdi_not_completed; cdi_score_missing; age_missing. H3: see the H3 adjudication',
+    missing: 'Never missing',
+    source: 'Per-hypothesis eligibility',
+  },
+  {
+    variable: 'detail_codes',
+    files: [EXCLUSIONS],
+    label: 'Further reasons and details, semicolon-separated',
+    labelHe: 'סיבות ופרטים נוספים, מופרדים בנקודה-פסיק',
+    unit: null,
+    type: 'text',
+    allowedValues: 'Codes such as he_no_approved_sections, en_zero_denominator, session_2, age_missing',
+    missing: 'No further detail',
+    source: 'Per-hypothesis eligibility',
+  },
+];
+
+export function buildDictionaryRows(): CsvCell[][] {
+  return DATA_DICTIONARY.map((entry) => [
+    entry.variable,
+    entry.files.join(';'),
+    entry.label,
+    entry.labelHe,
+    entry.unit,
+    entry.type,
+    entry.allowedValues,
+    entry.missing,
+    entry.source,
+  ]);
+}
+
+/** קובץ ניתוח לפני הכתיבה ל-CSV: הכותרות והשורות, לתצוגה המקדימה ולקובץ עצמו. */
+export interface AnalysisExportTable {
+  filename: string;
+  headers: readonly string[];
+  rows: CsvCell[][];
+}
+
+/**
+ * ששת קובצי הניתוח, מאותה הערכה שמוצגת במסך: H1, H2, H3 (בנוי בדיוק כמו בשלב 10C),
+ * קובץ האב, ההחרגות של שלוש ההשערות ומילון המשתנים.
+ */
+export function buildAnalysisExportTables(
+  dataset: StudyDataset,
+  analyses: readonly ChildAnalysis[],
+  options: AnalysisOptions,
+): AnalysisExportTable[] {
+  return [
+    { filename: H1_EXPORT_FILENAME, headers: H1_EXPORT_HEADERS, rows: buildH1Rows(analyses) },
+    { filename: H2_EXPORT_FILENAME, headers: H2_EXPORT_HEADERS, rows: buildH2Rows(analyses) },
+    {
+      filename: H3_EXPORT_FILENAME,
+      headers: H3_EXPORT_HEADERS,
+      rows: buildH3ExportRows(analyses.map((analysis) => analysis.h3)),
+    },
+    {
+      filename: MASTER_EXPORT_FILENAME,
+      headers: MASTER_EXPORT_HEADERS,
+      rows: buildMasterRows(dataset, analyses, options),
+    },
+    { filename: EXCLUSIONS_EXPORT_FILENAME, headers: H3_EXCLUSION_HEADERS, rows: buildExclusionRows(analyses) },
+    { filename: DICTIONARY_EXPORT_FILENAME, headers: DICTIONARY_HEADERS, rows: buildDictionaryRows() },
+  ];
+}
+
+/** טבלה לקובץ CSV דרך `toCsv` בלבד (UTF-8 עם BOM, CRLF, נטרול נוסחאות, תא ריק לחסר). */
+export function toExportFile(table: AnalysisExportTable): ExportFile {
+  return { filename: table.filename, mimeType: CSV_MIME_TYPE, content: toCsv(table.headers, table.rows) };
+}
+
+/** ששת הקבצים כפי שהם יורדו. */
+export function buildAnalysisExports(
+  dataset: StudyDataset,
+  analyses: readonly ChildAnalysis[],
+  options: AnalysisOptions,
+): ExportFile[] {
+  return buildAnalysisExportTables(dataset, analyses, options).map(toExportFile);
+}

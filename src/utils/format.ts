@@ -6,6 +6,13 @@ export function formatNumber(value: number): string {
   return numberFormatter.format(value);
 }
 
+const ratioFormatter = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 4 });
+
+/** יחס בין 0 ל-1 לתצוגה, עד ארבע ספרות אחרי הנקודה (הקובץ מכיל את הערך המלא). */
+export function formatRatio(value: number | null): string {
+  return value === null ? MISSING_VALUE : ratioFormatter.format(value);
+}
+
 /** ערך חסר מוצג כקו מפריד ולא כאפס. */
 export const MISSING_VALUE = '–';
 

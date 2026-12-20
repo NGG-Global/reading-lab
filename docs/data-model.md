@@ -641,6 +641,75 @@ Pupil Cloud export.
   are not saved. The synthetic demo files (`services/demoGaze.ts`) are offered
   in the demo workspace only.
 
+### Print attention, eligibility and analysis exports (Phase 13)
+
+`services/printAttention.ts` and `services/analysisExports.ts`, types in
+`models/analysis.ts`, on the same page. Everything is derived in memory from
+the approved sections and the study records; nothing is saved.
+
+- **Print attention (PA).** For each child, the selected session and each
+  printed language (Hebrew, English), the print and illustration fixation
+  durations of the counted sections are **summed in milliseconds first**, and
+  only then `PA = print / (print + illustration)`. A per-section ratio is never
+  computed or averaged. A zero denominator is missing (`zero_denominator`),
+  never 0; print 0 with illustration above 0 is a genuine 0. A language with
+  no counted section is missing (`no_approved_sections`). `PA_mean` (equal
+  weight) and `PA_HE − PA_EN` are computed only when both ratios exist; one
+  language never stands in for the other. Ratios are rounded to 12 decimal
+  places to remove floating-point noise (0.04 − 0.06 = −0.02, not
+  −0.019999…). No quality cutoff is applied.
+- **One session, never an average.** The session is the only one of the child
+  with counted sections (`only_session_with_data`) or the one the researcher
+  chose on the page (`researcher_choice`). When several sessions have data and
+  none was chosen, every value stays missing and H1 records
+  `session_selection_required`. The choice is held in memory.
+- **Eligibility per hypothesis**, independently:
+  - **H1** – both ratios of the selected session. Reasons (`H1ExclusionReason`):
+    `withdrawn`, `session_selection_required`, `no_approved_gaze_data`,
+    `pa_missing` with details such as `he_no_approved_sections` or
+    `en_zero_denominator`.
+  - **H2** – `PA_mean`, the age in months at the selected session as entered,
+    exactly one CDI-III questionnaire with status `completed` and a
+    `vocabularyScore`, and an explicit confirmation on the page that this field
+    is the raw expressive vocabulary score under the agreed scoring protocol
+    (`cdiScoringVerified`, in memory, default **not** confirmed). Without the
+    confirmation no child is eligible for H2. Reasons (`H2ExclusionReason`):
+    the first that applies, in the order `withdrawn`, `pa_mean_missing`,
+    `cdi_scoring_not_verified`, `cdi_missing` / `cdi_multiple` /
+    `cdi_not_completed` / `cdi_score_missing`, `age_missing`; the others are
+    listed as details. A score is never inferred from completion, and age is
+    never rounded or residualised.
+  - **H3** – the Phase 10C assessment (`assessH3`), unchanged and independent
+    of gaze data and CDI-III.
+  - Withdrawn children are excluded from all three (provisional, as in 10C);
+    their values are still shown and written to the master file.
+- **Files** (`buildAnalysisExportTables`, written through `toCsv`; download in
+  the demo workspace only, `canExport`; a preview of every file in both
+  workspaces):
+  - `H1_Paired_T_Test.csv` – `participant_id`, `pa_he`, `pa_en`,
+    `pa_he_minus_en` and the four sums.
+  - `H2_Multiple_Regression.csv` – `participant_id`, `pa_mean`,
+    `cdi_expressive_vocabulary_raw`, `age_months`.
+  - `H3_Binomial_Test.csv` – built by the Phase 10C functions, identical to the
+    file of the "הכרעת H3" tab.
+  - `Daniel_Test_Master.csv` – one row per non-archived child: sex, status,
+    the session and how it was selected, sums, section counts, ratios, mean,
+    difference, age, the raw CDI-III vocabulary score, the confirmation flag,
+    the H3 values, eligibility and reason per hypothesis, and provenance: the
+    SHA-256 of the fixation files, the reference image revisions
+    (`edition/sequence/revision`) and AOI versions of the counted sections.
+  - `Exclusions.csv` – one row per child and hypothesis not in that file
+    (`participant_id`, `hypothesis`, `reason_code`, `detail_codes`); the H3
+    rows are those of Phase 10C.
+  - `Data_Dictionary.csv` – every variable with its files, English and Hebrew
+    label, unit, type, allowed values, the meaning of an empty cell and its
+    source.
+  The identifier in every file is the participant code as text. Missing values
+  are empty cells, numbers use a decimal point without exponent
+  (`formatCsvNumber`) and ratios carry no percent sign. No file contains
+  recording or record identifiers, times, media, file names or reviewer codes.
+  No statistical test is run.
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -1100,6 +1169,15 @@ These points were decided provisionally and should be confirmed:
     approval rather than flag it; and whether gaze files, mappings and
     approvals should be stored in the database (today they are held in memory
     only and must be selected again after every reload).
+33. **Print attention and analysis exports (Phase 13).** Whether
+    `Questionnaire.vocabularyScore` is the CDI-III expressive vocabulary raw
+    score and which scoring protocol applies (H2 stays blocked until the team
+    confirms it on the page); the rule for choosing a session when a child has
+    gaze data from more than one; excluding withdrawn children from every
+    hypothesis; whether `PA_mean` should exist with one language missing
+    (today it does not); the provenance columns of the master file; the
+    12-decimal rounding of ratios; whether JASP reads the byte order mark and
+    keeps participant codes with leading zeros as text (not verified).
 
 ## מילון נתונים
 

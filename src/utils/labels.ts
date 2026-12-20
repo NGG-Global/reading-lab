@@ -1,4 +1,8 @@
 import type {
+  H1ExclusionReason,
+  H2ExclusionReason,
+  PaRatioStatus,
+  PaSessionBasis,
   AoiMetricsField,
   FixationField,
   FixationQuarantineReason,
@@ -1185,4 +1189,33 @@ export const GAZE_READ_ISSUE_LABELS: Record<
   empty: 'הקובץ ריק',
   no_data_rows: 'אין שורות נתונים',
   too_many_rows: 'יותר מדי שורות',
+};
+
+export const PA_RATIO_STATUS_LABELS: Record<PaRatioStatus, string> = {
+  computed: 'חושב',
+  no_approved_sections: 'אין מקטע שאושר',
+  zero_denominator: 'אין קיבועים על טקסט או איור (מכנה 0)',
+};
+
+export const PA_SESSION_BASIS_LABELS: Record<PaSessionBasis, string> = {
+  only_session_with_data: 'המפגש היחיד עם נתונים שאושרו',
+  researcher_choice: 'נבחר במפורש',
+};
+
+export const H1_EXCLUSION_REASON_LABELS: Record<H1ExclusionReason, string> = {
+  withdrawn: 'פרש/ה מהמחקר',
+  no_approved_gaze_data: 'אין נתוני מבט שאושרו',
+  session_selection_required: 'יש כמה מפגשים עם נתונים – נדרשת בחירה',
+  pa_missing: 'חסר יחס בשפה אחת לפחות',
+};
+
+export const H2_EXCLUSION_REASON_LABELS: Record<H2ExclusionReason, string> = {
+  withdrawn: 'פרש/ה מהמחקר',
+  pa_mean_missing: 'אין ממוצע PA (נדרשים שני היחסים)',
+  cdi_scoring_not_verified: 'ניקוד אוצר המילים ב-CDI-III טרם אושר',
+  cdi_missing: 'אין שאלון CDI-III',
+  cdi_multiple: 'יותר משאלון CDI-III אחד',
+  cdi_not_completed: 'שאלון CDI-III לא הושלם',
+  cdi_score_missing: 'לא הוזן ציון אוצר מילים',
+  age_missing: 'לא הוזן גיל במפגש',
 };

@@ -87,10 +87,22 @@ export function neutralizeFormula(value: string): string {
   return FORMULA_TRIGGER.test(value.trimStart()) ? `'${value}` : value;
 }
 
+/**
+ * מספר בנקודה עשרונית, לעולם לא בכתיב מדעי (למשל `0.0000001` ולא `1e-7`), כדי שתוכנות
+ * ניתוח יקראו אותו כמספר רגיל. מספר שאינו סופי אינו נכתב כלל (תא ריק).
+ */
+export function formatCsvNumber(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  const text = String(value);
+  if (!/e/i.test(text)) return text;
+  const fixed = value.toFixed(20);
+  return fixed.includes('.') ? fixed.replace(/0+$/, '').replace(/\.$/, '') : fixed;
+}
+
 function toCellText(cell: CsvCell): string {
   if (cell === null) return '';
   // מספרים נכתבים כפי שהם; רק מחרוזות עלולות לשאת נוסחה.
-  return typeof cell === 'number' ? String(cell) : neutralizeFormula(cell);
+  return typeof cell === 'number' ? formatCsvNumber(cell) : neutralizeFormula(cell);
 }
 
 /**
