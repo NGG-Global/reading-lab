@@ -163,7 +163,8 @@ switch is on; the switch is off by default and set by hand in the SQL Editor.
 The export record is saved on the server before any file is downloaded. New
 files: `Recording_Metrics.csv`, `Spread_Metrics.csv` and
 `Analysis_Manifest.json`. It was developed on synthetic data, mocks and a local
-PostgreSQL only; **migration 0012 has not been run on the Supabase project**.
+PostgreSQL only; the project owner reported running migration 0012 on the
+Supabase project on 20 December 2026.
 Read `docs/data-model.md` ("Persistent analysis runs and controlled exports")
 and `docs/supabase-setup.md` (section 19) before changing it.
 
@@ -1517,15 +1518,18 @@ on synthetic files that follow the documented Pupil Cloud headers, and has not
 been tested on a genuine export (`docs/acceptance-phase13b.md`). Phase 14
 added persistent analysis runs, controlled exports and migration 0012, built
 on synthetic data, mocks and a local PostgreSQL only (`docs/supabase-setup.md`,
-section 19; acceptance checklist `docs/acceptance-phase14.md`). **0012 has not
-been run on the Supabase project.** A configured build of Phase 14 reads the
-eight `analysis_*` tables and `studies.analysis_exports_enabled` and cannot
-sign in to a study before 0012 has run. The export switch stays off in every
-study until the team turns it on by hand after an explicit decision. Phases
-13B and 14 were developed on the development branch and have not been merged
-into `main`. The current `rls-tests.sql` assumes all twelve migrations. Phase
-15 added no migration, no Edge Function and no Content-Security-Policy change;
-it was built on synthetic files and has not been merged either.
+section 19; acceptance checklist `docs/acceptance-phase14.md`). A configured
+build of Phase 14 reads the eight `analysis_*` tables and
+`studies.analysis_exports_enabled` and cannot sign in to a study before 0012
+has run. The export switch stays off in every study until the team turns it on
+by hand after an explicit decision. Phase 15 added no migration, no Edge
+Function and no Content-Security-Policy change; it was built on synthetic
+files. On 20 December 2026 the project owner reported running 0012 on the
+Supabase project and instructed merging Phases 13B, 14 and 15 into `main`; the
+results of the verification query and of `rls-tests.sql` on the project were
+not reported, and the manual acceptance checklists of Phases 13B, 14 and 15
+have not been completed. The current `rls-tests.sql` assumes all twelve
+migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The

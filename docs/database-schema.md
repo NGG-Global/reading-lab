@@ -816,9 +816,10 @@ create unique index recordings_pupil_cloud_recording_unique
 - **`save_study_changes`** (same signature, `SECURITY INVOKER`, same grants)
   accepts the eight entities. Source files, AOI versions and exports have
   `create` only; a run update states its archive state.
-- **Deployment:** not run on the Supabase project at the time of writing. A
-  configured Phase 14 frontend reads the eight tables and the new column and
-  cannot load the study before 0012 has run
+- **Deployment:** the project owner reported running 0012 on the Supabase
+  project (reported on 20 December 2026). A configured Phase 14 frontend reads
+  the eight tables and the new column and cannot load the study before 0012
+  has run
   ([`supabase-setup.md`](supabase-setup.md), section 19).
 - Tests: `rls-tests.sql` 1600–1644.
 
