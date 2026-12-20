@@ -17,7 +17,11 @@ import {
   buildSessionConditionOverview,
   findConditionsMissingRecordings,
 } from '../services/sessionConditions';
+import { buildDemoReferenceImageFiles } from '../services/demoStimuli';
+import { buildConditionTimeline, countVisits } from '../services/spreadTimeline';
+import { listEditionSlots } from '../services/stimulusLibrary';
 import { DEFAULT_SECOND_STORY_TITLE_EN } from '../services/studyProtocol';
+import { sha256HexSync } from '../utils/sha256';
 import { isIsoDate } from '../utils/dates';
 import { AS_OF, at } from './fixtures';
 
@@ -649,6 +653,91 @@ describe('synthetic post-session coding queue (Phase 10B.1)', () => {
       const condition = clip.conditionId === null ? undefined : conditions.get(clip.conditionId);
       expect(condition?.printedLanguage).toBe(clip.observedPrintedLanguage);
       expect(condition?.storyId).toBe(clip.observedStoryId);
+    }
+  });
+});
+
+describe('synthetic stimulus library and spread timeline (Phase 12)', () => {
+  /** התנאי של ילד/ה (המפגש הראשון) שיש לו מקטעים בציר הכפולות. */
+  function markedConditionsOf(index: number) {
+    const sessionIds = new Set(sessionsOf(index).map((session) => session.id));
+    const marked = new Set(
+      dataset.spreadSegments.flatMap((segment) => {
+        const clip = dataset.recordings.find((entry) => entry.id === segment.recordingId);
+        return clip?.conditionId != null && sessionIds.has(clip.sessionId) ? [clip.conditionId] : [];
+      }),
+    );
+    return dataset.conditions.filter((condition) => marked.has(condition.id));
+  }
+
+  it('builds editions with different layouts per language, without assuming printed page numbers', () => {
+    expect(dataset.stimulusEditions.every((edition) => edition.editionCode.startsWith('DEMO-'))).toBe(true);
+    const hebrew = dataset.stimulusEditions.find(
+      (edition) => edition.storyId === 'no_matter_what' && edition.printedLanguage === 'hebrew',
+    );
+    const english = dataset.stimulusEditions.find(
+      (edition) => edition.storyId === 'no_matter_what' && edition.printedLanguage === 'english',
+    );
+    if (!hebrew || !english) throw new Error('expected both editions of the first book');
+    const kinds = (editionId: string) => listEditionSlots(dataset, editionId).map((slot) => slot.kind);
+    expect(kinds(hebrew.id).slice(0, 3)).toEqual(['cover', 'title', 'spread']);
+    expect(kinds(english.id).slice(0, 2)).toEqual(['cover', 'spread']);
+    expect(dataset.stimulusEditions.filter((edition) => edition.storyId === null).map((edition) => edition.printedLanguage)).toEqual([
+      'fictional_script',
+    ]);
+  });
+
+  it('provides synthetic images whose content hash equals the saved revision, only on request', () => {
+    const files = buildDemoReferenceImageFiles(dataset.stimulusEditions, dataset.referenceImages);
+    expect(files).toHaveLength(dataset.referenceImages.length);
+    const saved = new Set(dataset.referenceImages.map((image) => image.sha256));
+    for (const file of files) {
+      expect(sha256HexSync(file.bytes)).toBe(file.sha256);
+      expect(saved.has(file.sha256)).toBe(true);
+    }
+  });
+
+  it('continues the visits of an interrupted reading across its two clips, in time order', () => {
+    const [condition] = markedConditionsOf(DEMO_SCENARIOS.spreadInterruptedClips);
+    if (!condition) throw new Error('expected a marked condition');
+    const timeline = buildConditionTimeline(dataset, condition.id);
+    expect(timeline.clips.filter((clip) => clip.segments.length > 0)).toHaveLength(2);
+    const [first, second] = timeline.clips;
+    const lastOfFirst = first?.segments.at(-1);
+    const firstOfSecond = second?.segments[0];
+    expect(lastOfFirst?.image?.sequence).toBe(firstOfSecond?.image?.sequence);
+    expect([lastOfFirst?.visit, firstOfSecond?.visit]).toEqual([1, 2]);
+    expect(timeline.flags).not.toContain('skipped_spread');
+  });
+
+  it('includes a return to an earlier spread and a segment on a superseded revision', () => {
+    const timelines = markedConditionsOf(DEMO_SCENARIOS.spreadRevisit).map((condition) =>
+      buildConditionTimeline(dataset, condition.id),
+    );
+    expect(timelines.some((timeline) => [...countVisits(timeline).values()].some((count) => count >= 2))).toBe(true);
+    const superseded = timelines.flatMap((timeline) =>
+      timeline.clips.flatMap((clip) => clip.segments.filter((entry) => entry.flags.includes('superseded_revision'))),
+    );
+    expect(superseded.length).toBeGreaterThan(0);
+    expect(DEMO_SCENARIOS.spreadSupersededRevision).toBe(DEMO_SCENARIOS.spreadRevisit);
+  });
+
+  it('includes a skipped spread, reported and never filled in', () => {
+    const timelines = markedConditionsOf(DEMO_SCENARIOS.spreadSkipped).map((condition) =>
+      buildConditionTimeline(dataset, condition.id),
+    );
+    expect(timelines.some((timeline) => timeline.flags.includes('skipped_spread'))).toBe(true);
+  });
+
+  it('marks segments in video milliseconds within each recording, by researcher codes only', () => {
+    const durations = new Map(dataset.recordings.map((clip) => [clip.id, clip.durationSeconds]));
+    for (const segment of dataset.spreadSegments) {
+      expect(segment.timebase).toBe('scene_video_ms');
+      expect(segment.startMs).toBeGreaterThanOrEqual(0);
+      expect(segment.endMs).toBeGreaterThan(segment.startMs);
+      const duration = durations.get(segment.recordingId);
+      expect(duration == null || segment.endMs <= duration * 1000).toBe(true);
+      expect(segment.reviewerId).toMatch(/^RA-\d{2}$/);
     }
   });
 });

@@ -8,6 +8,15 @@ import type {
 import { isIsoDate } from '../utils/dates';
 import { isChild, listChildren } from './participants';
 import { summarizeParticipation } from './sessionConditions';
+import {
+  EDITION_CODE_PATTERN,
+  isSha256Hex,
+  MAX_IMAGE_PIXELS,
+  MAX_IMAGE_SIDE_PX,
+  MAX_SEGMENT_TIME_MS,
+  MAX_SEQUENCE_POSITION,
+  PAGE_LABEL_PATTERN,
+} from './stimulusRules';
 import { CONDITION_TYPES } from './studyProtocol';
 
 const PERCENT_TOLERANCE = 0.5;
@@ -82,6 +91,9 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['task', dataset.tasks],
     ['page_turn_coding', dataset.pageTurnCodings],
     ['h3_decision', dataset.h3Decisions],
+    ['stimulus_edition', dataset.stimulusEditions],
+    ['reference_image', dataset.referenceImages],
+    ['spread_segment', dataset.spreadSegments],
   ];
   for (const [entity, records] of collections) {
     for (const id of findDuplicates(records.map((record) => record.id))) {
@@ -327,6 +339,88 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     }
     if (decision.archivedOn !== null && !isIsoDate(decision.archivedOn)) {
       report('invalid_value', 'h3_decision', decision.id, 'archivedOn');
+    }
+  }
+
+  // ספריית הגירויים: מהדורות, מקומות ברצף וגרסאות של תמונות ייחוס.
+  const editionsById = new Map(dataset.stimulusEditions.map((edition) => [edition.id, edition]));
+  for (const edition of dataset.stimulusEditions) {
+    if (!EDITION_CODE_PATTERN.test(edition.editionCode)) {
+      report('invalid_value', 'stimulus_edition', edition.id, 'editionCode');
+    }
+    if ((edition.storyId === null) !== (edition.printedLanguage === 'fictional_script')) {
+      report('inconsistent_status', 'stimulus_edition', edition.id, 'storyId');
+    }
+    if (edition.archivedOn !== null && !isIsoDate(edition.archivedOn)) {
+      report('invalid_value', 'stimulus_edition', edition.id, 'archivedOn');
+    }
+  }
+  const slotKinds = new Map<string, Set<string>>();
+  const slotRevisions = new Map<string, number>();
+  for (const image of dataset.referenceImages) {
+    if (!editionsById.has(image.editionId)) {
+      report('missing_reference', 'reference_image', image.id, 'editionId');
+    }
+    if (!(Number.isInteger(image.sequence) && image.sequence >= 1 && image.sequence <= MAX_SEQUENCE_POSITION)) {
+      report('invalid_value', 'reference_image', image.id, 'sequence');
+    }
+    if (!(Number.isInteger(image.revision) && image.revision >= 1)) {
+      report('invalid_value', 'reference_image', image.id, 'revision');
+    }
+    if (!isSha256Hex(image.sha256)) report('invalid_value', 'reference_image', image.id, 'sha256');
+    if (
+      !(Number.isInteger(image.widthPx) && Number.isInteger(image.heightPx)) ||
+      image.widthPx < 1 ||
+      image.heightPx < 1 ||
+      image.widthPx > MAX_IMAGE_SIDE_PX ||
+      image.heightPx > MAX_IMAGE_SIDE_PX ||
+      image.widthPx * image.heightPx > MAX_IMAGE_PIXELS
+    ) {
+      report('invalid_value', 'reference_image', image.id, 'dimensions');
+    }
+    if (image.pageLabel !== null && !PAGE_LABEL_PATTERN.test(image.pageLabel)) {
+      report('invalid_value', 'reference_image', image.id, 'pageLabel');
+    }
+    const slot = `${image.editionId}#${String(image.sequence)}`;
+    slotKinds.set(slot, (slotKinds.get(slot) ?? new Set()).add(image.kind));
+    const revisionKey = `${slot}#${String(image.revision)}`;
+    slotRevisions.set(revisionKey, (slotRevisions.get(revisionKey) ?? 0) + 1);
+  }
+  for (const image of dataset.referenceImages) {
+    const slot = `${image.editionId}#${String(image.sequence)}`;
+    if (
+      (slotKinds.get(slot)?.size ?? 0) > 1 ||
+      (slotRevisions.get(`${slot}#${String(image.revision)}`) ?? 0) > 1
+    ) {
+      report('reference_image_slot_conflict', 'reference_image', image.id, 'sequence');
+    }
+  }
+
+  // ציר הכפולות: מקטעים בזמן וידאו של הקלטה, על גרסה של תמונת ייחוס.
+  const imagesById = new Set(dataset.referenceImages.map((image) => image.id));
+  for (const segment of dataset.spreadSegments) {
+    if (!recordingsById.has(segment.recordingId)) {
+      report('missing_reference', 'spread_segment', segment.id, 'recordingId');
+    }
+    if (!imagesById.has(segment.referenceImageId)) {
+      report('missing_reference', 'spread_segment', segment.id, 'referenceImageId');
+    }
+    if (
+      !(Number.isInteger(segment.startMs) && Number.isInteger(segment.endMs)) ||
+      segment.startMs < 0 ||
+      segment.endMs <= segment.startMs ||
+      segment.endMs > MAX_SEGMENT_TIME_MS
+    ) {
+      report('spread_segment_invalid_time', 'spread_segment', segment.id, 'endMs');
+    }
+    if (segment.reviewerId.trim() === '') {
+      report('invalid_value', 'spread_segment', segment.id, 'reviewerId');
+    }
+    if (segment.reviewedAt !== null && Number.isNaN(Date.parse(segment.reviewedAt))) {
+      report('invalid_value', 'spread_segment', segment.id, 'reviewedAt');
+    }
+    if (segment.archivedOn !== null && !isIsoDate(segment.archivedOn)) {
+      report('invalid_value', 'spread_segment', segment.id, 'archivedOn');
     }
   }
 

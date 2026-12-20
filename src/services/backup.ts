@@ -3,6 +3,14 @@ import type { BackupErrorCode, DataIssue, StudyDataset } from '../models';
 import { RECORDED_AT_PATTERN, recordedAtInstant } from '../utils/researchTime';
 import { validateDataset } from './datasetValidation';
 import { isConsistentClassification } from './recordingClassification';
+import {
+  EDITION_CODE_PATTERN,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_SIDE_PX,
+  MAX_SEGMENT_TIME_MS,
+  MAX_SEQUENCE_POSITION,
+  PAGE_LABEL_PATTERN,
+} from './stimulusRules';
 import type { ExportFile } from './exportCsv';
 
 export const BACKUP_FORMAT = 'reading-lab-backup';
@@ -14,11 +22,13 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * גרסה 5: סקירת הסיווג של הקלטות (שלב 10B.1).
  * גרסה 6: תצפית דפדוף בגרסת קידוד 2 (תחילת ההצגה, סיוע, מועד סקירה) והכרעות H3
  * (`h3Decisions`, שלב 10C).
- * קבצים בגרסאות 1–5 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
+ * גרסה 7: ספריית הגירויים – מהדורות, גרסאות של תמונות ייחוס (מטא-נתונים וגיבוב בלבד)
+ * ומקטעי ציר הכפולות (שלב 12). התמונות עצמן אינן נכללות בגיבוי לעולם.
+ * קבצים בגרסאות 1–6 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
  * ללא מועד התחלה (`null`), הקלטות עד גרסה 4 ממתינות לסיווג, קידודים עד גרסה 5 בלי
- * השדות החדשים (`null`) ובלי הכרעות H3 – דבר אינו מנוחש.
+ * השדות החדשים (`null`) ובלי הכרעות H3, ועד גרסה 6 בלי ספריית גירויים – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 6;
+export const BACKUP_SCHEMA_VERSION = 7;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -288,16 +298,63 @@ const h3DecisionSchema = z
       : decision.codingId === null && decision.reason !== null,
   );
 
-/** גרסאות 1–3 אינן כוללות קידודי דפדוף: בשחזור הרשימה ריקה. */
-function withoutCodings<T extends object>(
+const printedLanguage = z.enum(['fictional_script', 'hebrew', 'english']);
+
+/** מהדורה. הכלל של מיגרציה 0011: סיפור חסר רק לספר בכתב המומצא. */
+const stimulusEditionSchema = z
+  .strictObject({
+    id,
+    storyId: z.nullable(id),
+    printedLanguage,
+    editionCode: z.string().regex(EDITION_CODE_PATTERN),
+    archivedOn: z.nullable(isoDate),
+  })
+  .refine((edition) => edition.storyId !== null || edition.printedLanguage === 'fictional_script');
+
+/** גרסה של תמונת ייחוס: מטא-נתונים וגיבוב בלבד, ללא התמונה וללא שם הקובץ. */
+const referenceImageSchema = z.strictObject({
+  id,
+  editionId: id,
+  sequence: z.number().int().min(1).max(MAX_SEQUENCE_POSITION),
+  kind: z.enum(['cover', 'title', 'spread']),
+  revision: z.number().int().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  widthPx: z.number().int().min(1).max(MAX_IMAGE_SIDE_PX),
+  heightPx: z.number().int().min(1).max(MAX_IMAGE_SIDE_PX),
+  byteSize: z.number().int().min(1).max(MAX_IMAGE_BYTES),
+  pageLabel: z.nullable(z.string().regex(PAGE_LABEL_PATTERN)),
+});
+
+/** מקטע בציר הכפולות: מילישניות מתחילת הווידאו, וסוף אחרי ההתחלה. */
+const spreadSegmentSchema = z
+  .strictObject({
+    id,
+    recordingId: id,
+    referenceImageId: id,
+    startMs: z.number().int().min(0).max(MAX_SEGMENT_TIME_MS),
+    endMs: z.number().int().min(1).max(MAX_SEGMENT_TIME_MS),
+    timebase: z.literal('scene_video_ms'),
+    reviewerId: id,
+    reviewedAt: z.nullable(instant),
+    archivedOn: z.nullable(isoDate),
+  })
+  .refine((segment) => segment.endMs > segment.startMs);
+
+/** גרסאות 1–6 אינן כוללות ספריית גירויים: בשחזור הרשימות ריקות. */
+function withoutStimuli<T extends object>(
   dataset: T,
-): T & { pageTurnCodings: []; h3Decisions: [] } {
-  return { ...dataset, pageTurnCodings: [], h3Decisions: [] };
+): T & { stimulusEditions: []; referenceImages: []; spreadSegments: [] } {
+  return { ...dataset, stimulusEditions: [], referenceImages: [], spreadSegments: [] };
+}
+
+/** גרסאות 1–3 אינן כוללות קידודי דפדוף: בשחזור הרשימה ריקה. */
+function withoutCodings<T extends object>(dataset: T) {
+  return withoutStimuli({ ...dataset, pageTurnCodings: [] as [], h3Decisions: [] as [] });
 }
 
 /** גרסאות 4–5 אינן כוללות הכרעות H3: בשחזור הרשימה ריקה. */
-function withoutDecisions<T extends object>(dataset: T): T & { h3Decisions: [] } {
-  return { ...dataset, h3Decisions: [] };
+function withoutDecisions<T extends object>(dataset: T) {
+  return withoutStimuli({ ...dataset, h3Decisions: [] as [] });
 }
 
 const datasetSchema = z.strictObject({
@@ -306,7 +363,21 @@ const datasetSchema = z.strictObject({
   tasks: z.array(linkedTaskSchema),
   pageTurnCodings: z.array(pageTurnCodingSchema),
   h3Decisions: z.array(h3DecisionSchema),
+  stimulusEditions: z.array(stimulusEditionSchema),
+  referenceImages: z.array(referenceImageSchema),
+  spreadSegments: z.array(spreadSegmentSchema),
 }) satisfies z.ZodType<StudyDataset, unknown>;
+
+/** גרסה 6: ללא ספריית גירויים. */
+const datasetSchemaV6 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchema),
+    tasks: z.array(linkedTaskSchema),
+    pageTurnCodings: z.array(pageTurnCodingSchema),
+    h3Decisions: z.array(h3DecisionSchema),
+  })
+  .transform(withoutStimuli) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 5: קידודים בגרסת קידוד 1 בלבד, ללא הכרעות H3. */
 const datasetSchemaV5 = z
@@ -367,6 +438,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV6 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(6),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV6,
 });
 
 const backupSchemaV5 = z.strictObject({
@@ -471,6 +549,7 @@ export function parseBackup(text: string): BackupParseResult {
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
   const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
     [BACKUP_SCHEMA_VERSION, backupSchema],
+    [6, backupSchemaV6],
     [5, backupSchemaV5],
     [4, backupSchemaV4],
     [3, backupSchemaV3],

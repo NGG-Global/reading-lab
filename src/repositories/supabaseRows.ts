@@ -26,12 +26,16 @@ import type {
   QuestionnaireStatus,
   Recording,
   RecordingAvailability,
+  ReferenceImage,
+  ReferenceImageKind,
   ResearchTask,
   Session,
   SessionCompletionReason,
   SessionStatus,
   Sex,
+  SpreadSegment,
   StartCaptured,
+  StimulusEdition,
   Story,
   StudyDataset,
   StudyRole,
@@ -181,6 +185,8 @@ const h3Reason = vocabulary<H3DecisionReason>({
   other: true,
 });
 
+const referenceImageKind = vocabulary<ReferenceImageKind>({ cover: true, title: true, spread: true });
+
 const id = z.string().min(1);
 const version = z.number().int().positive();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -241,6 +247,11 @@ export const COLUMNS = {
     'id, condition_id, recording_id, direction, presented_open_at_middle, first_turn_time_ms, start_captured, assistance, coder_member_id, coding_version, coded_on, reviewed_at, archived_at, version',
   h3Decisions:
     'id, participant_id, outcome, coding_id, reason, decided_by_member_id, decided_at, archived_at, version',
+  stimulusEditions: 'id, story_id, printed_language, edition_code, archived_at, version',
+  referenceImages:
+    'id, edition_id, sequence_position, image_kind, revision, content_sha256, width_px, height_px, byte_size, page_label, version',
+  spreadSegments:
+    'id, recording_id, reference_image_id, start_ms, end_ms, timebase, reviewer_member_id, reviewed_at, archived_at, version',
 } as const;
 
 /** הטבלאות שהאפליקציה כותבת אליהן, והעמודות שנקראות מכל אחת. */
@@ -253,6 +264,9 @@ export const WRITABLE_TABLES = {
   tasks: COLUMNS.tasks,
   page_turn_codings: COLUMNS.pageTurnCodings,
   h3_decisions: COLUMNS.h3Decisions,
+  stimulus_editions: COLUMNS.stimulusEditions,
+  reference_images: COLUMNS.referenceImages,
+  spread_segments: COLUMNS.spreadSegments,
 } as const;
 
 export type WritableTable = keyof typeof WRITABLE_TABLES;
@@ -267,6 +281,9 @@ export const ENTITY_TABLES = {
   task: 'tasks',
   pageTurnCoding: 'page_turn_codings',
   h3Decision: 'h3_decisions',
+  stimulusEdition: 'stimulus_editions',
+  referenceImage: 'reference_images',
+  spreadSegment: 'spread_segments',
 } as const satisfies Record<WriteEntity, WritableTable>;
 
 /** עמודות יומן הביקורת שהאפליקציה קוראת (ללא `details`). */
@@ -471,6 +488,42 @@ const h3DecisionRow = z.object({
   version,
 });
 
+const stimulusEditionRow = z.object({
+  id,
+  story_id: z.string().nullable(),
+  printed_language: printedLanguage,
+  edition_code: z.string().min(1),
+  archived_at: archivedOn,
+  version,
+});
+
+const referenceImageRow = z.object({
+  id,
+  edition_id: id,
+  sequence_position: z.number().int().positive(),
+  image_kind: referenceImageKind,
+  revision: z.number().int().positive(),
+  content_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  width_px: z.number().int().positive(),
+  height_px: z.number().int().positive(),
+  byte_size: z.number().int().positive(),
+  page_label: z.string().nullable(),
+  version,
+});
+
+const spreadSegmentRow = z.object({
+  id,
+  recording_id: id,
+  reference_image_id: id,
+  start_ms: z.number().int().nonnegative(),
+  end_ms: z.number().int().positive(),
+  timebase: z.literal('scene_video_ms'),
+  reviewer_member_id: id,
+  reviewed_at: timestamp,
+  archived_at: archivedOn,
+  version,
+});
+
 /** בודק את השורות מול הסכמה. כישלון – `AccessError('unexpected')`, ללא ציטוט ערכים. */
 export function parseRows<T extends z.ZodType>(schema: T, data: unknown, table: string): z.output<T>[] {
   const result = z.array(schema).safeParse(data);
@@ -493,6 +546,9 @@ export interface StudyRows {
   tasks: unknown;
   pageTurnCodings: unknown;
   h3Decisions: unknown;
+  stimulusEditions: unknown;
+  referenceImages: unknown;
+  spreadSegments: unknown;
 }
 
 function mapParticipant(row: z.output<typeof participantRow>): Participant {
@@ -554,6 +610,9 @@ export interface MappedStudy {
  *   מפגש בארכיון). קידוד בארכיון נטען עם `archivedOn`: הוא נשאר עדות לקידוד שבוטל.
  * - `coderId` של קידוד דפדוף ו-`decidedBy` של הכרעת H3 הם קוד החוקר/ת, כמו `researcherId`.
  * - הכרעות H3 בארכיון נטענות עם `archivedOn`, כמו קידודים.
+ * - ספריית הגירויים (מיגרציה 0011) נטענת במלואה: מהדורות בארכיון עם `archivedOn`, וכל
+ *   הגרסאות של תמונות הייחוס. מקטעי ציר הכפולות נטענים להקלטות שנטענו, ומקטע בארכיון
+ *   עם `archivedOn`. `reviewerId` של מקטע הוא קוד החוקר/ת.
  * - `versions` – הגרסה של כל רשומה שנטענה, לבקרת עריכה מקבילה.
  */
 export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
@@ -718,6 +777,55 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       archivedOn: row.archived_at,
     }));
 
+  const editionRows = parseRows(stimulusEditionRow, rows.stimulusEditions, 'stimulus_editions');
+  editionRows.forEach(track);
+  const stimulusEditions: StimulusEdition[] = editionRows.map((row) => ({
+    id: row.id,
+    storyId: storyCode(row.story_id, 'Edition'),
+    printedLanguage: row.printed_language,
+    editionCode: row.edition_code,
+    archivedOn: row.archived_at,
+  }));
+
+  const editionIds = new Set(stimulusEditions.map((edition) => edition.id));
+  const imageRows = parseRows(referenceImageRow, rows.referenceImages, 'reference_images');
+  imageRows.forEach(track);
+  const referenceImages: ReferenceImage[] = imageRows
+    .filter((image) => editionIds.has(image.edition_id))
+    .map((row) => ({
+      id: row.id,
+      editionId: row.edition_id,
+      sequence: row.sequence_position,
+      kind: row.image_kind,
+      revision: row.revision,
+      sha256: row.content_sha256,
+      widthPx: row.width_px,
+      heightPx: row.height_px,
+      byteSize: row.byte_size,
+      pageLabel: row.page_label,
+    }));
+
+  const loadedRecordingIds = new Set(recordings.map((recording) => recording.id));
+  const imageIds = new Set(referenceImages.map((image) => image.id));
+  const segmentRows = parseRows(spreadSegmentRow, rows.spreadSegments, 'spread_segments');
+  segmentRows.forEach(track);
+  const spreadSegments: SpreadSegment[] = segmentRows
+    .filter(
+      (segment) =>
+        loadedRecordingIds.has(segment.recording_id) && imageIds.has(segment.reference_image_id),
+    )
+    .map((row) => ({
+      id: row.id,
+      recordingId: row.recording_id,
+      referenceImageId: row.reference_image_id,
+      startMs: row.start_ms,
+      endMs: row.end_ms,
+      timebase: row.timebase,
+      reviewerId: toResearcherCode(row.reviewer_member_id) ?? row.reviewer_member_id,
+      reviewedAt: row.reviewed_at,
+      archivedOn: row.archived_at,
+    }));
+
   const memberIdsByCode = new Map<string, string>();
   for (const member of memberRows) {
     if (member.researcher_code !== null) memberIdsByCode.set(member.researcher_code, member.id);
@@ -736,6 +844,9 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       tasks,
       pageTurnCodings,
       h3Decisions,
+      stimulusEditions,
+      referenceImages,
+      spreadSegments,
     },
     versions,
     researcherCodes: memberRows

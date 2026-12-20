@@ -57,7 +57,10 @@ import {
   pageTurnCoding,
   questionnaire,
   recording,
+  referenceImage,
   session,
+  spreadSegment,
+  stimulusEdition,
 } from './fixtures';
 
 const HEADER_LINE = TEMPLATE_HEADERS.join(',');
@@ -65,6 +68,14 @@ const HEADER_LINE = TEMPLATE_HEADERS.join(',');
 /** בונה טקסט CSV מכותרות התבנית ומשורות נתונים. כל הנתונים בדויים. */
 function csv(...lines: string[]): string {
   return [HEADER_LINE, ...lines].join('\r\n');
+}
+
+/** גרסאות 1–6 של הגיבוי לא הכירו את ספריית הגירויים (שלב 12). */
+function stripStimuli(dataset: object): void {
+  const record = dataset as Record<string, unknown>;
+  delete record.stimulusEditions;
+  delete record.referenceImages;
+  delete record.spreadSegments;
 }
 
 function tableOf(text: string): CsvTable {
@@ -987,7 +998,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 7, '1', '2', '3', '4', '5', '6', null, undefined]) {
+    for (const schemaVersion of [0, 8, '1', '2', '3', '4', '5', '6', '7', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1010,6 +1021,7 @@ describe('JSON backup', () => {
       dataset: { tasks: Record<string, unknown>[]; pageTurnCodings?: unknown; h3Decisions?: unknown };
     };
     v1.schemaVersion = 1;
+    stripStimuli(v1.dataset);
     delete v1.dataset.pageTurnCodings;
     delete v1.dataset.h3Decisions;
     for (const task of v1.dataset.tasks) {
@@ -1042,6 +1054,7 @@ describe('JSON backup', () => {
       dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown; h3Decisions?: unknown };
     };
     v2.schemaVersion = 2;
+    stripStimuli(v2.dataset);
     delete v2.dataset.pageTurnCodings;
     delete v2.dataset.h3Decisions;
     for (const entry of v2.dataset.recordings) removeClassification(entry);
@@ -1079,6 +1092,7 @@ describe('JSON backup', () => {
       dataset: { recordings: Record<string, unknown>[]; pageTurnCodings?: unknown; h3Decisions?: unknown };
     };
     v3.schemaVersion = 3;
+    stripStimuli(v3.dataset);
     delete v3.dataset.h3Decisions;
     for (const entry of v3.dataset.recordings) removeClassification(entry);
     // גרסה 3 לא הכירה קידודי דפדוף: קובץ שכולל אותם אינו תקין.
@@ -1115,6 +1129,7 @@ describe('JSON backup', () => {
       dataset: { recordings: Record<string, unknown>[]; h3Decisions?: unknown };
     };
     v4.schemaVersion = 4;
+    stripStimuli(v4.dataset);
     delete v4.dataset.h3Decisions;
     // גרסה 4 לא הכירה את סקירת הסיווג: קובץ שכולל אותה אינו תקין.
     expect(parseBackup(JSON.stringify(v4))).toMatchObject({ ok: false, error: 'invalid_structure' });
@@ -1153,6 +1168,7 @@ describe('JSON backup', () => {
       dataset: { pageTurnCodings: Record<string, unknown>[]; h3Decisions?: unknown };
     };
     v5.schemaVersion = 5;
+    stripStimuli(v5.dataset);
     // גרסה 5 לא הכירה הכרעות ושדות תצפית: קובץ שכולל אותם אינו תקין.
     expect(parseBackup(JSON.stringify(v5))).toMatchObject({ ok: false, error: 'invalid_structure' });
     delete v5.dataset.h3Decisions;
@@ -1169,6 +1185,86 @@ describe('JSON backup', () => {
     expect(older.ok && older.dataset.pageTurnCodings).toEqual([
       pageTurnCoding('RL-PT-002', fictional.id, { coderId: 'RA-02' }),
     ]);
+  });
+
+  it('keeps the stimulus library in version 7, and reads version 6 without it', () => {
+    const conditions = conditionsFor('S-1', 'A');
+    const hebrew = conditions.find((condition) => condition.type === 'hebrew');
+    if (!hebrew) throw new Error('fixture without a Hebrew condition');
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S-1', 'RL-C-001')],
+      conditions,
+      recordings: [recording('R-1', 'S-1', hebrew.id, { durationSeconds: 120 })],
+      stimulusEditions: [
+        stimulusEdition('ED-1', { storyId: hebrew.storyId }),
+        stimulusEdition('ED-2', { storyId: null, printedLanguage: 'fictional_script', archivedOn: '2026-12-12' }),
+      ],
+      referenceImages: [
+        referenceImage('IMG-1', 'ED-1', 1, { kind: 'cover' }),
+        referenceImage('IMG-2', 'ED-1', 2, { pageLabel: '2-3' }),
+        referenceImage('IMG-3', 'ED-1', 2, { revision: 2, pageLabel: '2-3' }),
+      ],
+      spreadSegments: [
+        spreadSegment('SEG-1', 'R-1', 'IMG-2', 1_000, 9_000),
+        spreadSegment('SEG-2', 'R-1', 'IMG-3', 10_500, 18_250, { reviewerId: 'RA-02', archivedOn: '2026-12-13' }),
+      ],
+    });
+    const current = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(current).toMatchObject({ ok: true, issues: [] });
+    expect(current.ok && current.dataset.stimulusEditions).toEqual(dataset.stimulusEditions);
+    expect(current.ok && current.dataset.referenceImages).toEqual(dataset.referenceImages);
+    expect(current.ok && current.dataset.spreadSegments).toEqual(dataset.spreadSegments);
+
+    const v6 = structuredClone(createBackup(dataset, exportedAt)) as unknown as {
+      schemaVersion: number;
+      dataset: object;
+    };
+    v6.schemaVersion = 6;
+    // גרסה 6 לא הכירה את ספריית הגירויים: קובץ שכולל אותה אינו תקין.
+    expect(parseBackup(JSON.stringify(v6))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    stripStimuli(v6.dataset);
+    const older = parseBackup(JSON.stringify(v6));
+    expect(older).toMatchObject({ ok: true });
+    expect(older.ok && [older.dataset.stimulusEditions, older.dataset.referenceImages, older.dataset.spreadSegments]).toEqual(
+      [[], [], []],
+    );
+  });
+
+  it('rejects stimulus records that the database would refuse, and never carries an image or a file name', () => {
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S-1', 'RL-C-001')],
+      conditions: conditionsFor('S-1', 'A'),
+      recordings: [recording('R-1', 'S-1', null)],
+      stimulusEditions: [stimulusEdition('ED-1')],
+      referenceImages: [referenceImage('IMG-1', 'ED-1', 1)],
+      spreadSegments: [spreadSegment('SEG-1', 'R-1', 'IMG-1', 1_000, 2_000)],
+    });
+    const base = createBackup(dataset, exportedAt);
+    const variants: [keyof StudyDataset, Record<string, unknown>][] = [
+      ['stimulusEditions', { storyId: null }],
+      ['stimulusEditions', { editionCode: 'קוד' }],
+      ['referenceImages', { sha256: 'A'.repeat(64) }],
+      ['referenceImages', { sha256: 'a'.repeat(63) }],
+      ['referenceImages', { sequence: 0 }],
+      ['referenceImages', { kind: 'preview' }],
+      ['referenceImages', { widthPx: 0 }],
+      ['referenceImages', { pageLabel: '=1+1' }],
+      ['referenceImages', { fileName: 'spread-01.png' }],
+      ['referenceImages', { dataUrl: 'data:image/png;base64,AAAA' }],
+      ['spreadSegments', { endMs: 1_000 }],
+      ['spreadSegments', { startMs: -1 }],
+      ['spreadSegments', { startMs: 1.5 }],
+      ['spreadSegments', { timebase: 'gaze_ns' }],
+    ];
+    for (const [list, change] of variants) {
+      const draft = structuredClone(base) as unknown as { dataset: Record<string, Record<string, unknown>[]> };
+      const entries = draft.dataset[list];
+      if (!entries) throw new Error('missing list');
+      Object.assign(at(entries, 0), change);
+      expect(parseBackup(JSON.stringify(draft))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    }
   });
 
   it('rejects an observation or a decision that the database would refuse', () => {

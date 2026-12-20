@@ -28,7 +28,13 @@ export type ValidationErrorCode =
   /** תצפית שאינה עוד מתצפיות הילד/ה. */
   | 'observation_not_available'
   /** הכרעה שנדרש לה קוד נימוק. */
-  | 'reason_required';
+  | 'reason_required'
+  /** סוף שאינו אחרי ההתחלה. */
+  | 'end_before_start'
+  /** זמן בתוך הווידאו שאינו בפורמט מוכר או חורג מ-24 שעות (מקטע בציר הכפולות). */
+  | 'segment_time_invalid'
+  /** סימון חדש על גרסת תמונה שנשמרה אחריה גרסה חדשה. */
+  | 'image_not_current';
 
 /** שגיאות לפי שם השדה. אובייקט ריק – הטופס תקין. */
 export type ValidationErrors = Record<string, ValidationErrorCode>;

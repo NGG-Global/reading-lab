@@ -1,5 +1,5 @@
 import { FilePlay, Pause, Play, RotateCcw, RotateCw, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { Recording } from '../../models';
 import { cn } from '../../utils/cn';
 import { formatDuration } from '../../utils/format';
@@ -19,6 +19,17 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 /** מצב השיוך של הווידאו המקומי להקלטה. `none` – לא נבחר וידאו. */
 export type VideoAssociation = 'none' | 'unconfirmed' | 'confirmed';
+
+/**
+ * שליטה בנגן מרכיב אחר (ציר הכפולות). זמינה רק כשנבחר וידאו, משכו נטען והשיוך שלו
+ * להקלטה אושר. הזמנים באלפיות שנייה מתחילת קובץ הווידאו.
+ */
+export interface VideoPlayerController {
+  /** מנגן מתחילת הקטע ועוצר בסופו – להפעלה חוזרת של מקטע. */
+  playRange: (startMs: number, endMs: number) => void;
+  /** מעביר את הנגן לזמן מסוים ומשהה אותו. */
+  seek: (ms: number) => void;
+}
 
 /** זמן בנגן בפורמט דקות:שניות.עשיריות. זמן הנגן, לא חותמת הזמן של מכשיר המעקב. */
 export function formatPlayerTime(seconds: number): string {
@@ -45,6 +56,8 @@ interface LocalVideoPlayerProps {
    * מתנגן או שמשכו טרם נטען. זמן הנגן בלבד: לא חותמת זמן של משקפי המעקב.
    */
   onPausedTimeChange?: (seconds: number | null) => void;
+  /** מקבל את השליטה בנגן כשהיא זמינה, ו-`null` כשאינה זמינה. */
+  onControllerChange?: (controller: VideoPlayerController | null) => void;
 }
 
 /**
@@ -53,11 +66,22 @@ interface LocalVideoPlayerProps {
  * שמירה. הכתובת משוחררת במעבר לקטע אחר, בהסרת הקובץ, ביציאה מהמערכת, בהחלפת מחקר
  * ובסגירת הרכיב. אין כאן גישה ל-Pupil Cloud.
  */
+/** עוצר הפעלה חוזרת שהגיעה לסוף המקטע ומעמיד את הנגן בדיוק על הסוף. */
+function stopAtRangeEnd(player: HTMLVideoElement, stopAtRef: { current: number | null }): boolean {
+  const stopAt = stopAtRef.current;
+  if (stopAt === null || player.currentTime < stopAt) return false;
+  stopAtRef.current = null;
+  player.pause();
+  player.currentTime = stopAt;
+  return true;
+}
+
 export function LocalVideoPlayer({
   recording,
   recordingLabel,
   onAssociationChange,
   onPausedTimeChange,
+  onControllerChange,
 }: LocalVideoPlayerProps) {
   const inputId = useId();
   const scrubId = useId();
@@ -70,6 +94,22 @@ export function LocalVideoPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
   const [confirmed, setConfirmed] = useState(false);
+  // סוף ההפעלה החוזרת של מקטע, בשניות. כל פעולה ידנית בנגן מבטלת אותו.
+  const stopAtRef = useRef<number | null>(null);
+
+  // timeupdate מגיע בערך כל רבע שנייה; בזמן ניגון סוף המקטע נבדק בכל פריים, כדי שההפעלה
+  // החוזרת לא תמשיך אל הדפדוף שאחריו.
+  useEffect(() => {
+    if (!isPlaying || typeof requestAnimationFrame !== 'function') return undefined;
+    let frame = requestAnimationFrame(function tick() {
+      const player = videoRef.current;
+      if (player && stopAtRangeEnd(player, stopAtRef)) return;
+      frame = requestAnimationFrame(tick);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [isPlaying]);
 
   // הכתובת הזמנית משוחררת כשהיא מוחלפת וכשהרכיב יורד מהמסך (מעבר קטע, יציאה, החלפת מחקר).
   useEffect(() => {
@@ -89,7 +129,47 @@ export function LocalVideoPlayer({
     onPausedTimeChange?.(pausedTime);
   }, [pausedTime, onPausedTimeChange]);
 
+  const controllable = association === 'confirmed' && duration !== null;
+  const controller = useMemo<VideoPlayerController | null>(() => {
+    if (!controllable) return null;
+    const place = (seconds: number) => {
+      const player = videoRef.current;
+      if (!player) return null;
+      const target = Math.min(Math.max(seconds, 0), duration);
+      player.currentTime = target;
+      setElapsed(target);
+      return player;
+    };
+    return {
+      playRange: (startMs, endMs) => {
+        const player = place(startMs / 1000);
+        if (!player) return;
+        stopAtRef.current = Math.min(endMs / 1000, duration);
+        player.playbackRate = speed;
+        void player.play().catch(() => {
+          stopAtRef.current = null;
+          setIsPlaying(false);
+        });
+      },
+      seek: (ms) => {
+        stopAtRef.current = null;
+        const player = place(ms / 1000);
+        player?.pause();
+      },
+    };
+  }, [controllable, duration, speed]);
+  useEffect(() => {
+    onControllerChange?.(controller);
+  }, [controller, onControllerChange]);
+  useEffect(
+    () => () => {
+      onControllerChange?.(null);
+    },
+    [onControllerChange],
+  );
+
   const resetPlayback = () => {
+    stopAtRef.current = null;
     setDuration(null);
     setElapsed(0);
     setIsPlaying(false);
@@ -122,6 +202,7 @@ export function LocalVideoPlayer({
   const togglePlay = () => {
     const player = element();
     if (!player) return;
+    stopAtRef.current = null;
     if (player.paused) {
       player.playbackRate = speed;
       void player.play().catch(() => {
@@ -135,6 +216,7 @@ export function LocalVideoPlayer({
   const seekTo = (seconds: number) => {
     const player = element();
     if (!player) return;
+    stopAtRef.current = null;
     const limit = duration ?? Number.POSITIVE_INFINITY;
     const target = Math.min(Math.max(seconds, 0), limit);
     player.currentTime = target;
@@ -197,7 +279,9 @@ export function LocalVideoPlayer({
                 event.currentTarget.playbackRate = speed;
               }}
               onTimeUpdate={(event) => {
-                setElapsed(event.currentTarget.currentTime);
+                const player = event.currentTarget;
+                stopAtRangeEnd(player, stopAtRef);
+                setElapsed(player.currentTime);
               }}
               onPlay={() => {
                 setIsPlaying(true);

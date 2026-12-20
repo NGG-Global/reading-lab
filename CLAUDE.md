@@ -92,6 +92,20 @@ version 6. It runs no statistical test. Read `docs/data-model.md` ("Page-turn
 coding" and "H3 adjudication") and section 4 of
 `docs/research-analysis-specification.md` before changing it.
 
+Phase 12 adds the stimulus library and the spread timeline: a "ספרי הניסוי"
+page (`#/stimuli`) that holds printed editions of the books with a versioned
+reference image of each cover, title page and spread, read from a folder or a
+ZIP file on the device (`index.csv` and `References/*.png`); a "ציר הכפולות"
+panel next to the existing player in the classification queue, where a
+researcher marks the start and end of each stable spread display; migration
+0011 (`stimulus_editions`, `reference_images`, `spread_segments`) and backup
+version 7. Only metadata and SHA-256 content hashes are saved: the images stay
+in memory and are chosen again after every reload. It builds no gaze join, no
+automatic detection and no metric. It was developed on synthetic data and
+mocks only, and migration 0011 has not been run on the Supabase project. Read
+`docs/data-model.md` ("Stimulus library and spread timeline") and section 5 of
+`docs/research-analysis-specification.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -107,7 +121,7 @@ phases)" below).
 | Routing   | React Router (`HashRouter` – required for GitHub Pages)       |
 | Icons     | Lucide React                                                  |
 | Charts    | Recharts (lazy-loaded)                                        |
-| Files     | Papa Parse (CSV), Zod (validation); import page lazy-loaded   |
+| Files     | Papa Parse (CSV), Zod (validation); import page lazy-loaded; ZIP read without a dependency (`services/zipArchive.ts`) |
 | Backend   | `@supabase/supabase-js` (Auth + Data API), loaded lazily and only in configured builds |
 | Tests     | Vitest, Testing Library, jsdom                                |
 | Lint      | ESLint 10 with typescript-eslint (type-checked rules)         |
@@ -168,6 +182,9 @@ src/
                     the classification queue, its form and the local video player.
     h3/             H3 observation form and panel (queue), observation details,
                     the adjudication workspace and the decision dialog.
+    stimuli/        Stimulus library (editions, image-set picker, reselection,
+                    revisions) and the spread timeline panel and segment form.
+    ReferenceImageStoreProvider.tsx  Reference images of the visit, in memory only.
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps).
     importExport/   Import wizard, CSV export and JSON backup cards.
@@ -190,7 +207,8 @@ supabase/         Database: migrations, generated setup.sql, preflight queries,
 docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `supabase-setup.md`, `authentication.md`, `shared-data.md`,
                   `acceptance-phase8.md`, `acceptance-phase10b1.md`,
-                  `acceptance-phase10c.md`, `pupil-cloud-integration.md`,
+                  `acceptance-phase10c.md`, `acceptance-phase12.md`,
+                  `pupil-cloud-integration.md`,
                   `pupil-cloud-api.md`, `pupil-connection-test.md`,
                   `pupil-edge-functions-setup.md`, `pupil-recording-sync-setup.md`,
                   `research-analysis-specification.md`).
@@ -279,6 +297,28 @@ The rules below are binding.
   per child; a decision changes no observation; a newer observation makes it
   `decision_outdated`. Withdrawn children are excluded (provisional, open
   question 30). No count, share or test of directions on screen.
+- **Stimulus library and spread timeline (Phase 12)** (`services/stimulusLibrary.ts`,
+  `services/spreadTimeline.ts`). Story, printed language, edition
+  (`StimulusEdition.editionCode`) and the position in the sequence the child
+  meets the images (`ReferenceImage.sequence`) are separate variables. Cover
+  and title page are image kinds of their own and never counted among the
+  spreads; spreads are numbered by their place among the spreads; a printed
+  page label is display only and orders nothing; no layout is assumed to be
+  shared between languages. A `ReferenceImage` holds metadata and the SHA-256
+  of the PNG only – never the image, file name or path – and never changes: a
+  changed image is the next revision of its position, saved only after an
+  explicit confirmation. Reselection matches by content hash only
+  (`planReselection`); a different structure is rejected. A `SpreadSegment`
+  keeps its recording and the revision it was marked on; nothing is ever
+  transferred to a new revision unless the reviewer re-marks it explicitly
+  (`superseded_revision` otherwise). Times are `scene_video_ms` (player time,
+  not an eye-tracker timestamp); a second visit is a second segment, a gap is
+  no segment, visits are counted across the clips of the condition by
+  `recordedAt` and video time, never by identifier. Overlap, a time past the
+  recording, an edition of another book, mixed editions, a skipped spread and
+  uncertain order are flags; invalid times block saving. **Never join segments
+  to gaze or fixation data without a verified timebase mapping, and never add
+  automatic spread detection or a second mapping engine.**
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -436,9 +476,17 @@ The rules below are binding.
   `VIDEO_DURATION_TOLERANCE_SECONDS` is a warning, not a block. Player time is
   not an eye-tracker timestamp and is not frame-accurate. No streaming or
   download from Pupil Cloud.
-- The file inputs are on the import/export page (CSV and JSON backup) and the
-  video picker of the classification queue; all of them read the file in the
-  browser.
+- **Reference images in memory only (Phase 12).** The image-set picker reads
+  a folder or a ZIP file in the browser (`readImageSet`, `stimulusImport.ts`):
+  `index.csv` is validated, `Preview.jpg` and unlisted files are never read,
+  archive expansion is capped, unsafe paths, duplicate orders and invalid
+  images reject the whole set. The images are kept by
+  `ReferenceImageStoreProvider` (keyed by hash, shown as `data:` URLs) and are
+  gone on reload; nothing about them except the metadata and hash is saved.
+  Never upload, cache or persist them, and never commit book scans.
+- The file inputs are on the import/export page (CSV and JSON backup), the
+  video picker of the classification queue and the image-set picker of the
+  stimulus library; all of them read the files in the browser.
 - No calculated questionnaire scores, percentiles or attention metrics.
 
 ### Import, export and backup
@@ -501,8 +549,9 @@ backup"). The points below are binding.
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 6 (H3 observations and decisions); version 5 is read
-  without decisions, versions 4 and 3 also with every recording `pending`,
+  current version is 7 (stimulus library and spread timeline); version 6 is
+  read without them, version 5 also without decisions, versions 4 and 3 also
+  with every recording `pending`,
   versions 2 and 1 also without codings and with `recordedAt: null`.
 - **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
   `beforeunload` warning; only a full JSON backup (`markExported`) clears it.
@@ -524,7 +573,8 @@ Full description: `docs/authentication.md`. The points below are binding.
 - **Content-Security-Policy.** Built by `utils/contentSecurityPolicy.ts`; the
   configured project origin is added to `connect-src` only. `media-src` is
   `'self' blob:` for the local video player (10B.1); `blob:` is allowed in no
-  other directive. Do not relax any other directive. `validate-dist.mjs`
+  other directive. Reference images (Phase 12) are shown as `data:` URLs under
+  the existing `img-src 'self' data:`. Do not relax any other directive. `validate-dist.mjs`
   enforces this.
 - **Authentication alone grants nothing.** Access requires an active
   `study_members` row in a study the database returns (`resolveStudyAccess`).
@@ -657,8 +707,8 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
 
 ### Routing
 
-Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/tasks`,
-`#/import-export`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/stimuli`,
+`#/tasks`, `#/import-export`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
@@ -726,7 +776,7 @@ explicit decision by the research team, not a code change alone.
 6. **No external services.** No analytics, no telemetry, no external AI services,
    no font or script CDNs, no uploading of user files (files chosen for import
    are read in the browser's memory and never leave it; so is a video selected
-   for classification). The production build
+   for classification and an image set chosen for the stimulus library). The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
    request to the site's own origin and, in a configured build, the configured
    Supabase project origin. `scripts/validate-dist.mjs` blocks publication of
@@ -851,8 +901,9 @@ The visual system is defined as tokens in `src/index.css`:
 Full specification: `docs/research-analysis-specification.md`. Phase 10A
 documented it; Phase 11 implemented the raw H3 page-turn coding and the on-screen
 derivation of `hebrew_consistent`; Phase 10C the H3 observation, adjudication,
-eligibility and the demo-only `H3_Binomial_Test.csv` and `Exclusions.csv`.
-Nothing else of it is implemented. The
+eligibility and the demo-only `H3_Binomial_Test.csv` and `Exclusions.csv`;
+Phase 12 the versioned reference images and the manual spread timeline
+(`scene_video_ms`, no gaze join). Nothing else of it is implemented. The
 points below are binding for
 every phase that touches fixations, annotations, derived metrics, eligibility
 or analysis exports.
@@ -1007,6 +1058,23 @@ or analysis exports.
   `h3_decisions` in `supabaseRepositories.test.ts` and
   `supabaseWrites.test.ts`; migration 0010 in `rls-tests.sql` (1400–1432) and
   step 8 of `test-database.sh` (preflight).
+- Stimulus library and spread timeline (Phase 12): `index.csv` validation, ZIP
+  reading (unsafe paths, duplicates, encryption, symbolic links, ZIP64, CRC,
+  expansion and ratio limits), PNG checks, ignored preview images and folder
+  sets in `stimulusImport.test.ts`, on archives and PNG files built in the test
+  (`zipFixture.ts`, `services/syntheticImages.ts`); slots and ordinals,
+  reselection by hash, revisions, two visits to one spread, gaps, overlap,
+  time past the recording, invalid times, a skipped spread, interrupted clips,
+  uncertain order and segment editing in `spreadTimeline.test.ts`; the panel
+  (paused-time marking, replay, correction, previous and next, revisit, roles,
+  conflict, archive) in `spreadTimelinePanel.test.tsx`; the page (creation
+  from a ZIP, duplicate order, reselection of a folder, a new revision only
+  after confirmation, a different structure, demo images, roles) in
+  `stimuliPage.test.tsx`; findings in `datasetValidation.test.ts`; the demo
+  scenarios in `demoData.test.ts`; backup version 7 in `importExport.test.ts`;
+  the read and write path in `supabaseRepositories.test.ts` and
+  `supabaseWrites.test.ts`; migration 0011 in `rls-tests.sql` (1500–1538).
+  Tests and browser checks use synthetic images only.
 
 ### Developing without real data
 
@@ -1060,6 +1128,7 @@ branch for review. Nothing is merged automatically.
 | 10B.1 | Post-session classification queue, local video playback, migration 0009, backup version 5 | In review |
 | 10B.2 | Remote scene playback from Pupil Cloud (design note only)               | Planned |
 | 10C   | H3 observation in the queue, adjudication, synthetic JASP export, migration 0010, backup version 6 | In review |
+| 12    | Stimulus library and spread timeline, migration 0011, backup version 7 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1094,8 +1163,13 @@ and cannot load the study before 0010 has run. On 20 December 2026 the project
 owner reported running the migrations on the Supabase project (0009 and 0010)
 and instructed merging Phases 10B.1 and 10C into `main`; the results of the
 verification queries and of `rls-tests.sql` on the project were not reported,
-and the manual acceptance checklists have not been completed. The current
-`rls-tests.sql` assumes all ten migrations.
+and the manual acceptance checklists have not been completed. Phase 12 added
+the stimulus library, the spread timeline and migration 0011, built on
+synthetic data and mocks only (`docs/supabase-setup.md`, section 18;
+acceptance checklist `docs/acceptance-phase12.md`); 0011 has not been run on
+the Supabase project. A configured build of Phase 12 reads the three new tables
+and cannot load the study before 0011 has run. The current `rls-tests.sql`
+assumes all eleven migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1198,6 +1272,11 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `H3_Binomial_Test.csv`, the byte order mark and text identifiers in JASP
   (not verified), and the demo reviewer `RA-01` (see `docs/data-model.md`,
   open question 30).
+- Stimulus library and spread timeline (Phase 12): the `index.csv` format, the
+  provisional archive and image limits, PNG only, a fixed edition structure,
+  who may correct a segment marked by someone else, overlap as a warning, and
+  the verified timebase mapping a gaze join will require (see
+  `docs/data-model.md`, open question 31).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

@@ -37,6 +37,9 @@ const TABLES = [
   'stories',
   'page_turn_codings',
   'h3_decisions',
+  'stimulus_editions',
+  'reference_images',
+  'spread_segments',
 ];
 
 describe('supabase/setup.sql', () => {
@@ -44,7 +47,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the ten migrations in order, in a single transaction', () => {
+  it('contains the eleven migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -56,6 +59,7 @@ describe('supabase/setup.sql', () => {
       '0008_page_turn_coding.sql',
       '0009_recording_classification_review.sql',
       '0010_h3_observations_and_decisions.sql',
+      '0011_stimulus_library_and_spread_timeline.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -75,7 +79,7 @@ describe('supabase/setup.sql', () => {
 describe('database security rules', () => {
   const allCode = code(setupSql);
 
-  it('creates the requested tables, the story catalogue, the page-turn codings and the H3 decisions', () => {
+  it('creates the requested tables, including the H3 decisions and the stimulus library', () => {
     const created = [...allCode.matchAll(/create table public\.(\w+)/g)].map((match) => match[1]);
     expect(created.sort()).toEqual([...TABLES].sort());
   });
@@ -106,7 +110,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function; 0007, 0008, 0009 and 0010 redefine it (same name and signature).
+    // 0004 creates the function; 0007, 0008, 0009, 0010 and 0011 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];

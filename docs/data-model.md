@@ -41,6 +41,10 @@ erDiagram
     RECORDING |o--o{ PAGE_TURN_CODING : "recordingId (optional)"
     CHILD ||--o{ H3_DECISION : "childId (one active at most)"
     PAGE_TURN_CODING |o--o{ H3_DECISION : "codingId (approval only)"
+    STORY |o--o{ STIMULUS_EDITION : "storyId (null for the fictional script)"
+    STIMULUS_EDITION ||--|{ REFERENCE_IMAGE : "editionId (sequence + revision)"
+    RECORDING ||--o{ SPREAD_SEGMENT : "recordingId"
+    REFERENCE_IMAGE ||--o{ SPREAD_SEGMENT : "referenceImageId (a fixed revision)"
 
     CHILD {
         string id PK "internal identifier"
@@ -466,6 +470,91 @@ per child; `services/h3DecisionEditing.ts` builds decisions;
   no statistical test. In the database workspace export is not offered
   (`canExport`).
 
+### Stimulus library and spread timeline (Phase 12)
+
+A recording is linked to the printed book the child saw through a versioned
+reference image of each cover, title page or spread. The models are in
+`models/stimulus.ts`; the services are `services/stimulusLibrary.ts`,
+`services/stimulusIndex.ts`, `services/stimulusImport.ts`,
+`services/zipArchive.ts`, `services/spreadTimeline.ts` and
+`services/spreadSegmentEditing.ts`; the UI is the page "ספרי הניסוי"
+(`#/stimuli`, `components/stimuli/`) and the panel "ציר הכפולות" in the
+classification queue.
+
+- **Four separate variables.** The story (`storyId`, `null` only for the
+  fictional-script book), the printed language, the edition
+  (`StimulusEdition.editionCode`, unique per story and language, letter case
+  ignored) and the position of an image in the sequence the child meets the
+  images (`ReferenceImage.sequence`, 1–999). The cover and the title page are
+  image kinds of their own (`cover`, `title`) and are never counted among the
+  spreads: spreads are numbered by their place among the spreads only. A
+  printed page label (`pageLabel`) is shown and never orders anything. No
+  layout is assumed to be shared between languages; each edition has its own
+  sequence.
+- **Metadata and hashes only.** A `ReferenceImage` holds the edition, sequence,
+  kind, revision, the SHA-256 of the PNG file, width, height, byte size and the
+  page label – never the image, its file name or path. The images are read on
+  the device (a folder or a ZIP file), kept in memory by
+  `ReferenceImageStoreProvider` (keyed by hash, shown as `data:` URLs) and gone
+  on reload; they are never uploaded or stored in the browser.
+- **The image set.** A folder or ZIP holds `index.csv` and a `References/`
+  folder with PNG files; `Preview.jpg` and any file not listed are never read.
+  `index.csv` has the columns `order` (unique positive integer, the sequence),
+  `kind` (`cover`, `title` or `spread`), `file` (a PNG name in `References/`)
+  and `page_label` (optional, display only); other columns are ignored. The
+  reader rejects the whole set on any finding (`ImageSetIssueCode`): a missing
+  or repeated index, missing columns, a duplicate order or file, an invalid
+  kind, name or label, a missing or invalid image, no spread, or a set over the
+  limits. ZIP reading (`zipArchive.ts`, no new dependency) rejects unsafe
+  paths (absolute, a drive letter, a backslash, a control character, or an
+  empty, `.` or `..` segment),
+  duplicate names, encrypted entries, symbolic links, ZIP64, overlapping or
+  trailing data, CRC mismatches and expansion beyond the limits (archive
+  512 MiB, 1,000 entries, 50 MiB per entry, a compression ratio of 100 for
+  entries over 1 MiB, `index.csv` 256 KiB, 200 images, 512 MiB of images,
+  16,384 pixels per side, 60 megapixels per image). Deflated entries need
+  `DecompressionStream`; otherwise the set is rejected with a request to
+  choose the unpacked folder. All limits are provisional (open question 31).
+- **Revisions are immutable.** The structure of an edition (its positions and
+  their kinds) is fixed when it is created. A set chosen again is matched to
+  the saved revisions position by position, by content hash only
+  (`planReselection`): an identical image is loaded, an image identical to an
+  earlier revision is loaded as that revision, and a changed image is not
+  loaded. A changed image becomes the next revision of its position only after
+  an explicit confirmation (`buildNewRevisionChanges`); a set with another
+  structure is rejected. Segments keep the revision they were marked on and
+  are flagged `superseded_revision`; nothing is transferred to a new image.
+  Correcting such a segment keeps its revision unless the reviewer explicitly
+  ticks re-marking on the current one.
+- **Spread segments.** A `SpreadSegment` is one stable display of one
+  reference image in the scene video of one recording: `startMs` and `endMs`
+  in milliseconds from the start of the video (`timebase` `scene_video_ms`:
+  player time, not an eye-tracker timestamp, not frame-accurate), the
+  reviewer (the signed-in member) and `reviewedAt` (set at save time; by the
+  database in the database workspace). A gap between segments (a page turn) is
+  the absence of a segment and is shown, never flagged. A return to an earlier
+  spread is another segment: visits are counted per position across the clips
+  of the condition, ordered by the clip's `recordedAt` instant and then by
+  video time – never by identifier.
+- **Findings, never corrections.** Segment flags: `overlap`,
+  `beyond_recording` (after the known duration), `superseded_revision`,
+  `edition_mismatch` (the edition is not of the clip's book and printed
+  language) and `invalid_time`. Timeline flags: `mixed_editions`,
+  `skipped_spread` (a spread between the first and last marked spreads with no
+  segment) and `order_uncertain` (several clips and one without a start time).
+  Invalid times block saving; overlap and a time past the recording are
+  warnings. The edition is preselected only when exactly one active edition
+  matches the clip's book and printed language (the observed book of a
+  verified clip, otherwise the condition's).
+- **No gaze join.** Joining segments to gaze or fixation data requires a
+  verified mapping between the scene-video timebase and the eye tracker's,
+  which does not exist; nothing joins them. There is no automatic detection of
+  spreads and no second mapping engine.
+- **Roles.** Every member may choose images to view them. Researchers and
+  administrators create editions, save new revisions and mark or correct
+  segments; administrators archive editions and segments. Archiving an edition
+  keeps its images and segments and stops new revisions and segments on it.
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -713,8 +802,11 @@ exports, is available in the demo workspace only.
 
 ### JSON backup
 
-`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 6,
-exportedAt, dataset }`. Version 6 adds H3 decisions (`h3Decisions`) and the
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 7,
+exportedAt, dataset }`. Version 7 adds the stimulus library
+(`stimulusEditions`, `referenceImages`: metadata and hashes only) and the
+spread segments (`spreadSegments`), with the rules of migration 0011; version 6
+is read with all three lists empty. Version 6 added H3 decisions (`h3Decisions`) and the
 observation fields of page-turn codings (`startCaptured`, `assistance`,
 `reviewedAt`), with the rules of migration 0010; version 5 added the
 classification review of recordings (`classificationStatus`, `observedStoryId`,
@@ -770,6 +862,19 @@ followed by an independent turn in a later clip. Demo H3 decisions approve some
 single, unflagged observations (always the no-turn one); every flagged case
 stays undecided. The observations and decisions use separate random sequences,
 so the rest of the demo data is unchanged.
+
+Since Phase 12 the demo contains a synthetic stimulus library: four storybook
+editions (Hebrew with a cover, a title page and 12 spreads; English with a
+cover and 12 spreads and other page labels) and a fictional-script edition
+(a cover and 8 spreads), all with codes starting `DEMO-`. Their images are
+geometric shapes generated in code (`services/syntheticImages.ts`), never a
+scan of a book, and are loaded into memory only when the user asks for them on
+the "ספרי הניסוי" page. Scripted spread segments cover an interrupted reading
+continued in a second clip, a return to an earlier spread, a skipped spread and
+a segment on a revision that has since been replaced
+(`DEMO_SCENARIOS.spreadInterruptedClips`, `spreadRevisit`, `spreadSkipped`,
+`spreadSupersededRevision`). They use no random numbers, so the rest of the
+demo data is unchanged.
 
 All demo values – ages, durations, spread counts, questionnaire scores,
 researcher identifiers and versions – are arbitrary. They say nothing about the
@@ -887,6 +992,17 @@ These points were decided provisionally and should be confirmed:
     reviewer `RA-01`. See
     [`research-analysis-specification.md`](research-analysis-specification.md),
     sections 4 and 9.
+31. **Stimulus library and spread timeline (Phase 12).** The `index.csv`
+    format (`order,kind,file,page_label`); the archive and image limits listed
+    under "Stimulus library and spread timeline"; PNG as the only reference
+    image format; a fixed edition structure (a different structure is a new
+    edition); whether every member, or only the reviewer, may correct a
+    segment marked by someone else (the corrector becomes the reviewer today);
+    whether overlap should block saving rather than warn; whether a cover or
+    title page between spreads should count for `skipped_spread`; and the
+    verified timebase mapping that a join with gaze data will require (see
+    [`research-analysis-specification.md`](research-analysis-specification.md),
+    section 5).
 
 ## מילון נתונים
 
@@ -1068,6 +1184,49 @@ These points were decided provisionally and should be confirmed:
 
 הזכאות ל-H3, `first_turn` ו-`hebrew_consistent` אינם שדות: הם מחושבים מההכרעה
 ומהתצפיות, ואינם נשמרים.
+
+### מהדורה של ספר – `StimulusEdition`
+
+| שדה               | סוג              | חובה | תיאור                                                                                     |
+| ----------------- | ---------------- | ---- | ----------------------------------------------------------------------------------------- |
+| `id`              | מחרוזת           | כן   | מזהה המהדורה, למשל `RL-ED-001`.                                                           |
+| `storyId`         | מזהה או `null`   | כן   | הסיפור מהקטלוג. `null` רק לספר בכתב המומצא.                                               |
+| `printedLanguage` | ערך מרשימה       | כן   | שפת ההדפסה: `fictional_script`, `hebrew` או `english`.                                    |
+| `editionCode`     | מחרוזת           | כן   | קוד המהדורה (אותיות לטיניות, ספרות, `.`, `-`, `_`), ייחודי לסיפור ולשפה.                  |
+| `archivedOn`      | תאריך או `null`  | לא   | תאריך ההעברה לארכיון (מנהלים). מהדורה בארכיון אינה מקבלת גרסאות או מקטעים חדשים.           |
+
+### גרסה של תמונת ייחוס – `ReferenceImage`
+
+| שדה         | סוג              | חובה | תיאור                                                                                        |
+| ----------- | ---------------- | ---- | -------------------------------------------------------------------------------------------- |
+| `id`        | מחרוזת           | כן   | מזהה הגרסה, למשל `RL-IMG-0003`.                                                              |
+| `editionId` | מחרוזת           | כן   | המהדורה.                                                                                     |
+| `sequence`  | מספר שלם         | כן   | המקום ברצף שבו הילד/ה פוגש/ת את התמונה (1–999), לפי עמודת `order`. אינו מספר עמוד.            |
+| `kind`      | ערך מרשימה       | כן   | `cover` (כריכה), `title` (עמוד שער) או `spread` (כפולה). קבוע לכל גרסאות המקום.             |
+| `revision`  | מספר שלם         | כן   | מספר הגרסה במקום (1, 2, ...). גרסה אינה משתנה ואינה נמחקת.                                   |
+| `sha256`    | מחרוזת           | כן   | גיבוב SHA-256 של קובץ ה-PNG (64 תווים הקסדצימליים). התמונה עצמה אינה נשמרת.                   |
+| `widthPx`, `heightPx` | מספר שלם | כן   | מידות התמונה בפיקסלים.                                                                       |
+| `byteSize`  | מספר שלם         | כן   | גודל הקובץ בבתים.                                                                            |
+| `pageLabel` | מחרוזת או `null` | לא   | תווית העמוד המודפסת, לתצוגה בלבד (למשל `2-3`). אינה קובעת סדר.                               |
+
+שם הקובץ, הנתיב ותוכן התמונה אינם שדות ואינם נשמרים.
+
+### מקטע בציר הכפולות – `SpreadSegment`
+
+| שדה                | סוג              | חובה | תיאור                                                                                  |
+| ------------------ | ---------------- | ---- | -------------------------------------------------------------------------------------- |
+| `id`               | מחרוזת           | כן   | מזהה המקטע, למשל `RL-SEG-00012`.                                                       |
+| `recordingId`      | מחרוזת           | כן   | ההקלטה (הקטע) שבווידאו שלה סומן המקטע. אינו משתנה.                                     |
+| `referenceImageId` | מחרוזת           | כן   | גרסת התמונה שהוצגה. אינה עוברת לגרסה אחרת מעצמה.                                       |
+| `startMs`          | מספר שלם         | כן   | תחילת ההצגה היציבה, באלפיות שנייה מתחילת וידאו הסצנה (0 ומעלה).                        |
+| `endMs`            | מספר שלם         | כן   | סוף ההצגה היציבה. גדול מ-`startMs`, עד 24 שעות.                                        |
+| `timebase`         | ערך קבוע         | כן   | `scene_video_ms`: זמן הנגן, לא חותמת הזמן של משקפי המעקב ולא מדויק לרמת פריים.         |
+| `reviewerId`       | מחרוזת           | כן   | קוד החוקר/ת שסימן/ה או תיקן/ה – המשתמש/ת המחובר/ת.                                    |
+| `reviewedAt`       | מועד או `null`   | כן   | מועד הסימון או התיקון, נקבע בשמירה (במסד – בשרת).                                      |
+| `archivedOn`       | תאריך או `null`  | לא   | תאריך ההעברה לארכיון (מנהלים). מקטע בארכיון נשמר ואינו מוצג בציר.                      |
+
+מספר הביקור, הפערים בזמן הדפדוף והממצאים (חפיפה, זמן מעבר לאורך ההקלטה, גרסה
+שהוחלפה, מהדורה שאינה תואמת, כפולה שדולגה) מחושבים לתצוגה ואינם נשמרים.
 
 ### ספר סיפור – `Story`
 

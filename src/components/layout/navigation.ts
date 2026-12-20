@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  BookImage,
   Cable,
   LayoutDashboard,
   ListChecks,
@@ -33,6 +34,7 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   { path: '/', label: 'סקירה כללית', icon: LayoutDashboard, group: 'research' },
   { path: '/participants', label: 'נבדקים', icon: Users, group: 'research' },
   { path: '/recordings', label: 'הקלטות', icon: Video, group: 'research' },
+  { path: '/stimuli', label: 'ספרי הניסוי', icon: BookImage, group: 'research' },
   { path: '/tasks', label: 'משימות', icon: ListChecks, group: 'team' },
   { path: '/import-export', label: 'ייבוא וייצוא', icon: ArrowLeftRight, group: 'data' },
   { path: '/integrations', label: 'חיבורי מערכת', icon: Cable, group: 'system' },

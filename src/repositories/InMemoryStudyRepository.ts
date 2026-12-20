@@ -32,6 +32,9 @@ const LIST_OF = {
   task: 'tasks',
   pageTurnCoding: 'pageTurnCodings',
   h3Decision: 'h3Decisions',
+  stimulusEdition: 'stimulusEditions',
+  referenceImage: 'referenceImages',
+  spreadSegment: 'spreadSegments',
 } as const satisfies Record<WriteEntity, keyof DatasetChanges & keyof StudyDataset>;
 
 /** שמות השדות שערכם השתנה בין שתי גרסאות של רשומה (ללא הערכים עצמם). */
@@ -55,6 +58,9 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.tasks,
     ...dataset.pageTurnCodings,
     ...dataset.h3Decisions,
+    ...dataset.stimulusEditions,
+    ...dataset.referenceImages,
+    ...dataset.spreadSegments,
   ].map((record) => record.id);
 }
 
@@ -145,6 +151,10 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
         }
         existing.add(operation.record.id);
       } else {
+        // גרסה של תמונת ייחוס אינה משתנה לאחר השמירה, כמו במסד הנתונים (מיגרציה 0011).
+        if (operation.kind === 'update' && operation.entity === 'referenceImage') {
+          return Promise.reject(new WriteError('invalid', operation.record.id));
+        }
         const id = operation.kind === 'archive' ? operation.id : operation.record.id;
         const current = this.versions.get(id);
         if (current === undefined || !existing.has(id)) {

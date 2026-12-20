@@ -396,6 +396,9 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       tasks,
       pageTurnCodings,
       h3Decisions,
+      stimulusEditions,
+      referenceImages,
+      spreadSegments,
     ] = await Promise.all([
         studyResult,
         table('study_members', COLUMNS.studyMembers),
@@ -408,6 +411,9 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('tasks', COLUMNS.tasks),
         table('page_turn_codings', COLUMNS.pageTurnCodings),
         table('h3_decisions', COLUMNS.h3Decisions),
+        table('stimulus_editions', COLUMNS.stimulusEditions),
+        table('reference_images', COLUMNS.referenceImages),
+        table('spread_segments', COLUMNS.spreadSegments),
       ]);
 
     if (study.error) throw classifyDataApiError(study.error, study.status);
@@ -432,6 +438,9 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         tasks: byId(tasks, 'tasks'),
         page_turn_codings: byId(pageTurnCodings, 'page_turn_codings'),
         h3_decisions: byId(h3Decisions, 'h3_decisions'),
+        stimulus_editions: byId(stimulusEditions, 'stimulus_editions'),
+        reference_images: byId(referenceImages, 'reference_images'),
+        spread_segments: byId(spreadSegments, 'spread_segments'),
       },
     };
     this.applyCache(cache);
@@ -452,6 +461,9 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         tasks: [...cache.tables.tasks.values()],
         pageTurnCodings: [...cache.tables.page_turn_codings.values()],
         h3Decisions: [...cache.tables.h3_decisions.values()],
+        stimulusEditions: [...cache.tables.stimulus_editions.values()],
+        referenceImages: [...cache.tables.reference_images.values()],
+        spreadSegments: [...cache.tables.spread_segments.values()],
       },
       this.today(),
     );
@@ -560,6 +572,9 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('tasks', 'id', affected.tasks),
       select('page_turn_codings', 'id', affected.pageTurnCodings),
       select('h3_decisions', 'id', affected.h3Decisions),
+      select('stimulus_editions', 'id', affected.stimulusEditions),
+      select('reference_images', 'id', affected.referenceImages),
+      select('spread_segments', 'id', affected.spreadSegments),
     ];
     const results = await Promise.all(requests);
     const cache = this.cache;

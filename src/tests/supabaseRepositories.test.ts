@@ -212,6 +212,9 @@ function databaseTables() {
     ],
     page_turn_codings: [] as ({ id: string } & Record<string, unknown>)[],
     h3_decisions: [] as ({ id: string } & Record<string, unknown>)[],
+    stimulus_editions: [] as ({ id: string } & Record<string, unknown>)[],
+    reference_images: [] as ({ id: string } & Record<string, unknown>)[],
+    spread_segments: [] as ({ id: string } & Record<string, unknown>)[],
   };
 }
 
@@ -298,7 +301,7 @@ describe('SupabaseStudyRepository', () => {
       ]
         .flatMap((table) => [table, table])
         // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
-        .concat('page_turn_codings', 'h3_decisions')
+        .concat('page_turn_codings', 'h3_decisions', 'stimulus_editions', 'reference_images', 'spread_segments')
         .sort(),
     );
     for (const call of tableReads) {
@@ -459,6 +462,164 @@ describe('SupabaseStudyRepository', () => {
       expect.objectContaining({ id: 'dec-02', outcome: 'excluded', codingId: null, archivedOn: '2026-11-06' }),
     ]);
     expect(snapshot.versions['dec-01']).toBe(4);
+  });
+
+  it('loads the stimulus library with story codes and reviewer codes, and no image content', async () => {
+    const tables = databaseTables();
+    const edition = (id: string, values: Record<string, unknown>) => ({
+      id,
+      study_id: STUDY_ID,
+      version: 1,
+      story_id: 'story-1',
+      printed_language: 'hebrew',
+      edition_code: 'TEST-HE-1',
+      archived_at: null,
+      ...values,
+    });
+    tables.stimulus_editions.push(
+      edition('ed-01', { version: 3 }),
+      edition('ed-02', {
+        story_id: null,
+        printed_language: 'fictional_script',
+        edition_code: 'TEST-FS-1',
+        archived_at: '2026-12-01T08:00:00Z',
+      }),
+    );
+    const image = (id: string, values: Record<string, unknown>) => ({
+      id,
+      study_id: STUDY_ID,
+      version: 1,
+      edition_id: 'ed-01',
+      sequence_position: 2,
+      image_kind: 'spread',
+      revision: 1,
+      content_sha256: 'ab'.repeat(32),
+      width_px: 1600,
+      height_px: 1000,
+      byte_size: 524_288,
+      page_label: '2-3',
+      ...values,
+    });
+    tables.reference_images.push(
+      image('img-01', {}),
+      image('img-02', { revision: 2, content_sha256: 'cd'.repeat(32) }),
+      // תמונה של מהדורה שלא נטענה אינה נטענת.
+      image('img-03', { edition_id: 'ed-99' }),
+    );
+    const segment = (id: string, values: Record<string, unknown>) => ({
+      id,
+      study_id: STUDY_ID,
+      version: 1,
+      recording_id: 'rec-01',
+      reference_image_id: 'img-01',
+      start_ms: 1_200,
+      end_ms: 9_800,
+      timebase: 'scene_video_ms',
+      reviewer_member_id: MEMBERSHIP_ID,
+      reviewed_at: '2026-12-02T09:00:00.123456+00:00',
+      archived_at: null,
+      ...values,
+    });
+    tables.spread_segments.push(
+      segment('seg-01', { version: 2 }),
+      segment('seg-02', {
+        reference_image_id: 'img-02',
+        start_ms: 11_000,
+        end_ms: 19_000,
+        reviewer_member_id: 'member-02',
+        archived_at: '2026-12-03T10:00:00Z',
+      }),
+      // מקטע של תמונה שלא נטענה אינו נטען.
+      segment('seg-03', { reference_image_id: 'img-03' }),
+    );
+    const { repository, fake } = setup({ tables });
+    const snapshot = await repository.getSnapshot();
+
+    expect(snapshot.dataset.stimulusEditions).toEqual([
+      { id: 'ed-01', storyId: 'story_a', printedLanguage: 'hebrew', editionCode: 'TEST-HE-1', archivedOn: null },
+      {
+        id: 'ed-02',
+        storyId: null,
+        printedLanguage: 'fictional_script',
+        editionCode: 'TEST-FS-1',
+        archivedOn: '2026-12-01',
+      },
+    ]);
+    expect(snapshot.dataset.referenceImages.map((entry) => entry.id)).toEqual(['img-01', 'img-02']);
+    expect(snapshot.dataset.referenceImages[0]).toEqual({
+      id: 'img-01',
+      editionId: 'ed-01',
+      sequence: 2,
+      kind: 'spread',
+      revision: 1,
+      sha256: 'ab'.repeat(32),
+      widthPx: 1600,
+      heightPx: 1000,
+      byteSize: 524_288,
+      pageLabel: '2-3',
+    });
+    expect(snapshot.dataset.spreadSegments).toEqual([
+      {
+        id: 'seg-01',
+        recordingId: 'rec-01',
+        referenceImageId: 'img-01',
+        startMs: 1_200,
+        endMs: 9_800,
+        timebase: 'scene_video_ms',
+        reviewerId: 'RA-01',
+        reviewedAt: '2026-12-02T09:00:00.123456+00:00',
+        archivedOn: null,
+      },
+      expect.objectContaining({ id: 'seg-02', reviewerId: 'member-02', archivedOn: '2026-12-03' }),
+    ]);
+    expect(snapshot.versions['ed-01']).toBe(3);
+    expect(snapshot.versions['seg-01']).toBe(2);
+    // נקראות עמודות מפורשות בלבד, ואין עמודה של תוכן תמונה או של שם קובץ.
+    const imageRead = fake.calls.find((call) => call.table === 'reference_images');
+    expect(imageRead?.columns).toBe(COLUMNS.referenceImages);
+    expect(COLUMNS.referenceImages).not.toMatch(/file|name|path|url|data|bytes/);
+  });
+
+  it('refuses to load a spread segment in another timebase', async () => {
+    const tables = databaseTables();
+    tables.stimulus_editions.push({
+      id: 'ed-01',
+      study_id: STUDY_ID,
+      version: 1,
+      story_id: 'story-1',
+      printed_language: 'hebrew',
+      edition_code: 'TEST-HE-1',
+      archived_at: null,
+    });
+    tables.reference_images.push({
+      id: 'img-01',
+      study_id: STUDY_ID,
+      version: 1,
+      edition_id: 'ed-01',
+      sequence_position: 1,
+      image_kind: 'cover',
+      revision: 1,
+      content_sha256: 'ab'.repeat(32),
+      width_px: 10,
+      height_px: 10,
+      byte_size: 100,
+      page_label: null,
+    });
+    tables.spread_segments.push({
+      id: 'seg-09',
+      study_id: STUDY_ID,
+      version: 1,
+      recording_id: 'rec-01',
+      reference_image_id: 'img-01',
+      start_ms: 0,
+      end_ms: 1_000,
+      timebase: 'gaze_ns',
+      reviewer_member_id: MEMBERSHIP_ID,
+      reviewed_at: '2026-12-02T09:00:00+00:00',
+      archived_at: null,
+    });
+    const { repository } = setup({ tables });
+    await expect(repository.getDataset()).rejects.toMatchObject({ code: 'unexpected' });
   });
 
   it('refuses to load an H3 decision with an outcome outside the model', async () => {

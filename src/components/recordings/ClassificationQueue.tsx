@@ -28,7 +28,12 @@ import { Button } from '../ui/Button';
 import { LtrText } from '../ui/LtrText';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { PageTurnObservationPanel } from '../h3/PageTurnObservationPanel';
-import { LocalVideoPlayer, type VideoAssociation } from './LocalVideoPlayer';
+import { SpreadTimelinePanel } from '../stimuli/SpreadTimelinePanel';
+import {
+  LocalVideoPlayer,
+  type VideoAssociation,
+  type VideoPlayerController,
+} from './LocalVideoPlayer';
 import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
 
@@ -243,9 +248,11 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
   const [reachedEnd, setReachedEnd] = useState(false);
   const [classificationDirty, setClassificationDirty] = useState(false);
   const [observationDirty, setObservationDirty] = useState(false);
-  const isDirty = classificationDirty || observationDirty;
+  const [timelineDirty, setTimelineDirty] = useState(false);
+  const isDirty = classificationDirty || observationDirty || timelineDirty;
   const [association, setAssociation] = useState<VideoAssociation>('none');
   const [pausedTime, setPausedTime] = useState<number | null>(null);
+  const [player, setPlayer] = useState<VideoPlayerController | null>(null);
   /**
    * קטע שסווג לתנאי הכתב המומצא נשאר מוצג אחרי השמירה, לרישום תצפית הדפדוף. נשמר סדר
    * התצוגה מרגע השמירה, כדי שהמעבר לקטע הבא יהיה לפי אותו סדר.
@@ -284,6 +291,16 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
     },
     [activeId],
   );
+  const handleTimelineDirtyChange = useCallback(
+    (dirty: boolean) => {
+      setTimelineDirty(dirty);
+      if (dirty && activeId !== null) setSelectedId(activeId);
+    },
+    [activeId],
+  );
+  const handleControllerChange = useCallback((controller: VideoPlayerController | null) => {
+    setPlayer(() => controller);
+  }, []);
   const handleAssociationChange = useCallback((next: VideoAssociation) => {
     setAssociation(next);
   }, []);
@@ -316,6 +333,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
   const select = (id: string | null) => {
     setClassificationDirty(false);
     setObservationDirty(false);
+    setTimelineDirty(false);
     setStayedAfterSave(null);
     setReachedEnd(id === null);
     setSelectedId(id);
@@ -331,6 +349,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
     guard(() => {
       setClassificationDirty(false);
       setObservationDirty(false);
+      setTimelineDirty(false);
       setStayedAfterSave(null);
       setReachedEnd(false);
       setSelectedId(null);
@@ -463,6 +482,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                   recordingLabel={recordingLabel}
                   onAssociationChange={handleAssociationChange}
                   onPausedTimeChange={handlePausedTimeChange}
+                  onControllerChange={handleControllerChange}
                 />
 
                 <div className="border-t border-line pt-4">
@@ -542,6 +562,18 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                     playerTime={association === 'confirmed' ? pausedTime : null}
                     saveBlockedReason={blockedByVideo}
                     onDirtyChange={handleObservationDirtyChange}
+                  />
+                ) : null}
+
+                {recording.conditionId !== null ? (
+                  <SpreadTimelinePanel
+                    key={`spreads-${recording.id}`}
+                    dataset={dataset}
+                    recording={recording}
+                    playerTime={association === 'confirmed' ? pausedTime : null}
+                    player={player}
+                    saveBlockedReason={blockedByVideo}
+                    onDirtyChange={handleTimelineDirtyChange}
                   />
                 ) : null}
 

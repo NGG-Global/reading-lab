@@ -44,6 +44,7 @@ import {
   createStoryCatalogue,
   getPlannedSequence,
 } from './studyProtocol';
+import { buildDemoStimuli } from './demoStimuli';
 import { assessH3 } from './h3Assessment';
 import { CURRENT_PAGE_TURN_CODING_VERSION } from './pageTurnCoding';
 
@@ -114,6 +115,15 @@ export const DEMO_SCENARIOS = {
    * וקטע שלא ניתן היה לקבוע את הספר שבו.
    */
   postSessionCodingQueue: 27,
+  /**
+   * ציר הכפולות (שלב 12), על מפגשים שהושלמו של ילדים שכבר מופיעים כאן: הקראה שנקטעה
+   * לשני קטעים (הכפולה האחרונה בראשון נפתחת שוב בשני), חזרה לכפולה קודמת (שני
+   * ביקורים באותה כפולה), כפולה שדולגה, ומקטע על גרסה קודמת של תמונה שהוחלפה.
+   */
+  spreadInterruptedClips: 10,
+  spreadRevisit: 16,
+  spreadSkipped: 17,
+  spreadSupersededRevision: 16,
 } as const;
 
 /** חלק המפגשים שהושלמו שיש להם קידוד דפדוף בנתוני ההדגמה. שרירותי. */
@@ -1256,6 +1266,22 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     tasks,
     pageTurnCodings,
     h3Decisions: [],
+    ...buildDemoStimuli(
+      {
+        referenceDate,
+        sessions,
+        conditions,
+        recordings,
+        childIdOf: (index) => code('C', index, 3),
+        idOf: code,
+      },
+      {
+        interruptedClips: DEMO_SCENARIOS.spreadInterruptedClips,
+        revisit: DEMO_SCENARIOS.spreadRevisit,
+        skipped: DEMO_SCENARIOS.spreadSkipped,
+        supersededRevision: DEMO_SCENARIOS.spreadSupersededRevision,
+      },
+    ),
   };
   return {
     ...dataset,

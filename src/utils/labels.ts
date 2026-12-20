@@ -1,4 +1,6 @@
 import type {
+  ImageSetIssueCode,
+  ReferenceImageKind,
   AoiAnnotationStatus,
   AttentionKey,
   BackupErrorCode,
@@ -260,6 +262,8 @@ export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
   page_turn_condition_mismatch: 'קידוד דפדוף של תנאי שאינו הכתב המומצא',
   h3_decision_coding_mismatch: 'הכרעת H3 שמאשרת תצפית של ילד/ה אחר/ת או של תנאי אחר',
   page_turn_recording_mismatch: 'קידוד דפדוף שההקלטה שלו אינה מסווגת לתנאי שקודד',
+  reference_image_slot_conflict: 'גרסאות של אותה תמונת ייחוס שאינן מתיישבות זו עם זו',
+  spread_segment_invalid_time: 'מקטע בציר הכפולות שזמניו אינם תקינים',
   invalid_value: 'ערך שאינו תקין',
   inconsistent_status: 'סטטוסים שאינם מתיישבים זה עם זה',
 };
@@ -395,6 +399,11 @@ export const VALIDATION_ERROR_LABELS: Record<ValidationErrorCode, string> = {
     'לחשבון המחובר אין קוד חוקר/ת במחקר, ולכן אי אפשר לשמור בשמו/ה. יש לפנות למנהל/ת המחקר.',
   observation_not_available: 'התצפית שנבחרה אינה עוד מתצפיות הילד/ה. יש לבחור תצפית מהרשימה.',
   reason_required: 'יש לבחור נימוק: ההכרעה נוגעת למקרה שסומן לבדיקה או להחרגה.',
+  end_before_start: 'סוף ההצגה חייב להיות אחרי תחילתה.',
+  segment_time_invalid:
+    'יש להזין זמן בתוך הווידאו בשניות (12.5), בדקות ושניות (1:05.250) או בשעות, דקות ושניות (1:02:03), עד 24 שעות.',
+  image_not_current:
+    'לתמונה זו נשמרה גרסה חדשה יותר. סימון חדש נעשה על הגרסה העדכנית; מקטעים קיימים נשארים על הגרסה שסומנה.',
 };
 
 /** שמות השדות המותרים לייבוא, כפי שהם מופיעים בגיליון של המעבדה. */
@@ -939,4 +948,102 @@ export const H3_EXCLUSION_REASON_LABELS: Record<H3ExclusionReason, string> = {
   unclear: 'כיוון לא ברור',
   assistance_unknown: 'לא ניתן לקבוע אם הפעולה הייתה עצמאית',
   unknown_convention: 'גרסת קידוד ללא מוסכמה מוכרת',
+};
+
+/* ---------- ספריית הגירויים וציר הכפולות (שלב 12) ---------- */
+
+export const REFERENCE_IMAGE_KIND_LABELS: Record<ReferenceImageKind, string> = {
+  cover: 'כריכה',
+  title: 'עמוד שער',
+  spread: 'כפולה',
+};
+
+/**
+ * שם התצוגה של מקום ברצף: "כפולה 3" לפי מקומה בין הכפולות בלבד; כריכה ועמוד שער
+ * ממוספרים רק כשיש יותר מאחד. מספרי העמודים המודפסים אינם משמשים לשם.
+ */
+export function formatSlotLabel(slot: { kind: ReferenceImageKind; ordinal: number | null }): string {
+  const base = REFERENCE_IMAGE_KIND_LABELS[slot.kind];
+  return slot.ordinal === null ? base : `${base} ${String(slot.ordinal)}`;
+}
+
+export const IMAGE_SET_ISSUE_LABELS: Record<ImageSetIssueCode, string> = {
+  archive_rejected: 'קובץ ה-ZIP נדחה ולא נקרא.',
+  archive_unsupported_browser:
+    'הדפדפן אינו תומך בפריסה של קובץ ZIP דחוס. אפשר לפרוס אותו במחשב ולבחור את התיקייה עצמה.',
+  too_many_files: 'בתיקייה שנבחרה יש יותר מדי קבצים (המגבלה: 1,000).',
+  set_too_large: 'סך גודל התמונות חורג מהמגבלה (512 מגה-בית).',
+  index_missing: 'לא נמצא קובץ index.csv בשורש התיקייה או הארכיון.',
+  index_duplicate: 'נמצא יותר מקובץ index.csv אחד. יש לבחור תיקייה של ספר אחד.',
+  index_unreadable: 'לא ניתן לקרוא את index.csv (קובץ גדול מ-256 קילו-בית, או קידוד שאינו UTF-8).',
+  index_empty: 'קובץ index.csv ריק, או שאין בו שורות מעבר לשורת הכותרות.',
+  missing_column: 'חסרה עמודת חובה בקובץ index.csv.',
+  duplicate_column: 'עמודה מופיעה פעמיים בקובץ index.csv.',
+  too_many_rows: 'בקובץ index.csv יש יותר מ-200 תמונות.',
+  malformed_row: 'שורה שמבנה המירכאות שלה פגום.',
+  invalid_order: 'ערך order חייב להיות מספר שלם בין 1 ל-999, ללא אפסים מובילים.',
+  duplicate_order: 'אותו ערך order מופיע ביותר משורה אחת.',
+  invalid_kind: 'ערך kind חייב להיות cover, title או spread.',
+  invalid_file_name: 'שם הקובץ חייב להיות שם של קובץ PNG בתיקייה References, ללא נתיב.',
+  duplicate_file: 'אותו קובץ מופיע ביותר משורה אחת.',
+  invalid_page_label: 'תווית העמוד אינה תקינה (עד 24 תווים: אותיות, ספרות, רווח, נקודה, לוכסן ומקף).',
+  no_spread: 'בקובץ index.csv אין אף כפולה (kind = spread).',
+  image_missing: 'הקובץ לא נמצא בתיקייה References.',
+  image_too_large: 'קובץ התמונה גדול מ-50 מגה-בית.',
+  invalid_image: 'הקובץ אינו תמונת PNG תקינה.',
+};
+
+/** פירוט טכני של ממצא (סיבת הדחייה של ארכיון או של תמונה). */
+export const IMAGE_SET_DETAIL_LABELS: Readonly<Record<string, string>> = {
+  not_zip: 'הקובץ אינו ארכיון ZIP תקין',
+  too_large: 'הקובץ גדול מהמגבלה',
+  too_many_entries: 'יותר מדי קבצים בארכיון',
+  unsafe_path: 'נתיב לא בטוח בארכיון',
+  duplicate_entry: 'שמות קבצים כפולים בארכיון',
+  encrypted: 'ארכיון מוצפן',
+  symlink: 'קישור סמלי בארכיון',
+  unsupported: 'מבנה ארכיון שאינו נתמך (ZIP64 או כמה דיסקים)',
+  corrupt: 'ארכיון פגום',
+  expansion_limit: 'הפריסה חורגת מהמגבלה',
+  inflate_unavailable: 'הדפדפן אינו תומך בפריסה',
+  not_png: 'הקובץ אינו PNG',
+  truncated: 'הקובץ קטוע',
+  bad_header: 'כותרת PNG לא תקינה',
+  bad_checksum: 'סכום ביקורת שגוי',
+  animated: 'תמונה מונפשת',
+  no_image_data: 'אין נתוני תמונה',
+  trailing_data: 'תוכן נוסף אחרי סוף התמונה',
+  decode_failed: 'הדפדפן אינו מצליח להציג את התמונה',
+  read_failed: 'לא ניתן לקרוא את הקובץ',
+  not_utf8: 'קידוד שאינו UTF-8',
+  ambiguous: 'יותר מקובץ אחד באותו שם',
+};
+
+export const SLOT_MATCH_LABELS: Record<'match' | 'matches_earlier_revision' | 'changed', string> = {
+  match: 'זהה לגרסה השמורה',
+  matches_earlier_revision: 'זהה לגרסה קודמת',
+  changed: 'תמונה שהשתנתה',
+};
+
+export const STRUCTURE_DIFFERENCE_LABELS: Record<'missing_slot' | 'extra_slot' | 'kind_changed', string> = {
+  missing_slot: 'מקום ברצף שחסר בסט שנבחר',
+  extra_slot: 'מקום ברצף שאינו קיים במהדורה',
+  kind_changed: 'סוג התמונה שונה מהמהדורה',
+};
+
+export const SEGMENT_FLAG_LABELS: Record<
+  'overlap' | 'beyond_recording' | 'superseded_revision' | 'edition_mismatch' | 'invalid_time',
+  string
+> = {
+  overlap: 'חופף למקטע אחר בהקלטה',
+  beyond_recording: 'מסתיים אחרי משך ההקלטה',
+  superseded_revision: 'סומן על גרסה קודמת של התמונה',
+  edition_mismatch: 'המהדורה אינה של הספר והשפה של ההקלטה',
+  invalid_time: 'זמנים לא תקינים',
+};
+
+export const TIMELINE_FLAG_LABELS: Record<'mixed_editions' | 'skipped_spread' | 'order_uncertain', string> = {
+  mixed_editions: 'סומנו תמונות מיותר ממהדורה אחת.',
+  skipped_spread: 'יש כפולה שלא סומנה בין הכפולה הראשונה לאחרונה שסומנו.',
+  order_uncertain: 'לקטע של התנאי אין מועד התחלה ידוע, ולכן סדר הביקורים בין הקטעים אינו ודאי.',
 };

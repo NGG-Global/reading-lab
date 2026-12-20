@@ -4,6 +4,7 @@ import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
+import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
 import { PupilCloudContext } from './hooks/pupilCloudContext';
 import { WorkspaceContext, type Workspace } from './hooks/workspaceContext';
@@ -22,6 +23,10 @@ const ImportExportPage = lazy(() =>
 // עמודי ההקלטות וחיבורי המערכת נטענים בנפרד מאותה סיבה.
 const RecordingsPage = lazy(() =>
   import('./pages/RecordingsPage').then((module) => ({ default: module.RecordingsPage })),
+);
+// ספרי הניסוי נטענים בנפרד: קריאת ZIP ו-PNG נדרשת רק בעמוד זה.
+const StimuliPage = lazy(() =>
+  import('./pages/StimuliPage').then((module) => ({ default: module.StimuliPage })),
 );
 const IntegrationsPage = lazy(() =>
   import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
@@ -49,39 +54,49 @@ export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppPr
       <StudyDataProvider repository={repository}>
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
-            <Routes>
-              <Route element={<AppShell />}>
-                <Route index element={<DashboardPage />} />
-                <Route path="participants" element={<ParticipantsPage />} />
-                <Route
-                  path="recordings"
-                  element={
-                    <Suspense fallback={<PageFallback />}>
-                      <RecordingsPage />
-                    </Suspense>
-                  }
-                />
-                <Route path="tasks" element={<TasksPage />} />
-                <Route
-                  path="import-export"
-                  element={
-                    <Suspense fallback={<PageFallback />}>
-                      <ImportExportPage />
-                    </Suspense>
-                  }
-                />
-                <Route
-                  path="integrations"
-                  element={
-                    <Suspense fallback={<PageFallback />}>
-                      <IntegrationsPage />
-                    </Suspense>
-                  }
-                />
-                <Route path="settings" element={<SettingsPage />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Route>
-            </Routes>
+            <ReferenceImageStoreProvider>
+              <Routes>
+                <Route element={<AppShell />}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="participants" element={<ParticipantsPage />} />
+                  <Route
+                    path="recordings"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <RecordingsPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="stimuli"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <StimuliPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route path="tasks" element={<TasksPage />} />
+                  <Route
+                    path="import-export"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <ImportExportPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="integrations"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <IntegrationsPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route path="settings" element={<SettingsPage />} />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Route>
+              </Routes>
+            </ReferenceImageStoreProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>
       </StudyDataProvider>

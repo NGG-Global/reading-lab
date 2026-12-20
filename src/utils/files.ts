@@ -27,3 +27,30 @@ export async function readTextFile(file: File, maxBytes: number): Promise<ReadTe
     return { ok: false, error: 'not_utf8' };
   }
 }
+
+export type ReadBytesResult = { ok: true; bytes: Uint8Array } | { ok: false; error: 'too_large' | 'read_failed' };
+
+/** קורא קובץ שנבחר לזיכרון הדפדפן בלבד, עד לגודל מרבי. הקובץ אינו נשלח ואינו נשמר. */
+export async function readFileBytes(file: File, maxBytes: number): Promise<ReadBytesResult> {
+  if (file.size > maxBytes) return { ok: false, error: 'too_large' };
+  try {
+    return { ok: true, bytes: new Uint8Array(await file.arrayBuffer()) };
+  } catch {
+    return { ok: false, error: 'read_failed' };
+  }
+}
+
+/**
+ * בודק שהדפדפן מצליח לפענח תמונת PNG, בלי להציג אותה ובלי כתובת `blob:`. בסביבה
+ * שאין בה `createImageBitmap` נשארת הבדיקה המבנית של הקובץ בלבד.
+ */
+export async function browserDecodesPng(bytes: Uint8Array): Promise<boolean> {
+  if (typeof createImageBitmap !== 'function') return true;
+  try {
+    const bitmap = await createImageBitmap(new Blob([bytes.slice()], { type: 'image/png' }));
+    bitmap.close();
+    return true;
+  } catch {
+    return false;
+  }
+}

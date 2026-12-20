@@ -10,7 +10,10 @@ import {
   datasetOf,
   questionnaire,
   recording,
+  referenceImage,
   session,
+  spreadSegment,
+  stimulusEdition,
   unobservedConditionsFor,
 } from './fixtures';
 
@@ -322,6 +325,98 @@ describe('status consistency', () => {
     expect(validateDataset(dataset).map((issue) => [issue.code, issue.id])).toContainEqual([
       'invalid_value',
       'RL-C-001',
+    ]);
+  });
+});
+
+describe('stimulus library and spread timeline', () => {
+  function withLibrary(): StudyDataset {
+    const dataset = validDataset();
+    dataset.stimulusEditions.push(
+      stimulusEdition('ED-1'),
+      stimulusEdition('ED-2', { storyId: null, printedLanguage: 'fictional_script', editionCode: 'TEST-FS-1' }),
+    );
+    dataset.referenceImages.push(
+      referenceImage('IMG-1', 'ED-1', 1, { kind: 'cover' }),
+      referenceImage('IMG-2', 'ED-1', 2, { pageLabel: '2-3' }),
+      referenceImage('IMG-3', 'ED-1', 2, { revision: 2, pageLabel: '2-3' }),
+    );
+    dataset.spreadSegments.push(spreadSegment('SEG-1', 'R1', 'IMG-2', 1_000, 9_000));
+    return dataset;
+  }
+
+  it('reports nothing for a consistent library and timeline, including an older revision in use', () => {
+    expect(validateDataset(withLibrary())).toEqual([]);
+  });
+
+  it('reports a story on the fictional-script edition, a missing story elsewhere, and malformed codes', () => {
+    const dataset = withLibrary();
+    dataset.stimulusEditions.push(
+      stimulusEdition('ED-3', { storyId: null }),
+      stimulusEdition('ED-4', { printedLanguage: 'fictional_script' }),
+      stimulusEdition('ED-5', { editionCode: 'קוד', archivedOn: '2026-13-01' }),
+    );
+    expect(
+      validateDataset(dataset).map((issue) => `${issue.code}:${issue.id}:${issue.detail ?? ''}`),
+    ).toEqual([
+      'inconsistent_status:ED-3:storyId',
+      'inconsistent_status:ED-4:storyId',
+      'invalid_value:ED-5:editionCode',
+      'invalid_value:ED-5:archivedOn',
+    ]);
+  });
+
+  it('reports a slot with two kinds or a repeated revision, an unknown edition and malformed metadata', () => {
+    const dataset = withLibrary();
+    dataset.referenceImages.push(
+      referenceImage('IMG-4', 'ED-1', 2, { kind: 'title', revision: 3 }),
+      referenceImage('IMG-5', 'ED-1', 1, { kind: 'cover' }),
+      referenceImage('IMG-6', 'ED-9', 1, { sha256: 'A'.repeat(64), widthPx: 0, pageLabel: '=1' }),
+    );
+    const found = validateDataset(dataset).map((issue) => `${issue.code}:${issue.id}:${issue.detail ?? ''}`);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        'reference_image_slot_conflict:IMG-2:sequence',
+        'reference_image_slot_conflict:IMG-4:sequence',
+        'reference_image_slot_conflict:IMG-1:sequence',
+        'reference_image_slot_conflict:IMG-5:sequence',
+        'missing_reference:IMG-6:editionId',
+        'invalid_value:IMG-6:sha256',
+        'invalid_value:IMG-6:dimensions',
+        'invalid_value:IMG-6:pageLabel',
+      ]),
+    );
+  });
+
+  it('reports invalid segment times and missing references, and leaves the records as they are', () => {
+    const dataset = withLibrary();
+    dataset.spreadSegments.push(
+      spreadSegment('SEG-2', 'R1', 'IMG-3', 9_000, 9_000),
+      spreadSegment('SEG-3', 'R9', 'IMG-9', -1, 5_000),
+      spreadSegment('SEG-4', 'R1', 'IMG-3', 0, 24 * 60 * 60 * 1000 + 1),
+    );
+    const before = structuredClone(dataset);
+    const found = validateDataset(dataset).map((issue) => `${issue.code}:${issue.id}:${issue.detail ?? ''}`);
+    expect(found).toEqual([
+      'spread_segment_invalid_time:SEG-2:endMs',
+      'missing_reference:SEG-3:recordingId',
+      'missing_reference:SEG-3:referenceImageId',
+      'spread_segment_invalid_time:SEG-3:endMs',
+      'spread_segment_invalid_time:SEG-4:endMs',
+    ]);
+    expect(dataset).toEqual(before);
+  });
+
+  it('reports duplicate identifiers of editions, images and segments', () => {
+    const dataset = withLibrary();
+    dataset.stimulusEditions.push(stimulusEdition('ED-1', { editionCode: 'TEST-ED-2' }));
+    dataset.referenceImages.push(referenceImage('IMG-1', 'ED-2', 1, { kind: 'cover' }));
+    dataset.spreadSegments.push(spreadSegment('SEG-1', 'R1', 'IMG-2', 10_000, 19_000));
+    const duplicates = validateDataset(dataset).filter((issue) => issue.code === 'duplicate_id');
+    expect(duplicates.map((issue) => `${issue.entity}:${issue.id}`).sort()).toEqual([
+      'reference_image:IMG-1',
+      'spread_segment:SEG-1',
+      'stimulus_edition:ED-1',
     ]);
   });
 });

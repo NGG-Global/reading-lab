@@ -6,6 +6,7 @@ import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
+import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
 import type { StudyDataset } from './study';
 import type { ResearchTask } from './task';
 
@@ -33,6 +34,10 @@ export interface WritableRecords {
   task: ResearchTask;
   pageTurnCoding: PageTurnCoding;
   h3Decision: H3Decision;
+  stimulusEdition: StimulusEdition;
+  /** נוצרת בלבד: גרסה של תמונת ייחוס אינה מתעדכנת. */
+  referenceImage: ReferenceImage;
+  spreadSegment: SpreadSegment;
 }
 
 export type WriteEntity = keyof WritableRecords;

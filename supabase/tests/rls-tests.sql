@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0010).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0011).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -45,7 +45,7 @@ declare
   c_tables constant text[] := array[
     'profiles', 'studies', 'study_members', 'stories', 'participants', 'sessions',
     'experimental_conditions', 'recordings', 'questionnaires', 'tasks', 'audit_log',
-    'page_turn_codings', 'h3_decisions'
+    'page_turn_codings', 'h3_decisions', 'stimulus_editions', 'reference_images', 'spread_segments'
   ];
   v_ids jsonb;
   v_results jsonb := '[]'::jsonb;
@@ -78,7 +78,8 @@ begin
       'child_a', 'caregiver_a', 'child_a2', 'child_b',
       'session_a', 'session_a2', 'session_b',
       'recording_a', 'recording_b', 'questionnaire_a', 'task_a', 'task_b', 'new_id', 'new_id2',
-      'coding_a', 'coding_b', 'observation_a2', 'decision_b'
+      'new_id3', 'coding_a', 'coding_b', 'observation_a2', 'decision_b',
+      'edition_a', 'edition_b', 'image_a1', 'image_a2', 'image_b1', 'segment_a', 'segment_b'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -163,6 +164,25 @@ begin
       ((v_ids ->> 'decision_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'child_b')::uuid, 'approved',
         (v_ids ->> 'coding_b')::uuid, null, (v_ids ->> 'm_admin_b')::uuid);
 
+    -- One edition per study (0011): a cover and a spread in study A, one spread in
+    -- study B, and one segment per study. Hashes are synthetic.
+    insert into public.stimulus_editions (id, study_id, story_id, printed_language, edition_code) values
+      ((v_ids ->> 'edition_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'story_a')::uuid, 'hebrew', 'RLS-ED-1'),
+      ((v_ids ->> 'edition_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'story_b')::uuid, 'hebrew', 'RLS-ED-1');
+    insert into public.reference_images (id, study_id, edition_id, sequence_position, image_kind, revision,
+        content_sha256, width_px, height_px, byte_size, page_label) values
+      ((v_ids ->> 'image_a1')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'edition_a')::uuid, 1, 'cover', 1,
+        repeat('a1', 32), 64, 40, 1024, null),
+      ((v_ids ->> 'image_a2')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'edition_a')::uuid, 2, 'spread', 1,
+        repeat('a2', 32), 64, 40, 1024, '2-3'),
+      ((v_ids ->> 'image_b1')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'edition_b')::uuid, 1, 'spread', 1,
+        repeat('b1', 32), 64, 40, 1024, null);
+    insert into public.spread_segments (id, study_id, recording_id, reference_image_id, start_ms, end_ms, reviewer_member_id) values
+      ((v_ids ->> 'segment_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'recording_a')::uuid,
+        (v_ids ->> 'image_a2')::uuid, 1000, 5000, (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'segment_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'recording_b')::uuid,
+        (v_ids ->> 'image_b1')::uuid, 0, 2500, (v_ids ->> 'm_admin_b')::uuid);
+
     insert into public.tasks (id, study_id, title, category, participant_id) values
       ((v_ids ->> 'task_a')::uuid, (v_ids ->> 'study_a')::uuid, 'rls test task', 'mapping', (v_ids ->> 'child_a')::uuid),
       ((v_ids ->> 'task_b')::uuid, (v_ids ->> 'study_b')::uuid, 'rls test task', 'mapping', null);
@@ -208,19 +228,21 @@ begin
       listed (ord, area, test, actor, prepare, sql, expected) as (
         values
         -- ---------------------------------------------------------------- 0
-        (1, '0. Installation', 'Row Level Security is enabled on all thirteen tables', 'owner', null,
+        (1, '0. Installation', 'Row Level Security is enabled on all sixteen tables', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings','h3_decisions')$t$,
-          'count=13'),
+                                 'page_turn_codings','h3_decisions','stimulus_editions','reference_images',
+                                 'spread_segments')$t$,
+          'count=16'),
         (2, '0. Installation', 'anon holds no privilege on any table', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r'
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings','h3_decisions')
+                                 'page_turn_codings','h3_decisions','stimulus_editions','reference_images',
+                                 'spread_segments')
                and has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger')$t$,
           'count=0'),
         (3, '0. Installation', 'authenticated holds no DELETE or TRUNCATE privilege', 'owner', null,
@@ -228,7 +250,8 @@ begin
              where n.nspname = 'public' and c.relkind = 'r'
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings','h3_decisions')
+                                 'page_turn_codings','h3_decisions','stimulus_editions','reference_images',
+                                 'spread_segments')
                and has_table_privilege('authenticated', c.oid, 'delete, truncate')$t$,
           'count=0'),
         (4, '0. Installation', 'authenticated and service_role cannot write to audit_log', 'owner', null,
@@ -256,7 +279,8 @@ begin
              where schemaname = 'public'
                and tablename in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings','h3_decisions')
+                                 'page_turn_codings','h3_decisions','stimulus_editions','reference_images',
+                                 'spread_segments')
                and roles <> array['authenticated']::name[]$t$,
           'count=0'),
         (9, '0. Installation', 'no DELETE policy exists', 'owner', null,
@@ -264,7 +288,8 @@ begin
              where schemaname = 'public' and cmd in ('DELETE', 'ALL')
                and tablename in ('profiles','studies','study_members','stories','participants','sessions',
                                  'experimental_conditions','recordings','questionnaires','tasks','audit_log',
-                                 'page_turn_codings','h3_decisions')$t$,
+                                 'page_turn_codings','h3_decisions','stimulus_editions','reference_images',
+                                 'spread_segments')$t$,
           'count=0'),
 
         -- ---------------------------------------------------------------- 1
@@ -934,7 +959,87 @@ begin
         (1431, '14. H3 observations and decisions (0010)', 'nobody deletes a decision through the API', 'admin_b', null,
           $t$delete from public.h3_decisions where id = '{decision_b}'$t$, 'error=42501'),
         (1432, '14. H3 observations and decisions (0010)', 'the audit log records a decision as column names only', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "h3_decision", "kind": "create", "id": "{new_id}", "values": {"participant_id": "{child_a2}", "outcome": "approved", "coding_id": "{observation_a2}", "reason": null, "decided_by_member_id": "{m_admin_a}"}}]')$t$,
-          $t$select count(*) from public.audit_log where entity_type = 'h3_decisions' and record_id = '{new_id}' and action = 'insert' and actor_id = '{admin_a}' and details is null$t$, 'count=1')
+          $t$select count(*) from public.audit_log where entity_type = 'h3_decisions' and record_id = '{new_id}' and action = 'insert' and actor_id = '{admin_a}' and details is null$t$, 'count=1'),
+
+        -- ---------------------------------------------------------------- 15
+        (1500, '15. Stimulus library and spread timeline (0011)', 'the library and the timeline hold no file name, path, URL, image content, free text or gaze value', 'owner', null,
+          $t$select count(*) from information_schema.columns where table_schema = 'public' and table_name in ('stimulus_editions', 'reference_images', 'spread_segments') and (column_name ~ '(file|path|url|name|note|comment|text|content$|data$|blob|gaze|fixation)' or data_type = 'bytea')$t$, 'count=0'),
+        (1501, '15. Stimulus library and spread timeline (0011)', 'a researcher creates an edition, an image revision and a segment in one save; the database sets the review time', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "create", "id": "{new_id}", "values": {"story_id": "{story_a}", "printed_language": "english", "edition_code": "RLS-ED-2"}}, {"entity": "reference_image", "kind": "create", "id": "{new_id2}", "values": {"edition_id": "{new_id}", "sequence_position": 1, "image_kind": "spread", "revision": 1, "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": null}}, {"entity": "spread_segment", "kind": "create", "id": "{new_id3}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{new_id2}", "start_ms": 0, "end_ms": 1500, "reviewer_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select count(*) from public.stimulus_editions as e join public.reference_images as r on r.edition_id = e.id join public.spread_segments as g on g.reference_image_id = r.id where e.id = '{new_id}' and r.id = '{new_id2}' and g.id = '{new_id3}' and g.reviewed_at is not null and g.timebase = 'scene_video_ms' and g.reviewer_member_id = '{m_researcher_a}'$t$, 'count=1'),
+        (1502, '15. Stimulus library and spread timeline (0011)', 'a second edition with the same story, language and code is refused, whatever the letter case', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "create", "id": "{new_id}", "values": {"story_id": "{story_a}", "printed_language": "hebrew", "edition_code": "rls-ed-1"}}]')$t$, 'error=23505'),
+        (1503, '15. Stimulus library and spread timeline (0011)', 'an edition names its story, except for the fictional-script book', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "create", "id": "{new_id}", "values": {"story_id": null, "printed_language": "hebrew", "edition_code": "RLS-ED-3"}}]')$t$, 'error=23514'),
+        (1504, '15. Stimulus library and spread timeline (0011)', 'the fictional-script book may be an edition without a story', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "create", "id": "{new_id}", "values": {"story_id": null, "printed_language": "fictional_script", "edition_code": "RLS-FS-1"}}]')$t$,
+          $t$select count(*) from public.stimulus_editions where id = '{new_id}' and story_id is null and printed_language = 'fictional_script'$t$, 'count=1'),
+        (1505, '15. Stimulus library and spread timeline (0011)', 'an edition code with characters other than identifier characters is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "create", "id": "{new_id}", "values": {"story_id": "{story_a}", "printed_language": "english", "edition_code": "../ed"}}]')$t$, 'error=23514'),
+        (1506, '15. Stimulus library and spread timeline (0011)', 'a reference image is never updated directly, not even by an administrator', 'admin_a', null,
+          $t$update public.reference_images set content_sha256 = repeat('e', 64) where id = '{image_a2}'$t$, 'error=42501'),
+        (1507, '15. Stimulus library and spread timeline (0011)', 'the save function offers no update of a reference image', 'admin_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "update", "id": "{image_a2}", "version": 1, "values": {"content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}]')$t$, 'error=22023'),
+        (1508, '15. Stimulus library and spread timeline (0011)', 'a new revision follows the latest revision of its position', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 2, "image_kind": "spread", "revision": 3, "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": null}}]')$t$, 'error=23514'),
+        (1509, '15. Stimulus library and spread timeline (0011)', 'all revisions of a position have the same image kind', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 2, "image_kind": "title", "revision": 2, "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": null}}]')$t$, 'error=23514'),
+        (1510, '15. Stimulus library and spread timeline (0011)', 'a changed image is a new revision; the earlier revision and its segment stay', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 2, "image_kind": "spread", "revision": 2, "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": null}}]')$t$,
+          $t$select (select count(*) from public.reference_images where edition_id = '{edition_a}' and sequence_position = 2) * 10 + (select count(*) from public.spread_segments where id = '{segment_a}' and reference_image_id = '{image_a2}')$t$, 'count=21'),
+        (1511, '15. Stimulus library and spread timeline (0011)', 'a content hash that is not a SHA-256 in lowercase hex is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 3, "image_kind": "spread", "revision": 1, "content_sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": null}}]')$t$, 'error=23514'),
+        (1512, '15. Stimulus library and spread timeline (0011)', 'a printed page label with a control character is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 3, "image_kind": "spread", "revision": 1, "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": "12\u0007"}}]')$t$, 'error=23514'),
+        (1513, '15. Stimulus library and spread timeline (0011)', 'an image above the pixel limit is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 3, "image_kind": "spread", "revision": 1, "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "width_px": 16384, "height_px": 16384, "byte_size": 1024, "page_label": null}}]')$t$, 'error=23514'),
+        (1514, '15. Stimulus library and spread timeline (0011)', 'a segment on behalf of another member is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{image_a2}", "start_ms": 6000, "end_ms": 9000, "reviewer_member_id": "{m_admin_a}"}}]')$t$, 'error=42501'),
+        (1515, '15. Stimulus library and spread timeline (0011)', 'a segment ends after it starts', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{image_a2}", "start_ms": 6000, "end_ms": 6000, "reviewer_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1516, '15. Stimulus library and spread timeline (0011)', 'a segment does not start before the video', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{image_a2}", "start_ms": -1, "end_ms": 6000, "reviewer_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1517, '15. Stimulus library and spread timeline (0011)', 'a review time sent with a direct insert is replaced by the database', 'researcher_a', $t$insert into public.spread_segments (id, study_id, recording_id, reference_image_id, start_ms, end_ms, reviewer_member_id, reviewed_at) values ('{new_id}', '{study_a}', '{recording_a}', '{image_a2}', 6000, 9000, '{m_researcher_a}', timestamptz '2001-01-01 00:00:00+00')$t$,
+          $t$select count(*) from public.spread_segments where id = '{new_id}' and reviewed_at > timestamptz '2020-01-01 00:00:00+00'$t$, 'count=1'),
+        (1518, '15. Stimulus library and spread timeline (0011)', 'a timebase other than video milliseconds is refused', 'researcher_a', null,
+          $t$insert into public.spread_segments (study_id, recording_id, reference_image_id, start_ms, end_ms, reviewer_member_id, timebase) values ('{study_a}', '{recording_a}', '{image_a2}', 6000, 9000, '{m_researcher_a}', 'eye_tracker_ns')$t$, 'error=23514'),
+        (1519, '15. Stimulus library and spread timeline (0011)', 'a correction by another member makes them the reviewer; the version rises', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "update", "id": "{segment_a}", "version": 1, "values": {"reference_image_id": "{image_a2}", "start_ms": 1200, "end_ms": 5200, "reviewer_member_id": "{m_admin_a}", "archived": false}}]')$t$,
+          $t$select count(*) from public.spread_segments where id = '{segment_a}' and version = 2 and start_ms = 1200 and end_ms = 5200 and reviewer_member_id = '{m_admin_a}' and updated_by = '{admin_a}'$t$, 'count=1'),
+        (1520, '15. Stimulus library and spread timeline (0011)', 'a correction cannot be recorded in the name of another member', 'admin_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "update", "id": "{segment_a}", "version": 1, "values": {"reference_image_id": "{image_a2}", "start_ms": 1200, "end_ms": 5200, "reviewer_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=42501'),
+        (1521, '15. Stimulus library and spread timeline (0011)', 'the recording of a segment does not change', 'researcher_a', null,
+          $t$update public.spread_segments set recording_id = '{new_id}' where id = '{segment_a}'$t$, 'error=42501'),
+        (1522, '15. Stimulus library and spread timeline (0011)', 'a stale version does not overwrite a segment', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "update", "id": "{segment_a}", "version": 4, "values": {"reference_image_id": "{image_a2}", "start_ms": 1200, "end_ms": 5200, "reviewer_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=RLC01'),
+        (1523, '15. Stimulus library and spread timeline (0011)', 'a segment update that does not state the archive state is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "update", "id": "{segment_a}", "version": 1, "values": {"reference_image_id": "{image_a2}", "start_ms": 1200, "end_ms": 5200, "reviewer_member_id": "{m_researcher_a}"}}]')$t$, 'error=22023'),
+        (1524, '15. Stimulus library and spread timeline (0011)', 'a researcher cannot archive a segment', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "update", "id": "{segment_a}", "version": 1, "values": {"reference_image_id": "{image_a2}", "start_ms": 1000, "end_ms": 5000, "reviewer_member_id": "{m_researcher_a}", "archived": true}}]')$t$, 'error=42501'),
+        (1525, '15. Stimulus library and spread timeline (0011)', 'an administrator archives the segment of another reviewer; times and reviewer stay', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "update", "id": "{segment_a}", "version": 1, "values": {"reference_image_id": "{image_a2}", "start_ms": 1000, "end_ms": 5000, "reviewer_member_id": "{m_researcher_a}", "archived": true}}]')$t$,
+          $t$select count(*) from public.spread_segments where id = '{segment_a}' and archived_at is not null and archived_by = '{admin_a}' and reviewer_member_id = '{m_researcher_a}' and start_ms = 1000 and end_ms = 5000$t$, 'count=1'),
+        (1526, '15. Stimulus library and spread timeline (0011)', 'a researcher cannot archive an edition', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "update", "id": "{edition_a}", "version": 1, "values": {"archived": true}}]')$t$, 'error=42501'),
+        (1527, '15. Stimulus library and spread timeline (0011)', 'an administrator archives an edition; its images and segments stay', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "update", "id": "{edition_a}", "version": 1, "values": {"archived": true}}]')$t$,
+          $t$select (select count(*) from public.stimulus_editions where id = '{edition_a}' and archived_at is not null) * 100 + (select count(*) from public.reference_images where edition_id = '{edition_a}') * 10 + (select count(*) from public.spread_segments where id = '{segment_a}' and archived_at is null)$t$, 'count=121'),
+        (1528, '15. Stimulus library and spread timeline (0011)', 'an archived edition receives no new image', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "update", "id": "{edition_a}", "version": 1, "values": {"archived": true}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 3, "image_kind": "spread", "revision": 1, "content_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": null}}]')$t$, 'error=23514'),
+        (1529, '15. Stimulus library and spread timeline (0011)', 'no segment is marked on an image of an archived edition', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "update", "id": "{edition_a}", "version": 1, "values": {"archived": true}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{image_a2}", "start_ms": 6000, "end_ms": 9000, "reviewer_member_id": "{m_admin_a}"}}]')$t$, 'error=23514'),
+        (1530, '15. Stimulus library and spread timeline (0011)', 'the story, language and code of an edition do not change', 'admin_a', null,
+          $t$update public.stimulus_editions set edition_code = 'RLS-ED-9' where id = '{edition_a}'$t$, 'error=42501'),
+        (1531, '15. Stimulus library and spread timeline (0011)', 'a viewer reads the library and the timeline of their study', 'viewer_a', null,
+          $t$select (select count(*) from public.stimulus_editions) * 100 + (select count(*) from public.reference_images) * 10 + (select count(*) from public.spread_segments)$t$, 'count=121'),
+        (1532, '15. Stimulus library and spread timeline (0011)', 'a viewer cannot save an edition', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "stimulus_edition", "kind": "create", "id": "{new_id}", "values": {"story_id": "{story_a}", "printed_language": "english", "edition_code": "RLS-ED-2"}}]')$t$, 'error=42501'),
+        (1533, '15. Stimulus library and spread timeline (0011)', 'a viewer cannot mark a segment', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{image_a2}", "start_ms": 6000, "end_ms": 9000, "reviewer_member_id": "{m_viewer_a}"}}]')$t$, 'error=42501'),
+        (1534, '15. Stimulus library and spread timeline (0011)', 'the researcher of study A cannot mark a segment in study B, where they are a viewer', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_b}", "reference_image_id": "{image_b1}", "start_ms": 6000, "end_ms": 9000, "reviewer_member_id": "{m_researcher_a_in_b}"}}]')$t$, 'error=42501'),
+        (1535, '15. Stimulus library and spread timeline (0011)', 'a segment refers to a recording of the same study only', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_b}", "reference_image_id": "{image_a2}", "start_ms": 6000, "end_ms": 9000, "reviewer_member_id": "{m_researcher_a}"}}]')$t$, 'error=23503'),
+        (1536, '15. Stimulus library and spread timeline (0011)', 'a segment refers to an image of the same study only', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_segment", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{image_b1}", "start_ms": 6000, "end_ms": 9000, "reviewer_member_id": "{m_researcher_a}"}}]')$t$, 'error=23503'),
+        (1537, '15. Stimulus library and spread timeline (0011)', 'nobody deletes a reference image or a segment through the API', 'admin_a', null,
+          $t$delete from public.spread_segments where id = '{segment_a}'$t$, 'error=42501'),
+        (1538, '15. Stimulus library and spread timeline (0011)', 'the audit log records a segment and an image revision as column names only', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "reference_image", "kind": "create", "id": "{new_id}", "values": {"edition_id": "{edition_a}", "sequence_position": 2, "image_kind": "spread", "revision": 2, "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "width_px": 64, "height_px": 40, "byte_size": 1024, "page_label": null}}, {"entity": "spread_segment", "kind": "create", "id": "{new_id2}", "values": {"recording_id": "{recording_a}", "reference_image_id": "{new_id}", "start_ms": 6000, "end_ms": 9000, "reviewer_member_id": "{m_admin_a}"}}]')$t$,
+          $t$select count(*) from public.audit_log where entity_type in ('reference_images', 'spread_segments') and record_id in ('{new_id}', '{new_id2}') and action = 'insert' and actor_id = '{admin_a}' and details is null$t$, 'count=2')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

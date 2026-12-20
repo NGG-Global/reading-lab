@@ -54,6 +54,13 @@ the schema implements is described in [`data-model.md`](data-model.md).
   `save_study_changes`. No existing row is rewritten. Built and tested on
   synthetic data and a local PostgreSQL only; the project owner reported
   running it on the Supabase project (reported on 20 December 2026).
+- **Phase 12 adds the stimulus library and the spread timeline** (migration
+  0011; see [below](#stimulus-library-and-spread-timeline-migration-0011)):
+  three tables (`stimulus_editions`, `reference_images`, `spread_segments`)
+  with their policies, grants, triggers and audit, two guard functions and
+  three entity branches in `save_study_changes`. No existing table or row
+  changes, so no preflight query is needed. Built and tested on synthetic data
+  and a local PostgreSQL only; **not yet run on the Supabase project**.
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -271,6 +278,28 @@ At most one active H3 decision per child: `participant_id` (a child), `outcome`
 (`approved`, `excluded`), `coding_id` (the approved observation; `NULL` for an
 exclusion), `reason` (a code or `NULL`), `decided_by_member_id`, `decided_at`.
 See [below](#h3-observations-and-decisions-migration-0010).
+
+### 13. `stimulus_editions` (migration 0011)
+
+One printed edition of a book in one printed language: `story_id` (`NULL`
+only for the fictional-script book), `printed_language`, `edition_code`
+(unique per story and language, letter case ignored). See
+[below](#stimulus-library-and-spread-timeline-migration-0011).
+
+### 14. `reference_images` (migration 0011)
+
+One immutable revision of the image at one position of an edition:
+`edition_id`, `sequence_position` (1–999, the order the child meets the
+images, not a page number), `image_kind` (`cover`, `title`, `spread`),
+`revision`, `content_sha256`, `width_px`, `height_px`, `byte_size`,
+`page_label` (display only). No image, file name or path. Insert only.
+
+### 15. `spread_segments` (migration 0011)
+
+One stable display of one image revision in the scene video of one recording:
+`recording_id`, `reference_image_id`, `start_ms`, `end_ms` (milliseconds from
+the start of the video), `timebase` (`scene_video_ms` only),
+`reviewer_member_id`, `reviewed_at`.
 
 ## Cross-study integrity
 
@@ -640,6 +669,63 @@ create unique index recordings_pupil_cloud_recording_unique
   ([`supabase-setup.md`](supabase-setup.md), section 17).
 - Tests: `rls-tests.sql` 1400–1432.
 
+## Stimulus library and spread timeline (migration 0011)
+
+- **No preflight.** The migration adds tables, two trigger functions and three
+  entity branches of `save_study_changes`; no existing table or row changes.
+- **`stimulus_editions`.** A composite foreign key to `stories` in the same
+  study; checks for the printed language, a story for every language except
+  `fictional_script`, and the edition code pattern
+  (`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`). A unique index on
+  `(study_id, story_id, printed_language, lower(edition_code))`
+  `nulls not distinct`, archived editions included, so that a code always
+  names the same edition (`23505` otherwise). `story_id`, `printed_language`
+  and `edition_code` cannot change; only the archive state does
+  (administrators only).
+- **`reference_images`.** Metadata and the SHA-256 only. Checks for the
+  sequence (1–999), the kind, the hash (64 lowercase hexadecimal characters),
+  the size (1–16,384 pixels per side, at most 60 million pixels, at most
+  50 MiB) and the page label (1–24 characters, trimmed, no control
+  characters). `(study_id, edition_id, sequence_position, revision)` is
+  unique. `SELECT` and `INSERT` only: no `UPDATE` privilege or policy, and the
+  guard (`private.guard_reference_image`, `SECURITY INVOKER`,
+  `search_path = ''`) refuses any update (`42501`), a revision that is not the
+  next one of its position, a kind other than the position's, and a new image
+  on an archived edition (`23514`).
+- **`spread_segments`.** Composite foreign keys to the recording, the image
+  revision and the reviewing member in the same study; `start_ms >= 0`,
+  `end_ms > start_ms`, `end_ms` at most 24 hours, `timebase = 'scene_video_ms'`.
+  The guard (`private.guard_spread_segment`, `SECURITY INVOKER`) sets
+  `reviewed_at = now()` on insert and whenever the image, the times or the
+  reviewer change, keeps it on an archive change alone, refuses a new marking
+  or correction on an image of an archived edition (`23514`), and for an API
+  request requires the reviewer to be the caller's own active membership
+  (`42501`). So a correction makes the corrector the reviewer, and an
+  administrator can archive another member's segment. `id`, `study_id`,
+  `recording_id` and `timebase` cannot change.
+- **Access:** RLS enabled in the same migration; policies for `authenticated`
+  through the `private` helpers (read: members; insert and update:
+  researchers and administrators). No `DELETE`, `TRUNCATE` or privilege for
+  `anon`. Archiving and restoring use the existing archive guard
+  (administrators only). Every change is written to `audit_log` as column
+  names.
+- **`save_study_changes`** (same signature, `SECURITY INVOKER`, same grants):
+  `stimulus_edition` `create` writes the story, language and code, `update`
+  writes only the archive state and must state `archived`;
+  `reference_image` has `create` only; `spread_segment` `create` writes the
+  recording, image, times and reviewer, `update` writes the image, times,
+  reviewer and archive state and must state `archived` (`22023` otherwise).
+  `reviewed_at` and `timebase` are never taken from the request.
+- **Not stored:** the images, file names and paths, visit numbers, gaps,
+  findings (overlap, a time past the recording, a superseded revision, an
+  edition of another book, a skipped spread) and any gaze or fixation value.
+  The scene-video timebase is not joined to the eye tracker's: that requires
+  a verified mapping, which does not exist.
+- **Deployment:** not yet run on the Supabase project. A configured Phase 12
+  frontend reads the three tables and cannot load the study before 0011 has
+  run ([`supabase-setup.md`](supabase-setup.md), section 18).
+- Tests: `rls-tests.sql` 1500–1538.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -679,11 +765,16 @@ Rules applied when reading (Phase 7):
   a code, the membership `id`, so the link is not lost.
 - `ExperimentalCondition.storyId` is the story's catalogue `code`, not its row id.
   A condition that refers to a story that was not returned fails the load.
-- The application model knows archiving for participants, page-turn codings and
-  H3 decisions. Archived sessions (with their conditions, recordings and
-  codings), recordings, questionnaires and tasks are not loaded; archived
-  participants, codings and decisions are loaded with `archivedOn`. A decision
-  is loaded only for a child returned by the database.
+- The application model knows archiving for participants, page-turn codings,
+  H3 decisions, stimulus editions and spread segments. Archived sessions (with
+  their conditions, recordings and codings), recordings, questionnaires and
+  tasks are not loaded; archived participants, codings, decisions, editions
+  and segments are loaded with `archivedOn`. A decision is loaded only for a
+  child returned by the database; an image only for an edition returned, and a
+  segment only for a recording and an image returned.
+- `StimulusEdition.storyId` is the story's catalogue `code`; a reference image
+  maps `sequence_position`, `image_kind` and `content_sha256` to `sequence`,
+  `kind` and `sha256`; a segment's reviewer is the member's researcher code.
 - `numeric` values may arrive as numbers or numeric strings; `null` stays `null`.
 - A value outside the known vocabularies makes the load fail with a generic error;
   it is never corrected or dropped.
@@ -695,7 +786,7 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 303 tests in fourteen groups: installation
+`supabase/tests/rls-tests.sql` holds 348 tests in fifteen groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
@@ -704,7 +795,8 @@ identifiers, version conflicts, rollback of a failing call, condition
 initialisation, archive rules, server-managed columns, the extended quality
 flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
 manual classification), page-turn coding, the classification review of
-recordings, and H3 observations and decisions. Each test runs with the database role and JWT
+recordings, H3 observations and decisions, and the stimulus library and spread
+timeline. Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 
@@ -781,3 +873,10 @@ grants everything by default, which is the least favourable case.
     an approved observation must be active; archiving a decision is reserved for
     administrators; codings of version 1 are kept as they are, with
     `reviewed_at` empty.
+14. **Stimulus library and spread timeline** (0011): a reference image is
+    never changed (a changed image is the next revision); the image kind of a
+    position is fixed; an edition code names one edition even after archiving;
+    a correction of a segment makes the corrector its reviewer; overlapping
+    segments and segments past the recording are allowed and reported by the
+    application; archiving editions and segments is reserved for
+    administrators.

@@ -7,6 +7,7 @@ import type { ConditionType, Story } from './protocol';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
+import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
 import type { ResearchTask } from './task';
 
 /** תמונת מצב מלאה של נתוני המחקר. */
@@ -26,6 +27,12 @@ export interface StudyDataset {
   pageTurnCodings: PageTurnCoding[];
   /** הכרעות H3 לכל ילד/ה, כולל הכרעות שהועברו לארכיון. */
   h3Decisions: H3Decision[];
+  /** מהדורות הספרים בספריית הגירויים, כולל מהדורות שהועברו לארכיון. */
+  stimulusEditions: StimulusEdition[];
+  /** כל הגרסאות של תמונות הייחוס (מטא-נתונים וגיבוב בלבד). */
+  referenceImages: ReferenceImage[];
+  /** מקטעי ציר הכפולות, כולל מקטעים שהועברו לארכיון. */
+  spreadSegments: SpreadSegment[];
 }
 
 /**
@@ -133,6 +140,10 @@ export type DataIssueCode =
   | 'page_turn_recording_mismatch'
   /** הכרעת H3 שמאשרת תצפית של ילד/ה אחר/ת, או של תנאי שאינו הכתב המומצא. */
   | 'h3_decision_coding_mismatch'
+  /** אותו מקום ברצף מופיע בגרסאות בסוגי תמונה שונים, או אותה גרסה פעמיים. */
+  | 'reference_image_slot_conflict'
+  /** מקטע שאינו תקין בזמנים (התחלה שלילית, או סוף שאינו אחרי ההתחלה). */
+  | 'spread_segment_invalid_time'
   | 'invalid_value'
   | 'inconsistent_status';
 
@@ -145,7 +156,10 @@ export type DataEntity =
   | 'questionnaire'
   | 'task'
   | 'page_turn_coding'
-  | 'h3_decision';
+  | 'h3_decision'
+  | 'stimulus_edition'
+  | 'reference_image'
+  | 'spread_segment';
 
 export interface DataIssue {
   code: DataIssueCode;

@@ -7,7 +7,10 @@ import type {
   PageTurnCoding,
   Questionnaire,
   Recording,
+  ReferenceImage,
   Session,
+  SpreadSegment,
+  StimulusEdition,
   StudyDataset,
 } from '../models';
 import { createStoryCatalogue, getPlannedSequence } from '../services/studyProtocol';
@@ -177,6 +180,9 @@ export function datasetOf(parts: Partial<StudyDataset> = {}): StudyDataset {
     tasks: [],
     pageTurnCodings: [],
     h3Decisions: [],
+    stimulusEditions: [],
+    referenceImages: [],
+    spreadSegments: [],
     ...parts,
   };
 }
@@ -237,6 +243,70 @@ export function h3Decision(
     reason: null,
     decidedBy: 'RA-02',
     decidedAt: '2026-12-11T10:00:00.000Z',
+    archivedOn: null,
+    ...overrides,
+  };
+}
+
+/** מהדורה של ספר בספריית הגירויים (שלב 12). ברירת המחדל: הספר הראשון בעברית. */
+export function stimulusEdition(
+  id: string,
+  overrides: Partial<StimulusEdition> = {},
+): StimulusEdition {
+  return {
+    id,
+    storyId: 'no_matter_what',
+    printedLanguage: 'hebrew',
+    editionCode: 'TEST-ED-1',
+    archivedOn: null,
+    ...overrides,
+  };
+}
+
+/**
+ * גרסה של תמונת ייחוס, עם גיבוב סינתטי שנגזר מהמזהה (לא גיבוב של קובץ אמיתי).
+ * ברירת המחדל: כפולה בגרסה 1.
+ */
+export function referenceImage(
+  id: string,
+  editionId: string,
+  sequence: number,
+  overrides: Partial<ReferenceImage> = {},
+): ReferenceImage {
+  const seed = [...id].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 0xffffff, 7);
+  return {
+    id,
+    editionId,
+    sequence,
+    kind: 'spread',
+    revision: 1,
+    sha256: seed.toString(16).padStart(6, '0').repeat(11).slice(0, 64),
+    widthPx: 64,
+    heightPx: 40,
+    byteSize: 1024,
+    pageLabel: null,
+    ...overrides,
+  };
+}
+
+/** מקטע בציר הכפולות, בזמני וידאו (מילישניות). */
+export function spreadSegment(
+  id: string,
+  recordingId: string,
+  referenceImageId: string,
+  startMs: number,
+  endMs: number,
+  overrides: Partial<SpreadSegment> = {},
+): SpreadSegment {
+  return {
+    id,
+    recordingId,
+    referenceImageId,
+    startMs,
+    endMs,
+    timebase: 'scene_video_ms',
+    reviewerId: 'RA-01',
+    reviewedAt: '2026-12-12T09:00:00.000Z',
     archivedOn: null,
     ...overrides,
   };

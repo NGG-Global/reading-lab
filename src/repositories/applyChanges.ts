@@ -26,5 +26,8 @@ export function applyDatasetChanges(dataset: StudyDataset, changes: DatasetChang
     tasks: upsert(dataset.tasks, changes.tasks),
     pageTurnCodings: upsert(dataset.pageTurnCodings, changes.pageTurnCodings),
     h3Decisions: upsert(dataset.h3Decisions, changes.h3Decisions),
+    stimulusEditions: upsert(dataset.stimulusEditions, changes.stimulusEditions),
+    referenceImages: upsert(dataset.referenceImages, changes.referenceImages),
+    spreadSegments: upsert(dataset.spreadSegments, changes.spreadSegments),
   };
 }

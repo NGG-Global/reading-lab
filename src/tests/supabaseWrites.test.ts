@@ -16,7 +16,14 @@ import {
   type QueryResponse,
   type RpcCall,
 } from './fakeSupabase';
-import { h3Decision, observation, pageTurnCoding } from './fixtures';
+import {
+  h3Decision,
+  observation,
+  pageTurnCoding,
+  referenceImage,
+  spreadSegment,
+  stimulusEdition,
+} from './fixtures';
 
 /*
  * שמירה דרך הפונקציה save_study_changes, מול שרת מדומה. השרת המדומה מיישם את
@@ -73,6 +80,9 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     tasks: [],
     page_turn_codings: [],
     h3_decisions: [],
+    stimulus_editions: [],
+    reference_images: [],
+    spread_segments: [],
   };
 }
 
@@ -85,6 +95,9 @@ const TABLE_OF: Record<string, string> = {
   task: 'tasks',
   page_turn_coding: 'page_turn_codings',
   h3_decision: 'h3_decisions',
+  stimulus_edition: 'stimulus_editions',
+  reference_image: 'reference_images',
+  spread_segment: 'spread_segments',
 };
 
 /** מועד השרת: כמו מיגרציה 0010, זמן הסקירה וזמן ההכרעה נקבעים בשרת ואינם נשלחים. */
@@ -92,6 +105,12 @@ const SERVER_NOW = '2026-12-18T10:00:00+00:00';
 const SERVER_TIME_COLUMN: Record<string, string> = {
   page_turn_coding: 'reviewed_at',
   h3_decision: 'decided_at',
+  spread_segment: 'reviewed_at',
+};
+
+/** ערכים שהשרת קובע ואינם נשלחים: ציר הזמן של מקטע קבוע (מיגרציה 0011). */
+const SERVER_DEFAULTS: Record<string, Record<string, unknown>> = {
+  spread_segment: { timebase: 'scene_video_ms' },
 };
 
 /** שרת מדומה של פונקציית השמירה: הכול או כלום, עם בדיקת גרסאות. */
@@ -112,6 +131,7 @@ function saveFunction(tables: Tables) {
           study_id: STUDY_ID,
           archived_at: null,
           version: 1,
+          ...SERVER_DEFAULTS[operation.entity],
           ...operation.values,
           ...(serverTime === undefined ? {} : { [serverTime]: SERVER_NOW }),
         });
@@ -658,6 +678,152 @@ describe('SupabaseStudyRepository – saving', () => {
       ]),
     ).rejects.toMatchObject({ reason: 'unknown_reference' });
     expect(fake.rpcCalls).toEqual([]);
+  });
+
+  it('saves a new edition, its reference images and a spread segment in one call: metadata and hashes only', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const edition = stimulusEdition('RL-ED-001', { storyId: 'story_a', editionCode: 'TEST-HE-1' });
+    const cover = referenceImage('RL-IMG-0001', 'RL-ED-001', 1, { kind: 'cover', sha256: 'ab'.repeat(32) });
+    const spread = referenceImage('RL-IMG-0002', 'RL-ED-001', 2, { pageLabel: '2-3', sha256: 'cd'.repeat(32) });
+    const segment = spreadSegment('RL-SEG-00001', RECORDING, 'RL-IMG-0002', 1_250, 9_875, {
+      // זמן הסקירה מהדפדפן אינו נשלח: השרת קובע אותו.
+      reviewedAt: '2030-01-01T00:00:00.000Z',
+    });
+    const receipt = await repository.save([
+      { kind: 'create', entity: 'stimulusEdition', record: edition },
+      { kind: 'create', entity: 'referenceImage', record: cover },
+      { kind: 'create', entity: 'referenceImage', record: spread },
+      { kind: 'create', entity: 'spreadSegment', record: segment },
+    ]);
+    const editionId = receipt.createdIds['RL-ED-001'];
+    const coverId = receipt.createdIds['RL-IMG-0001'];
+    const spreadId = receipt.createdIds['RL-IMG-0002'];
+    const segmentId = receipt.createdIds['RL-SEG-00001'];
+    expect(fake.rpcCalls).toHaveLength(1);
+    expect(fake.rpcCalls[0]?.args.p_operations).toEqual([
+      {
+        entity: 'stimulus_edition',
+        kind: 'create',
+        id: editionId,
+        values: { story_id: 'story-row-1', printed_language: 'hebrew', edition_code: 'TEST-HE-1' },
+      },
+      {
+        entity: 'reference_image',
+        kind: 'create',
+        id: coverId,
+        values: {
+          edition_id: editionId,
+          sequence_position: 1,
+          image_kind: 'cover',
+          revision: 1,
+          content_sha256: 'ab'.repeat(32),
+          width_px: 64,
+          height_px: 40,
+          byte_size: 1024,
+          page_label: null,
+        },
+      },
+      expect.objectContaining({ entity: 'reference_image', id: spreadId }),
+      {
+        entity: 'spread_segment',
+        kind: 'create',
+        id: segmentId,
+        values: {
+          recording_id: RECORDING,
+          reference_image_id: spreadId,
+          start_ms: 1_250,
+          end_ms: 9_875,
+          reviewer_member_id: MEMBERSHIP_ID,
+        },
+      },
+    ]);
+    const sent = JSON.stringify(fake.rpcCalls[0]?.args.p_operations);
+    for (const absent of ['reviewed_at', 'timebase', '2030-01-01', 'file', 'data:', 'png']) {
+      expect(sent).not.toContain(absent);
+    }
+
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.dataset.stimulusEditions).toEqual([{ ...edition, id: editionId }]);
+    expect(snapshot.dataset.spreadSegments).toEqual([
+      {
+        ...segment,
+        id: segmentId,
+        referenceImageId: spreadId,
+        timebase: 'scene_video_ms',
+        reviewedAt: SERVER_NOW,
+      },
+    ]);
+
+    // תיקון: הזמנים, התמונה והסוקר/ת נשלחים, ומצב הארכיון נשלח תמיד בעדכון.
+    const before = fake.calls.length;
+    await repository.save([
+      {
+        kind: 'update',
+        entity: 'spreadSegment',
+        record: { ...segment, id: segmentId ?? '', referenceImageId: spreadId ?? '', startMs: 1_500 },
+        expectedVersion: 1,
+      },
+    ]);
+    expect(fake.rpcCalls[1]?.args.p_operations).toEqual([
+      {
+        entity: 'spread_segment',
+        kind: 'update',
+        id: segmentId,
+        version: 1,
+        values: {
+          reference_image_id: spreadId,
+          start_ms: 1_500,
+          end_ms: 9_875,
+          reviewer_member_id: MEMBERSHIP_ID,
+          archived: false,
+        },
+      },
+    ]);
+    const reads = fake.calls.slice(before).filter((call) => !call.single);
+    expect(reads.map((call) => call.table)).toEqual(['spread_segments']);
+
+    // מהדורה מתעדכנת במצב הארכיון בלבד: הספר, השפה והקוד נקבעים ביצירה.
+    await repository.save([
+      {
+        kind: 'update',
+        entity: 'stimulusEdition',
+        record: { ...edition, id: editionId ?? '', editionCode: 'OTHER-1', archivedOn: TODAY },
+        expectedVersion: 1,
+      },
+    ]);
+    expect(fake.rpcCalls[2]?.args.p_operations).toEqual([
+      { entity: 'stimulus_edition', kind: 'update', id: editionId, version: 1, values: { archived: true } },
+    ]);
+  });
+
+  it('never updates a reference image, and rejects a segment by someone who is not a member', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    await repository.save([
+      { kind: 'create', entity: 'stimulusEdition', record: stimulusEdition('RL-ED-001', { storyId: 'story_a' }) },
+    ]);
+    const calls = fake.rpcCalls.length;
+    await expect(
+      repository.save([
+        {
+          kind: 'update',
+          entity: 'referenceImage',
+          record: referenceImage(uuid(999), uuid(998), 2),
+          expectedVersion: 1,
+        },
+      ]),
+    ).rejects.toBeInstanceOf(WriteError);
+    await expect(
+      repository.save([
+        {
+          kind: 'create',
+          entity: 'spreadSegment',
+          record: spreadSegment('RL-SEG-00001', RECORDING, uuid(999), 0, 1_000, { reviewerId: 'RA-99' }),
+        },
+      ]),
+    ).rejects.toMatchObject({ reason: 'unknown_reference' });
+    expect(fake.rpcCalls).toHaveLength(calls);
   });
 
   it('archives a recording reference instead of deleting it', async () => {

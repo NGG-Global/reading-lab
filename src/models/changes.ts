@@ -6,6 +6,7 @@ import type { Participant } from './participant';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
+import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
 import type { ResearchTask } from './task';
 
 /** גרסת כל רשומה לפי המזהה שלה. הגרסה עולה בכל שמירה של הרשומה. */
@@ -29,6 +30,10 @@ export interface DatasetChanges {
   tasks?: ResearchTask[];
   pageTurnCodings?: PageTurnCoding[];
   h3Decisions?: H3Decision[];
+  stimulusEditions?: StimulusEdition[];
+  /** גרסאות חדשות של תמונות ייחוס. גרסה קיימת אינה מתעדכנת לעולם. */
+  referenceImages?: ReferenceImage[];
+  spreadSegments?: SpreadSegment[];
   /**
    * הפניות להקלטה להסרה. במסד הנתונים ההפניה מועברת לארכיון ואינה נמחקת;
    * המערכת אינה מחזיקה קובצי הקלטה.

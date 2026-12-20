@@ -299,7 +299,7 @@ export interface ClassificationQueue {
  * הסדר בתוך מפגש: לפי מועד ההתחלה המקורי. קטע שמועדו אינו ידוע מוצב בסוף, בסדר שבו
  * הוא מופיע במערך הנתונים – לעולם לא לפי מזהה, שאינו מעיד על הסדר.
  */
-function chronological(recordings: readonly Recording[]): Recording[] {
+export function sortRecordingsChronologically(recordings: readonly Recording[]): Recording[] {
   return recordings
     .map((recording, index) => ({ recording, index, instant: recordedAtInstant(recording.recordedAt) }))
     .sort((a, b) => {
@@ -342,7 +342,7 @@ export function buildClassificationQueue(
     const child = children.get(session.childId);
     const recordings = bySession.get(session.id);
     if (!child || !recordings) continue;
-    const ordered = chronological(recordings);
+    const ordered = sortRecordingsChronologically(recordings);
     const clips: QueueClip[] = [];
     ordered.forEach((recording, index) => {
       counts[recording.classificationStatus] += 1;

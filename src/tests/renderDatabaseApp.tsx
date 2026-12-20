@@ -177,14 +177,21 @@ export class FakeDatabase {
   }
 
   /**
-   * האם הפעולות מעבירות לארכיון (או מחזירות ממנו) נבדק/ת, קידוד דפדוף או הכרעת H3.
-   * במסד האמיתי `private.guard_archive` מתיר זאת למנהלי מחקר בלבד.
+   * האם הפעולות מעבירות לארכיון (או מחזירות ממנו) נבדק/ת, קידוד דפדוף, הכרעת H3,
+   * מהדורה או מקטע בציר הכפולות. במסד האמיתי `private.guard_archive` מתיר זאת
+   * למנהלי מחקר בלבד.
    */
   async changesArchiveState(operations: readonly WriteOperation[]): Promise<boolean> {
     const dataset = await this.store.getDataset();
     if (!dataset) return false;
     const stored = new Map<string, string | null>();
-    for (const record of [...dataset.participants, ...dataset.pageTurnCodings, ...dataset.h3Decisions]) {
+    for (const record of [
+      ...dataset.participants,
+      ...dataset.pageTurnCodings,
+      ...dataset.h3Decisions,
+      ...dataset.stimulusEditions,
+      ...dataset.spreadSegments,
+    ]) {
       stored.set(record.id, record.archivedOn);
     }
     return operations.some(
@@ -192,16 +199,19 @@ export class FakeDatabase {
         operation.kind === 'update' &&
         (operation.entity === 'participant' ||
           operation.entity === 'pageTurnCoding' ||
-          operation.entity === 'h3Decision') &&
+          operation.entity === 'h3Decision' ||
+          operation.entity === 'stimulusEdition' ||
+          operation.entity === 'spreadSegment') &&
         stored.has(operation.record.id) &&
         (stored.get(operation.record.id) ?? null) !== operation.record.archivedOn,
     );
   }
 
   /**
-   * כמו `private.guard_page_turn_review` ו-`private.guard_h3_decision` (מיגרציה 0010):
-   * תצפית מגרסת קידוד 2 נרשמת ומתוקנת רק בידי הסוקר/ת שלה, והכרעת H3 נרשמת בשם
-   * המשתמש/ת המחובר/ת. העברה לארכיון בלבד אינה שינוי של התצפית או של ההכרעה.
+   * כמו `private.guard_page_turn_review` ו-`private.guard_h3_decision` (מיגרציה 0010)
+   * ו-`private.guard_spread_segment` (מיגרציה 0011): תצפית מגרסת קידוד 2 נרשמת
+   * ומתוקנת רק בידי הסוקר/ת שלה, והכרעת H3 ומקטע בציר הכפולות נרשמים בשם המשתמש/ת
+   * המחובר/ת. העברה לארכיון בלבד אינה שינוי של התצפית, ההכרעה או המקטע.
    */
   async violatesAuthorship(
     operations: readonly WriteOperation[],
@@ -210,6 +220,7 @@ export class FakeDatabase {
     const dataset = await this.store.getDataset();
     const codings = new Map((dataset?.pageTurnCodings ?? []).map((coding) => [coding.id, coding]));
     const decisions = new Map((dataset?.h3Decisions ?? []).map((decision) => [decision.id, decision]));
+    const segments = new Map((dataset?.spreadSegments ?? []).map((segment) => [segment.id, segment]));
     return operations.some((operation) => {
       if (operation.kind === 'archive') return false;
       if (operation.entity === 'pageTurnCoding') {
@@ -232,6 +243,16 @@ export class FakeDatabase {
           old.reason !== record.reason ||
           old.decidedBy !== record.decidedBy;
         return changed && record.decidedBy !== researcherCode;
+      }
+      if (operation.entity === 'spreadSegment') {
+        const record = operation.record;
+        const old = segments.get(record.id);
+        const changed =
+          old?.referenceImageId !== record.referenceImageId ||
+          old.startMs !== record.startMs ||
+          old.endMs !== record.endMs ||
+          old.reviewerId !== record.reviewerId;
+        return changed && record.reviewerId !== researcherCode;
       }
       return false;
     });

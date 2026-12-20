@@ -5,8 +5,11 @@ import type {
   Participant,
   Questionnaire,
   Recording,
+  ReferenceImage,
   ResearchTask,
   Session,
+  SpreadSegment,
+  StimulusEdition,
   WriteOperation,
 } from '../models';
 import type { WriteLookups } from './supabaseRows';
@@ -21,12 +24,20 @@ import { WriteError } from './WriteError';
 
 /**
  * שם הישות כפי שהפונקציה במסד מכירה אותו. קידוד דפדוף נקרא במסד `page_turn_coding`
- * (מיגרציה 0008) והכרעת H3 `h3_decision` (מיגרציה 0010); שאר השמות זהים לשמות במודל.
+ * (מיגרציה 0008), הכרעת H3 `h3_decision` (מיגרציה 0010), וישויות ספריית הגירויים
+ * `stimulus_edition`, `reference_image` ו-`spread_segment` (מיגרציה 0011); שאר השמות
+ * זהים לשמות במודל.
  */
 export type RpcEntity =
-  | Exclude<WriteOperation['entity'], 'pageTurnCoding' | 'h3Decision'>
+  | Exclude<
+      WriteOperation['entity'],
+      'pageTurnCoding' | 'h3Decision' | 'stimulusEdition' | 'referenceImage' | 'spreadSegment'
+    >
   | 'page_turn_coding'
-  | 'h3_decision';
+  | 'h3_decision'
+  | 'stimulus_edition'
+  | 'reference_image'
+  | 'spread_segment';
 
 /** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
 export interface RpcOperation {
@@ -53,6 +64,9 @@ export interface RpcChangeSet {
     tasks: string[];
     pageTurnCodings: string[];
     h3Decisions: string[];
+    stimulusEditions: string[];
+    referenceImages: string[];
+    spreadSegments: string[];
   };
 }
 
@@ -218,6 +232,39 @@ export function buildRpcChangeSet(
     };
   };
 
+  // הסיפור, שפת ההדפסה וקוד המהדורה נקבעים ביצירה בלבד (המסד מגן עליהם מפני שינוי).
+  const stimulusEditionValues = (record: StimulusEdition) => ({
+    story_id: story(record.storyId),
+    printed_language: record.printedLanguage,
+    edition_code: record.editionCode,
+  });
+
+  // גרסה של תמונת ייחוס נוצרת בלבד ואינה משתנה. נשלחים מטא-נתונים וגיבוב בלבד.
+  const referenceImageValues = (record: ReferenceImage) => ({
+    edition_id: ref(record.editionId),
+    sequence_position: record.sequence,
+    image_kind: record.kind,
+    revision: record.revision,
+    content_sha256: record.sha256,
+    width_px: record.widthPx,
+    height_px: record.heightPx,
+    byte_size: record.byteSize,
+    page_label: record.pageLabel,
+  });
+
+  // מועד הסקירה (`reviewed_at`) נקבע בשרת ואינו נשלח; המסד דוחה סוקר/ת שאינו/ה
+  // המשתמש/ת המחובר/ת. ציר הזמן קבוע (`scene_video_ms`) ואינו נשלח.
+  const spreadSegmentValues = (record: SpreadSegment) => {
+    const reviewer = researcher(record.reviewerId);
+    if (reviewer === null) throw new WriteError('unknown_reference', null, 'A segment without a reviewer');
+    return {
+      reference_image_id: ref(record.referenceImageId),
+      start_ms: record.startMs,
+      end_ms: record.endMs,
+      reviewer_member_id: reviewer,
+    };
+  };
+
   const affected: RpcChangeSet['affected'] = {
     participants: [],
     sessions: [],
@@ -228,6 +275,9 @@ export function buildRpcChangeSet(
     tasks: [],
     pageTurnCodings: [],
     h3Decisions: [],
+    stimulusEditions: [],
+    referenceImages: [],
+    spreadSegments: [],
   };
 
   const rpcOperations = operations.map((operation): RpcOperation => {
@@ -332,6 +382,30 @@ export function buildRpcChangeSet(
         }
         affected.h3Decisions.push(target.id);
         return { entity: 'h3_decision', ...target, values };
+      }
+      case 'stimulusEdition': {
+        const values: Record<string, unknown> = isCreate
+          ? stimulusEditionValues(operation.record)
+          : { archived: operation.record.archivedOn !== null };
+        affected.stimulusEditions.push(target.id);
+        return { entity: 'stimulus_edition', ...target, values };
+      }
+      case 'referenceImage': {
+        if (!isCreate) {
+          throw new WriteError('invalid', operation.record.id, 'A reference image is never updated');
+        }
+        affected.referenceImages.push(target.id);
+        return { entity: 'reference_image', ...target, values: referenceImageValues(operation.record) };
+      }
+      case 'spreadSegment': {
+        const values: Record<string, unknown> = spreadSegmentValues(operation.record);
+        if (isCreate) {
+          values.recording_id = ref(operation.record.recordingId);
+        } else {
+          values.archived = operation.record.archivedOn !== null;
+        }
+        affected.spreadSegments.push(target.id);
+        return { entity: 'spread_segment', ...target, values };
       }
     }
   });
