@@ -265,6 +265,15 @@ fixations is forbidden in this phase. Remote scene playback is investigated in
 [`phase-10b2-remote-playback.md`](phase-10b2-remote-playback.md). The connection test refuses redirects
 (`redirect: 'manual'`) and caps every response at 1 MiB.
 
+Re-verified on 20 December 2026 for Phase 15 (specification SHA-256
+`09a8faac55ec58ef40e300516c5b1c19971ec6ad72c571c708e1a364f3eba893`): no
+operation documents `Range`, `206`, `Accept-Ranges`, signed or presigned
+locations, or a streaming endpoint, and `download_recording_file` declares no
+header parameter. Remote playback was therefore not built (design note,
+section 8). `scripts/edge-functions.test.mjs` fails if any function refers to
+these file, archive or export operations, to `download_url`, `transcoded_url`,
+`thumbnail_url` or `upload_url`, or follows a redirect.
+
 ### 3.16 Recording events: retrieval and creation
 
 | Endpoint | Method | Response | Status |

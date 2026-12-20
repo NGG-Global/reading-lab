@@ -300,7 +300,69 @@ the file is removed, the tab is left, the user signs out or the page unmounts.
 The file, its frames, name, path and URL are never saved or sent. The reviewer
 confirms that the file belongs to the recording before saving, and a duration
 difference of more than two seconds is shown as a warning. Player time is
-video time, not an eye-tracker timestamp, and is not frame-accurate.
+video time, not an eye-tracker timestamp, and is not frame-accurate. Since
+Phase 15 the video may also come from an export folder, with an association
+verified by content (next section).
+
+### Scene video from an export folder (Phase 15)
+
+Remote playback from Pupil Cloud was found infeasible
+(`phase-10b2-remote-playback.md`, section 8). Instead, a reviewer downloads
+recordings from Pupil Cloud's own interface ("Timeseries Data + Scene Video"),
+extracts the archive and selects the folder once in the classification queue
+(`SceneVideoBatchCard`). Nothing is uploaded, saved or sent.
+
+Reading (`services/sceneVideoBatch.ts`, `readSceneVideoBatch`):
+
+- The selection is grouped by folder (the path without its last segment).
+  Only `info.json` is read, at most 1 MiB, eight at a time; at most 50,000
+  files and 2,000 folders are accepted, otherwise nothing is read. A folder
+  with more than one `info.json` (for example in different letter case) is not
+  read at all and its videos are never offered.
+- `parseRecordingInfo` keeps exactly two fields: `recording_id` (a UUID,
+  compared in lower case) and `duration` (non-negative integer nanoseconds,
+  otherwise unknown – never 0). Wearer, workspace, template and device fields
+  are discarded as soon as the JSON is parsed and never kept.
+- A scene video is a file whose name matches the documented pattern
+  `<hex>_<start>-<end>.mp4`; other MP4 files are counted, never offered. Videos
+  are ordered by their section start time (compared as integers) and are never
+  read until the reviewer plays one.
+- Folder names, which contain the Pupil Cloud recording name, are never shown,
+  compared or stored. The report on screen holds counts only.
+
+Matching (`matchSceneVideos`): a folder belongs to a recording only when its
+`recording_id` equals the `pupilCloudId` of exactly one non-archived recording
+of the study shown. A folder of another study or project, an unsynchronised
+recording or an archived child is counted as "not in the study" and never
+offered. Two folders naming one recording, or one identifier on two
+recordings, are ambiguous and match nothing. A difference of more than two
+seconds between the `info.json` duration and the recorded duration is flagged.
+
+Association (`LocalVideoPlayer`): a clip has one of four states – none,
+unconfirmed, confirmed by hand, verified. **Verified** requires a video from
+the matched folder, no `info.json` duration difference and no difference
+between the video's own duration and the recorded one; the reviewer does not
+tick the confirmation box then. A flagged difference or a manually chosen file
+needs the manual confirmation of Phase 10B.1; so does one section of a
+recording that Pupil Cloud split into several scene videos, because a section
+is shorter than the recording.
+The H3 observation panel and the spread timeline take player time only from a
+confirmed or verified video of the clip shown; the player's state is keyed by
+the recording, so a time from the previous clip is never used.
+
+Lifetime: the folder lives in `SceneVideoBatchProvider` (memory only, under
+`ResearchApp`), so removal, sign-out, session expiry, a study switch and a
+reload forget it. A reading that finishes after the folder was removed or
+replaced is discarded. Object URLs are created per clip and revoked as in
+Phase 10B.1.
+
+The player offers play and pause, ±5 s, a frame step of 1/30 s (the documented
+scene-camera rate; nominal, not frame-accurate), speeds 0.25–2, a slider with
+millisecond steps, the time as `mm:ss.mmm` and in milliseconds, keyboard
+shortcuts (K, J, L, comma, period) when the player has focus, full screen
+(where the browser allows it) and pinning the player above the forms while
+scrolling. A bar above the video names the clip shown and its association
+state, also in full screen.
 
 ### Missing expected recordings
 
@@ -1441,6 +1503,14 @@ These points were decided provisionally and should be confirmed:
     `Spread_Metrics.csv` (per recording and per reference image, not per
     spread segment, because segments are not joined to gaze); and who in the
     team decides to turn the export switch on.
+
+36. **Scene video from an export folder (Phase 15).** Whether a content match
+    (`recording_id` in `info.json` and durations within two seconds) may
+    replace the manual confirmation of Phase 10B.1, as implemented; the
+    two-second tolerance for the `info.json` duration; the manual confirmation
+    asked for one section of a recording with several scene videos; the nominal 1/30 s frame step; and that the format of the
+    download was verified against the Pupil Labs documentation only, not
+    against a download of the pilot.
 
 ## מילון נתונים
 

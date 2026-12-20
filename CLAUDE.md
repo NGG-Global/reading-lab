@@ -76,9 +76,9 @@ session), playback of a scene video the reviewer selects on their own device
 (in memory, through an object URL, never uploaded or saved), migration 0009
 (review status, observed book and printed language) and backup version 5.
 Remote playback from Pupil Cloud (10B.2) is not built; the design note is
-`docs/phase-10b2-remote-playback.md`. Read `docs/data-model.md`
-("Classification review") before changing the queue, the player or the
-classification form.
+`docs/phase-10b2-remote-playback.md` (found infeasible in Phase 15). Read
+`docs/data-model.md` ("Classification review") before changing the queue, the
+player or the classification form.
 
 Phase 10C adds the H3 observation and adjudication: an observation panel next
 to the video of a fictional-script clip in the classification queue (coding
@@ -167,6 +167,26 @@ PostgreSQL only; **migration 0012 has not been run on the Supabase project**.
 Read `docs/data-model.md` ("Persistent analysis runs and controlled exports")
 and `docs/supabase-setup.md` (section 19) before changing it.
 
+Phase 15 verified again whether the scene video can be played securely from
+Pupil Cloud, and found it **infeasible** with the documented API and the
+current infrastructure: the API documents no byte ranges, streaming endpoint or
+signed location, does not say which file is the scene video, redirects to an
+undocumented origin, and a `<video>` element cannot carry the access token
+(`docs/phase-10b2-remote-playback.md`, section 8; Hebrew report
+`docs/phase-15-playback-report.md`). No remote adapter, Edge Function, migration
+or Content-Security-Policy change was added. Instead the classification queue
+reads a Pupil Cloud download folder ("Timeseries Data + Scene Video") selected
+on the device: only each folder's `info.json` is read, and a scene video is
+associated with a recording only when its `recording_id` equals the
+recording's `pupilCloudId` (`services/sceneVideoBatch.ts`,
+`SceneVideoBatchProvider`, `SceneVideoBatchCard`). The player gained frame
+steps, millisecond time, full screen, pinning and keyboard shortcuts. Demo
+recordings now carry visibly synthetic UUIDs as Pupil Cloud identifiers.
+Everything stays in memory. It was developed on synthetic files only and **has
+not been tested on a genuine download**; acceptance checklist
+`docs/acceptance-phase15.md`. Read `docs/data-model.md` ("Scene video from an
+export folder") before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -240,7 +260,8 @@ src/
     dashboard/      Overview widgets, attention list, coverage map and charts.
     participants/   Participants table, filters, forms and the detail workspace.
     recordings/     Recordings table, filters, summary cards, detail drawer, history,
-                    the classification queue, its form and the local video player.
+                    the classification queue, its form, the local video player
+                    and the export-folder card (`SceneVideoBatchCard`).
     h3/             H3 observation form and panel (queue), observation details,
                     the adjudication workspace and the decision dialog.
     stimuli/        Stimulus library (editions, image-set picker, reselection,
@@ -256,6 +277,9 @@ src/
                     and the CDI-III confirmation, in memory; with a run open,
                     the saved run and the local changes not yet saved.
     ReferenceImageStoreProvider.tsx  Reference images of the visit, in memory only.
+    SceneVideoBatchProvider.tsx  The scene-video export folder of the visit
+                    (`info.json` identifiers and durations, file handles), in
+                    memory only (Phase 15).
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps).
     importExport/   Import wizard, CSV export and JSON backup cards.
@@ -281,6 +305,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase8.md`, `acceptance-phase10b1.md`,
                   `acceptance-phase10c.md`, `acceptance-phase12.md`,
                   `acceptance-phase13b.md`, `acceptance-phase14.md`,
+                  `acceptance-phase15.md`, `phase-10b2-remote-playback.md`,
+                  `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
                   `pupil-cloud-integration.md`,
                   `pupil-cloud-api.md`, `pupil-connection-test.md`,
@@ -641,6 +667,21 @@ The rules below are binding.
   `VIDEO_DURATION_TOLERANCE_SECONDS` is a warning, not a block. Player time is
   not an eye-tracker timestamp and is not frame-accurate. No streaming or
   download from Pupil Cloud.
+- **Scene video from an export folder (Phase 15).** Revised deliberately: the
+  manual confirmation is not asked when the association is *verified by
+  content* – the video comes from the folder whose `info.json` `recording_id`
+  equals the recording's `pupilCloudId` (one folder, one recording, not
+  archived), and neither the `info.json` duration nor the video's own duration
+  differs from the recorded one by more than `VIDEO_DURATION_TOLERANCE_SECONDS`.
+  Anything else needs the 10B.1 confirmation. Only `info.json` is read (two
+  fields kept: `recording_id`, `duration`); folder names, which carry the Pupil
+  Cloud recording name, are never shown, compared or stored; a folder with two
+  `info.json` files is never used; videos are read only when played. Never
+  associate a video by file name, folder name, order or duration alone. The
+  player's time reaches the H3 panel and the spread timeline only from a
+  confirmed or verified video of the clip shown. The folder lives in
+  `SceneVideoBatchProvider` and is forgotten on removal, sign-out, session
+  expiry, study switch and reload.
 - **Reference images in memory only (Phase 12).** The image-set picker reads
   a folder or a ZIP file in the browser (`readImageSet`, `stimulusImport.ts`):
   `index.csv` is validated, `Preview.jpg` and unlisted files are never read,
@@ -662,7 +703,7 @@ The rules below are binding.
   saved in an analysis run (explicitly, `canEdit`); the files themselves stay
   in memory only.
 - The file inputs are on the import/export page (CSV and JSON backup), the
-  video picker of the classification queue, the image-set picker of the
+  video and export-folder pickers of the classification queue, the image-set picker of the
   stimulus library and the gaze-file and native-export pickers (files, ZIP,
   folder) of the analysis page; all of them read the files in the browser.
 - No calculated questionnaire scores, percentiles or norms. **Revised for
@@ -917,6 +958,11 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
   test contain no write request (the bundle test asserts it).
 - `recordingScope.ts` and `projectRecordingListing.ts` are tested helpers that
   no deployed function uses.
+- **No media (Phase 15).** No function lists or downloads recording files,
+  archives or exports, refers to `download_url`, `transcoded_url`,
+  `thumbnail_url` or `upload_url`, or follows a redirect;
+  `scripts/edge-functions.test.mjs` enforces it. Remote playback needs the
+  conditions of `docs/phase-10b2-remote-playback.md`, section 10.
 
 ### Routing
 
@@ -988,8 +1034,8 @@ explicit decision by the research team, not a code change alone.
    identifier in the hash, and review that decision with the team first.
 6. **No external services.** No analytics, no telemetry, no external AI services,
    no font or script CDNs, no uploading of user files (files chosen for import
-   are read in the browser's memory and never leave it; so is a video selected
-   for classification, an image set chosen for the stimulus library and the
+   are read in the browser's memory and never leave it; so is a video or an
+   export folder selected for classification, an image set chosen for the stimulus library and the
    gaze files chosen on the analysis page). The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
    request to the site's own origin and, in a configured build, the configured
@@ -1352,6 +1398,19 @@ or analysis exports.
   1633–1640). `FakeDatabase.analysisExportsEnabled` is the server switch the
   fake enforces; `StudyRecord.analysisExportsEnabled` is the value the client
   reads at sign-in.
+- Scene video from an export folder (Phase 15): `info.json` parsing (two
+  fields kept), documented scene-video names, grouping and counts, videos never
+  read, section order, limits, two `info.json` files in one folder, matching by
+  identifier only (misleading folder names, another study or project, archived
+  children, duplicates, durations) and the demo identifiers in
+  `sceneVideoBatch.test.ts`; the queue and player (verified association,
+  save and next, duration mismatches, several sections, manual replacement,
+  seeking, frame steps, keys, speed, full screen, pinning, H3 capture,
+  cancelled pickers and readings, the viewer, a network failure, sign-out,
+  session expiry, a folder of another study and a study switch) in
+  `scenePlayback.test.tsx`, with synthetic files and no network; the bundle
+  rule against file, archive and download references in
+  `scripts/edge-functions.test.mjs`.
 
 ### Developing without real data
 
@@ -1403,12 +1462,13 @@ branch for review. Nothing is merged automatically.
 | 10A   | Recording discovery, metadata synchronisation, onboarding wizard, manual classification, migration 0007, CSV completion of existing participants | In review |
 | 11    | H3 page-turn coding (raw coding, versioned derivation), migration 0008, backup version 4 | In review |
 | 10B.1 | Post-session classification queue, local video playback, migration 0009, backup version 5 | In review |
-| 10B.2 | Remote scene playback from Pupil Cloud (design note only)               | Planned |
+| 10B.2 | Remote scene playback from Pupil Cloud (design note only)               | Infeasible (Phase 15) |
 | 10C   | H3 observation in the queue, adjudication, synthetic JASP export, migration 0010, backup version 6 | In review |
 | 12    | Stimulus library and spread timeline, migration 0011, backup version 7 | In review |
 | 13    | Gaze import and checks (in memory), print-attention ratios, H1/H2 eligibility, JASP exports | In review |
 | 13B   | Native Pupil Cloud export import, exact nanosecond time, seven gaze categories, approval fingerprints | In review |
 | 14    | Persistent analysis runs, resumable reviews, controlled JASP exports, migration 0012, backup version 8 | In review |
+| 15    | Remote playback feasibility (infeasible), export-folder scene videos with content-verified association, player controls | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1463,7 +1523,9 @@ eight `analysis_*` tables and `studies.analysis_exports_enabled` and cannot
 sign in to a study before 0012 has run. The export switch stays off in every
 study until the team turns it on by hand after an explicit decision. Phases
 13B and 14 were developed on the development branch and have not been merged
-into `main`. The current `rls-tests.sql` assumes all twelve migrations.
+into `main`. The current `rls-tests.sql` assumes all twelve migrations. Phase
+15 added no migration, no Edge Function and no Content-Security-Policy change;
+it was built on synthetic files and has not been merged either.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1597,6 +1659,11 @@ These were decided provisionally in Phase 1 and should be confirmed:
   hypothesis files, the format of `Recording_Metrics.csv` and
   `Spread_Metrics.csv`, and who decides to turn the export switch on (see
   `docs/data-model.md`, open question 35).
+- Scene video from an export folder (Phase 15): the content match replacing
+  the manual confirmation, the two-second tolerance for the `info.json`
+  duration, the confirmation asked for one section of a split recording, the
+  nominal 1/30 s frame step, and the download format verified against the
+  documentation only (see `docs/data-model.md`, open question 36).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive
