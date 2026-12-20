@@ -102,7 +102,8 @@ researcher marks the start and end of each stable spread display; migration
 version 7. Only metadata and SHA-256 content hashes are saved: the images stay
 in memory and are chosen again after every reload. It builds no gaze join, no
 automatic detection and no metric. It was developed on synthetic data and
-mocks only, and migration 0011 has not been run on the Supabase project. Read
+mocks only; the project owner reported running migration 0011 on the Supabase
+project on 20 December 2026. Read
 `docs/data-model.md` ("Stimulus library and spread timeline") and section 5 of
 `docs/research-analysis-specification.md` before changing it.
 
@@ -1267,10 +1268,14 @@ verification queries and of `rls-tests.sql` on the project were not reported,
 and the manual acceptance checklists have not been completed. Phase 12 added
 the stimulus library, the spread timeline and migration 0011, built on
 synthetic data and mocks only (`docs/supabase-setup.md`, section 18;
-acceptance checklist `docs/acceptance-phase12.md`); 0011 has not been run on
-the Supabase project. A configured build of Phase 12 reads the three new tables
-and cannot load the study before 0011 has run. The current `rls-tests.sql`
-assumes all eleven migrations.
+acceptance checklist `docs/acceptance-phase12.md`). A configured build of
+Phase 12 reads the three new tables and cannot load the study before 0011 has
+run. On 20 December 2026 the project owner reported running 0011 on the
+Supabase project and instructed merging Phases 12 and 13 into `main`; the
+results of the verification query and of `rls-tests.sql` on the project were
+not reported, and the manual acceptance checklist has not been completed.
+Phase 13 added no migration. The current `rls-tests.sql` assumes all eleven
+migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The

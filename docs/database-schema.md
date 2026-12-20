@@ -721,9 +721,10 @@ create unique index recordings_pupil_cloud_recording_unique
   edition of another book, a skipped spread) and any gaze or fixation value.
   The scene-video timebase is not joined to the eye tracker's: that requires
   a verified mapping, which does not exist.
-- **Deployment:** not yet run on the Supabase project. A configured Phase 12
-  frontend reads the three tables and cannot load the study before 0011 has
-  run ([`supabase-setup.md`](supabase-setup.md), section 18).
+- **Deployment:** the project owner reported running 0011 on the Supabase
+  project (reported on 20 December 2026). A configured Phase 12 frontend reads
+  the three tables and needs it ([`supabase-setup.md`](supabase-setup.md),
+  section 18).
 - Tests: `rls-tests.sql` 1500–1538.
 
 ## Mapping to the TypeScript model
