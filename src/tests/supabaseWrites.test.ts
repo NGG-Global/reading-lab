@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ChildParticipant, Session, WriteOperation } from '../models';
+import type {
+  AnalysisAoiVersion,
+  AnalysisExportRecord,
+  AnalysisLabelAssignment,
+  AnalysisRun,
+  AnalysisSectionReview,
+  AnalysisSessionChoice,
+  AnalysisSourceFile,
+  ChildParticipant,
+  Session,
+  WriteOperation,
+} from '../models';
 import { WriteError } from '../repositories';
 import {
   classifySaveError,
@@ -846,6 +857,265 @@ describe('SupabaseStudyRepository – saving', () => {
           record: spreadSegment('RL-SEG-00001', RECORDING, uuid(999), 0, 1_000, { reviewerId: 'RA-99' }),
         },
       ]),
+    ).rejects.toMatchObject({ reason: 'unknown_reference' });
+    expect(fake.rpcCalls).toHaveLength(calls);
+  });
+
+  it('saves an analysis run and its decisions in one call: hashes, counts and totals only, deciders as memberships', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const sha = (character: string) => character.repeat(64);
+    const clientTime = '2030-01-01T00:00:00.000Z';
+    const edition = stimulusEdition('RL-ED-001', { storyId: 'story_a', editionCode: 'TEST-HE-1' });
+    const image = referenceImage('RL-IMG-0001', 'RL-ED-001', 1, { sha256: sha('e') });
+    const run: AnalysisRun = {
+      id: 'RL-AR-001',
+      code: 'PILOT-1',
+      durationUnit: 'ms',
+      startUnit: 'ms',
+      metricsUnit: null,
+      fixationColumns: { duration: sha('a') },
+      metricsColumns: {},
+      cdiScoringVerified: false,
+      decidedBy: 'RA-01',
+      decidedAt: clientTime,
+      archivedOn: null,
+    };
+    const label: AnalysisLabelAssignment = {
+      id: 'RL-AL-00001',
+      runId: run.id,
+      kind: 'generic_aoi_label',
+      labelSha256: sha('b'),
+      assignment: 'print',
+      decidedBy: 'RA-01',
+      decidedAt: clientTime,
+    };
+    const source: AnalysisSourceFile = {
+      id: 'RL-AF-00001',
+      runId: run.id,
+      sha256: sha('c'),
+      kind: 'generic_fixations',
+      byteSize: 2048,
+      rowCount: 12,
+      groupSha256: null,
+      decidedBy: 'RA-01',
+      decidedAt: clientTime,
+    };
+    const aoi: AnalysisAoiVersion = {
+      id: 'RL-AV-0001',
+      referenceImageId: image.id,
+      code: 'AOI-1',
+      decidedBy: 'RA-01',
+      decidedAt: clientTime,
+    };
+    const zero = { ms: 0, count: 0 };
+    const review: AnalysisSectionReview = {
+      id: 'RL-AS-00001',
+      runId: run.id,
+      sectionSha256: sha('d'),
+      logicalSha256: sha('f'),
+      origin: 'generic',
+      groupSha256: null,
+      recordingId: RECORDING,
+      sessionId: SESSION,
+      conditionId: uuid(5),
+      printedLanguage: 'hebrew',
+      decision: 'approved',
+      reason: null,
+      referenceImageId: image.id,
+      aoiVersionId: aoi.id,
+      sourceFileSha256s: [sha('c')],
+      labelSha256s: [sha('b')],
+      contextSha256: sha('1'),
+      configurationSha256: sha('2'),
+      dataSha256: sha('3'),
+      rowCount: 12,
+      quarantinedRowCount: 0,
+      totals: {
+        print: { ms: 1000.5, count: 2 },
+        illustration: { ms: 9000, count: 3 },
+        other_print: zero,
+        other_page: zero,
+        off_book: { ms: 0, count: 1 },
+        mapping_missing: zero,
+        unknown: zero,
+      },
+      flags: [],
+      quarantineReasons: [],
+      decidedBy: 'RA-01',
+      decidedAt: clientTime,
+    };
+    const choice: AnalysisSessionChoice = {
+      id: 'RL-AX-00001',
+      runId: run.id,
+      childId: CHILD,
+      sessionId: SESSION,
+      decidedBy: 'RA-01',
+      decidedAt: clientTime,
+    };
+    const receipt = await repository.save([
+      { kind: 'create', entity: 'stimulusEdition', record: edition },
+      { kind: 'create', entity: 'referenceImage', record: image },
+      { kind: 'create', entity: 'analysisRun', record: run },
+      { kind: 'create', entity: 'analysisLabelAssignment', record: label },
+      { kind: 'create', entity: 'analysisSourceFile', record: source },
+      { kind: 'create', entity: 'analysisAoiVersion', record: aoi },
+      { kind: 'create', entity: 'analysisSectionReview', record: review },
+      { kind: 'create', entity: 'analysisSessionChoice', record: choice },
+    ]);
+    const id = (local: string) => receipt.createdIds[local] ?? '';
+    expect(fake.rpcCalls).toHaveLength(1);
+    const operations = fake.rpcCalls[0]?.args.p_operations as RpcOperation[];
+    expect(operations.find((operation) => operation.entity === 'analysis_run')).toEqual({
+      entity: 'analysis_run',
+      kind: 'create',
+      id: id(run.id),
+      values: {
+        code: 'PILOT-1',
+        duration_unit: 'ms',
+        start_unit: 'ms',
+        metrics_unit: null,
+        fixation_columns: { duration: sha('a') },
+        metrics_columns: {},
+        cdi_scoring_verified: false,
+        decided_by_member_id: MEMBERSHIP_ID,
+      },
+    });
+    expect(operations.find((operation) => operation.entity === 'analysis_section_review')?.values).toMatchObject({
+      run_id: id(run.id),
+      recording_id: RECORDING,
+      session_id: SESSION,
+      reference_image_id: id(image.id),
+      aoi_version_id: id(aoi.id),
+      decision: 'approved',
+      reason_code: null,
+      print_ms: 1000.5,
+      off_book_count: 1,
+      decided_by_member_id: MEMBERSHIP_ID,
+    });
+    const sent = JSON.stringify(operations);
+    for (const absent of ['decided_at', clientTime, 'RA-01', '.csv', 'PRINT', 'header']) {
+      expect(sent, absent).not.toContain(absent);
+    }
+
+    // נקרא בחזרה כפי שנשמר, עם המזהים של השרת ומועד ההחלטה של השרת.
+    const { dataset } = await repository.getSnapshot();
+    expect(dataset.analysisRuns).toEqual([{ ...run, id: id(run.id), decidedAt: SERVER_NOW }]);
+    expect(dataset.analysisLabelAssignments).toEqual([{ ...label, id: id(label.id), runId: id(run.id), decidedAt: SERVER_NOW }]);
+    expect(dataset.analysisSourceFiles).toEqual([{ ...source, id: id(source.id), runId: id(run.id), decidedAt: SERVER_NOW }]);
+    expect(dataset.analysisAoiVersions).toEqual([
+      { ...aoi, id: id(aoi.id), referenceImageId: id(image.id), decidedAt: SERVER_NOW },
+    ]);
+    expect(dataset.analysisSectionReviews).toEqual([
+      {
+        ...review,
+        id: id(review.id),
+        runId: id(run.id),
+        referenceImageId: id(image.id),
+        aoiVersionId: id(aoi.id),
+        decidedAt: SERVER_NOW,
+      },
+    ]);
+    expect(dataset.analysisSessionChoices).toEqual([{ ...choice, id: id(choice.id), runId: id(run.id), decidedAt: SERVER_NOW }]);
+
+    // ריצה מתעדכנת (גם מצב הארכיון נשלח); קובץ מקור וגרסת AOI אינם מתעדכנים לעולם.
+    await repository.save([
+      {
+        kind: 'update',
+        entity: 'analysisRun',
+        record: { ...run, id: id(run.id), durationUnit: 's', archivedOn: TODAY },
+        expectedVersion: 1,
+      },
+    ]);
+    expect(fake.rpcCalls[1]?.args.p_operations).toEqual([
+      expect.objectContaining({
+        entity: 'analysis_run',
+        kind: 'update',
+        id: id(run.id),
+        version: 1,
+        values: expect.objectContaining({ duration_unit: 's', archived: true }) as unknown,
+      }),
+    ]);
+    const calls = fake.rpcCalls.length;
+    await expect(
+      repository.save([
+        {
+          kind: 'update',
+          entity: 'analysisSourceFile',
+          record: { ...source, id: id(source.id), runId: id(run.id), rowCount: 13 },
+          expectedVersion: 1,
+        },
+      ]),
+    ).rejects.toMatchObject({ reason: 'invalid' });
+    expect(fake.rpcCalls).toHaveLength(calls);
+  });
+
+  it('records an analysis export with hashes, counts and codes only, and refuses an exporter who is not a member', async () => {
+    const { repository, fake } = setup('admin');
+    await repository.getSnapshot();
+    const run: AnalysisRun = {
+      id: 'RL-AR-001',
+      code: 'PILOT-1',
+      durationUnit: null,
+      startUnit: null,
+      metricsUnit: null,
+      fixationColumns: {},
+      metricsColumns: {},
+      cdiScoringVerified: true,
+      decidedBy: 'RA-01',
+      decidedAt: SERVER_NOW,
+      archivedOn: null,
+    };
+    const created = await repository.save([{ kind: 'create', entity: 'analysisRun', record: run }]);
+    const runId = created.createdIds[run.id] ?? '';
+    const record: AnalysisExportRecord = {
+      id: 'RL-AE-0001',
+      runId,
+      analysisStateSha256: '9'.repeat(64),
+      specVersion: 'daniel-test-analysis-1',
+      files: [
+        { name: 'H1_Paired_T_Test.csv', sha256: '8'.repeat(64), rowCount: 1 },
+        { name: 'Analysis_Manifest.json', sha256: '7'.repeat(64), rowCount: 0 },
+      ],
+      warnings: [{ code: 'h3_not_reviewed', count: 2 }],
+      childCount: 2,
+      h1Count: 1,
+      h2Count: 0,
+      h3Count: 0,
+      exportedBy: 'RA-01',
+      exportedAt: '2030-01-01T00:00:00.000Z',
+    };
+    const receipt = await repository.save([{ kind: 'create', entity: 'analysisExport', record }]);
+    expect(fake.rpcCalls[1]?.args.p_operations).toEqual([
+      {
+        entity: 'analysis_export',
+        kind: 'create',
+        id: receipt.createdIds[record.id],
+        values: {
+          run_id: runId,
+          analysis_state_sha256: '9'.repeat(64),
+          spec_version: 'daniel-test-analysis-1',
+          file_names: ['H1_Paired_T_Test.csv', 'Analysis_Manifest.json'],
+          file_sha256s: ['8'.repeat(64), '7'.repeat(64)],
+          file_row_counts: [1, 0],
+          warning_codes: ['h3_not_reviewed'],
+          warning_counts: [2],
+          child_count: 2,
+          h1_count: 1,
+          h2_count: 0,
+          h3_count: 0,
+          exported_by_member_id: MEMBERSHIP_ID,
+        },
+      },
+    ]);
+    const { dataset } = await repository.getSnapshot();
+    expect(dataset.analysisExports).toEqual([
+      { ...record, id: receipt.createdIds[record.id], exportedAt: SERVER_NOW },
+    ]);
+
+    const calls = fake.rpcCalls.length;
+    await expect(
+      repository.save([{ kind: 'create', entity: 'analysisExport', record: { ...record, id: 'RL-AE-0002', exportedBy: 'RA-99' } }]),
     ).rejects.toMatchObject({ reason: 'unknown_reference' });
     expect(fake.rpcCalls).toHaveLength(calls);
   });

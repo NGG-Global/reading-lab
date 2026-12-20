@@ -77,7 +77,7 @@ function EligibilityCell<R extends string>({
  */
 export function PrintAttentionCard({ analyses }: { analyses: readonly ChildAnalysis[] }) {
   const { canEdit } = useCapabilities();
-  const { selectSession, cdiScoringVerified, setCdiScoringVerified } = useGazeImport();
+  const { selectSession, cdiScoringVerified, setCdiScoringVerified, activeRun } = useGazeImport();
   const [filter, setFilter] = useState<ChildFilter>('with_gaze');
   const visible =
     filter === 'all' ? analyses : analyses.filter((analysis) => analysis.pa.candidateSessions.length > 0);
@@ -107,7 +107,11 @@ export function PrintAttentionCard({ analyses }: { analyses: readonly ChildAnaly
             <CheckboxField
               checked={cdiScoringVerified}
               onChange={setCdiScoringVerified}
-              hint="האישור נשמר בזיכרון בלבד ונמחק בטעינה מחדש. בלעדיו אף ילד/ה אינו/ה זכאי/ת ל-H2. הציון מועבר כפי שהוזן, ללא נורמות, ללא חישוב מתוך השלמת השאלון וללא תיקון לגיל."
+              hint={`${
+                activeRun === null
+                  ? 'ללא ריצה פתוחה האישור נשמר בזיכרון בלבד ונמחק בטעינה מחדש.'
+                  : 'האישור נשמר בריצת הניתוח הפתוחה בשמירה הבאה.'
+              } בלעדיו אף ילד/ה אינו/ה זכאי/ת ל-H2. הציון מועבר כפי שהוזן, ללא נורמות, ללא חישוב מתוך השלמת השאלון וללא תיקון לגיל.`}
             >
               צוות המחקר אישר שהשדה &quot;אוצר מילים&quot; בשאלון CDI-III הוא הציון הגולמי של אוצר המילים ההבעתי, לפי
               פרוטוקול הניקוד שנקבע

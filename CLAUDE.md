@@ -144,6 +144,29 @@ pilot**; the local acceptance guide is `docs/acceptance-phase13b.md`. Read
 `docs/data-model.md` ("Native Pupil Cloud import" and "Review integrity")
 before changing it.
 
+Phase 14 adds persistent analysis runs and controlled exports on the same
+page: a "ריצת ניתוח שמורה" card keeps the decisions of the preparation in the
+study (the run with its units, mapped headers as hashes and the CDI-III
+confirmation; registered source files by SHA-256, kind, size and rows; label
+assignments by label hash; reference confirmations; AOI versions; section
+decisions with the approved totals per gaze category, findings and three
+fingerprints; session choices), migration 0012 (eight `analysis_*` tables and
+`studies.analysis_exports_enabled`) and backup version 8. **The gaze files and
+videos are never stored**: a run is resumed by selecting the same files
+again, recognised by content. A saved decision is `verified` (files selected,
+everything agrees), `stored` (files not selected; context and configuration
+recomputed from the study and the run agree, so the saved totals count),
+`outdated`, `blocked`, `rejected` or `withdrawn`. A dedicated capability,
+`canExportAnalysis`, allows the controlled export ("ייצוא ניתוח מבוקר"): in the
+demo always, in the database only for an administrator while the study's
+switch is on; the switch is off by default and set by hand in the SQL Editor.
+The export record is saved on the server before any file is downloaded. New
+files: `Recording_Metrics.csv`, `Spread_Metrics.csv` and
+`Analysis_Manifest.json`. It was developed on synthetic data, mocks and a local
+PostgreSQL only; **migration 0012 has not been run on the Supabase project**.
+Read `docs/data-model.md` ("Persistent analysis runs and controlled exports")
+and `docs/supabase-setup.md` (section 19) before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -225,11 +248,13 @@ src/
     analysis/       Preparation for analysis: the native Pupil Cloud export
                     card and import report, generic gaze files, column, value
                     and AOI label mapping, section review, findings, print
-                    attention and eligibility, and the JASP file preview and
-                    downloads.
+                    attention and eligibility, the JASP file preview and
+                    downloads, the saved run card (`AnalysisRunCard`) and the
+                    controlled export dialog (`ControlledExportDialog`).
     GazeImportProvider.tsx  Gaze files, native export folders and reference
                     confirmations, mapping, section reviews, session choices
-                    and the CDI-III confirmation, in memory only.
+                    and the CDI-III confirmation, in memory; with a run open,
+                    the saved run and the local changes not yet saved.
     ReferenceImageStoreProvider.tsx  Reference images of the visit, in memory only.
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps).
@@ -255,7 +280,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `supabase-setup.md`, `authentication.md`, `shared-data.md`,
                   `acceptance-phase8.md`, `acceptance-phase10b1.md`,
                   `acceptance-phase10c.md`, `acceptance-phase12.md`,
-                  `acceptance-phase13b.md`, `pupil-cloud-export-formats.md`,
+                  `acceptance-phase13b.md`, `acceptance-phase14.md`,
+                  `pupil-cloud-export-formats.md`,
                   `pupil-cloud-integration.md`,
                   `pupil-cloud-api.md`, `pupil-connection-test.md`,
                   `pupil-edge-functions-setup.md`, `pupil-recording-sync-setup.md`,
@@ -433,6 +459,25 @@ The rules below are binding.
   never counts until an explicit re-approval. Never count an approval without
   comparing fingerprints, and never refresh a stored fingerprint
   automatically.
+- **Persistent analysis runs (Phase 14)** (`services/analysisRuns.ts`,
+  `services/sectionDigests.ts`, `models/analysisRun.ts`). A run stores
+  decisions, hashes, codes, counts and approved totals only – **never a gaze
+  file, video, file name, path, header or label text, fixation row, timestamp,
+  URL or free text**; headers and label values are kept as SHA-256 and
+  matched to the files of the visit by hash. Every section decision keeps
+  three fingerprints: context and configuration (recomputable from the study
+  and the run) and data (needs the files). A saved approval counts only as
+  `verified` (files selected and everything equal) or `stored` (files not
+  selected; context and configuration equal; the saved totals count); any
+  difference is `outdated` and never counts until it is approved and saved
+  again. With a run open only saved decisions count. Decisions are withdrawn
+  or rejected (fixed reason codes), never deleted; one approval per logical
+  section and run; the decider is the signed-in member and the time comes from
+  the database. Every save goes through `planRunSave` with the versions it
+  started from; a differing version is a `conflict` and overwrites nothing.
+  Never count a saved approval without recomputing its context and
+  configuration, never store the files, and never refresh a stored
+  fingerprint automatically.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -559,7 +604,13 @@ The rules below are binding.
   (`services/capabilities.ts`): demo – everything; database viewer or archived
   study – read only; researcher – edit and import; admin – also archive.
   Export, backup, restore, undo and demo data management are demo only.
-  `useCanEdit()` is `useCapabilities().canEdit`.
+  The one exception is the controlled analysis export (Phase 14):
+  `canExportAnalysis` is a separate capability – true in the demo, and in the
+  database only for an administrator of a study whose
+  `analysis_exports_enabled` switch is on (off by default, changed by hand in
+  the SQL Editor only, refused through the API). Never derive it from
+  `canExport`, never enable `canExport` in the database, and never add code
+  that turns the switch on. `useCanEdit()` is `useCapabilities().canEdit`.
 - Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
   The selected participant is component state. Neither appears in the URL.
 - Recordings are edited as references and statuses. Do not add any upload of
@@ -607,7 +658,9 @@ The rules below are binding.
   Native export folders (Phase 13B) and their reference confirmations are
   held the same way; a reference image in an export is hashed and its bytes
   discarded. Confirming a reference follows `canEdit`; the synthetic native
-  export is offered in the demo only.
+  export is offered in the demo only. Since Phase 14 the *decisions* can be
+  saved in an analysis run (explicitly, `canEdit`); the files themselves stay
+  in memory only.
 - The file inputs are on the import/export page (CSV and JSON backup), the
   video picker of the classification queue, the image-set picker of the
   stimulus library and the gaze-file and native-export pickers (files, ZIP,
@@ -686,12 +739,31 @@ backup"). The points below are binding.
   versions only – never recording identifiers, times, media, file names or
   reviewer codes. Every exported variable is in `DATA_DICTIONARY` (a test
   enforces it).
+- **Controlled analysis export (Phase 14, `canExportAnalysis`).** From a
+  saved run with no unsaved changes, the dialog shows the run, the analysis
+  version (`CODE@` the first 12 characters of the analysis state hash), the
+  scope with row counts, the counted sections (verified against files or
+  from stored totals) and the missing-data warnings (codes and counts), and
+  requires an explicit confirmation. The export record
+  (`buildExportRecordChanges`, `analysis_exports`) is saved **before** any
+  download; a refused record downloads nothing. The files are the six Phase
+  13 files, `Recording_Metrics.csv` (one row per recording with a counted
+  section, a readable key such as `007-S1-HE-1`, never an internal or Pupil
+  Cloud identifier), `Spread_Metrics.csv` (one row per recording and
+  reference image, sums only, no times) and `Analysis_Manifest.json` (hashes,
+  rows, columns, warnings, provenance; no identities, file names, record or
+  recording identifiers, times or media). `Daniel_Test_Master.csv` carries
+  `analysis_id` (`P_` + participant code); the hypothesis files keep
+  `participant_id` only, one child per row. Missing is an empty cell, a
+  measured zero is `0`; no inferential statistics. The per-file downloads stay
+  demo only (`canExport`).
 - **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 7 (stimulus library and spread timeline); version 6 is
-  read without them, version 5 also without decisions, versions 4 and 3 also
+  current version is 8 (persistent analysis runs and export records);
+  version 7 is read without them, version 6 also without the stimulus library
+  and spread timeline, version 5 also without decisions, versions 4 and 3 also
   with every recording `pending`,
   versions 2 and 1 also without codings and with `recordedAt: null`.
 - **Unexported changes.** `hasUnexportedChanges` drives the shell notice and the
@@ -1047,8 +1119,9 @@ eligibility and the demo-only `H3_Binomial_Test.csv` and `Exclusions.csv`;
 Phase 12 the versioned reference images and the manual spread timeline
 (`scene_video_ms`, no gaze join); Phase 13 the gaze import, the
 print-attention ratios, H1 and H2 eligibility and the six analysis files;
-Phase 13B the native Pupil Cloud export import. Nothing else of it is
-implemented. The
+Phase 13B the native Pupil Cloud export import; Phase 14 persistent analysis
+runs, `Recording_Metrics.csv`, `Spread_Metrics.csv`, `Analysis_Manifest.json`
+and the controlled export. Nothing else of it is implemented. The
 points below are binding for
 every phase that touches fixations, annotations, derived metrics, eligibility
 or analysis exports.
@@ -1080,8 +1153,9 @@ or analysis exports.
   image and AOI versions and coding provenance.
 - **Exports**: `Daniel_Test_Master.csv`, `H1_Paired_T_Test.csv`,
   `H2_Multiple_Regression.csv`, `H3_Binomial_Test.csv`, `Exclusions.csv` and
-  `Data_Dictionary.csv` are built (Phase 13; `Recording_Metrics.csv`,
-  `Spread_Metrics.csv` and `Fixations.csv` are future): stable English variable names,
+  `Data_Dictionary.csv` are built (Phase 13), with `Recording_Metrics.csv`,
+  `Spread_Metrics.csv` and `Analysis_Manifest.json` (Phase 14; `Fixations.csv`
+  is future): stable English variable names,
   UTF-8, decimal points, no percentage symbols, empty cells for missing values,
   participant identifiers as text (leading zeros and twin suffixes kept).
 - Until a phase changes them deliberately, the existing rules stand: no
@@ -1257,6 +1331,27 @@ or analysis exports.
   the demo export and the database viewer in `analysisPage.test.tsx`.
   `gazeFixtures.ts` stamps approvals with their fingerprint
   (`stampApprovals`, `analyzeApproved`).
+- Persistent analysis runs and controlled exports (Phase 14): run codes,
+  hashes only in the saved records, the save plan, archiving, resuming with
+  the files (`verified`) and without them (`stored`, identical tables),
+  unresolved fields, a true zero versus missing, invalidation by
+  classification, reference image, unit and a label (only the sections that
+  contain it), concurrency (stale label, run and review bases, withdrawals
+  first), save blockers, the manifest (warnings, deterministic state hash, no
+  identities), the export record, `Recording_Metrics.csv` and
+  `Spread_Metrics.csv` rows, H1 and H2 independent of H3, and backup
+  version 8 in `analysisRuns.test.ts`; two researchers (resume without files,
+  then with files under another name), a version conflict that overwrites
+  nothing, the viewer, cross-study isolation, the administrator's export with
+  the switch on (nine files, the record) and off (forbidden, nothing
+  downloaded or recorded), the researcher and the demo in
+  `analysisRunsPage.test.tsx`; the change set and read path in
+  `supabaseWrites.test.ts`; the dictionary in `printAttention.test.ts`;
+  migration 0012 in `rls-tests.sql` (1600–1644: concurrent saves 1606,
+  viewer 1628–1630, cross-study 1631, 1632, 1638, 1644, the switch and exports
+  1633–1640). `FakeDatabase.analysisExportsEnabled` is the server switch the
+  fake enforces; `StudyRecord.analysisExportsEnabled` is the value the client
+  reads at sign-in.
 
 ### Developing without real data
 
@@ -1313,6 +1408,7 @@ branch for review. Nothing is merged automatically.
 | 12    | Stimulus library and spread timeline, migration 0011, backup version 7 | In review |
 | 13    | Gaze import and checks (in memory), print-attention ratios, H1/H2 eligibility, JASP exports | In review |
 | 13B   | Native Pupil Cloud export import, exact nanosecond time, seven gaze categories, approval fingerprints | In review |
+| 14    | Persistent analysis runs, resumable reviews, controlled JASP exports, migration 0012, backup version 8 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1358,8 +1454,16 @@ results of the verification query and of `rls-tests.sql` on the project were
 not reported, and the manual acceptance checklist has not been completed.
 Phase 13 added no migration. Phase 13B added no migration either; it was built
 on synthetic files that follow the documented Pupil Cloud headers, and has not
-been tested on a genuine export (`docs/acceptance-phase13b.md`). The current
-`rls-tests.sql` assumes all eleven migrations.
+been tested on a genuine export (`docs/acceptance-phase13b.md`). Phase 14
+added persistent analysis runs, controlled exports and migration 0012, built
+on synthetic data, mocks and a local PostgreSQL only (`docs/supabase-setup.md`,
+section 19; acceptance checklist `docs/acceptance-phase14.md`). **0012 has not
+been run on the Supabase project.** A configured build of Phase 14 reads the
+eight `analysis_*` tables and `studies.analysis_exports_enabled` and cannot
+sign in to a study before 0012 has run. The export switch stays off in every
+study until the team turns it on by hand after an explicit decision. Phases
+13B and 14 were developed on the development branch and have not been merged
+into `main`. The current `rls-tests.sql` assumes all twelve migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1486,6 +1590,13 @@ These were decided provisionally in Phase 1 and should be confirmed:
   whole-page AOIs, `other_page` only when a section has AOI rows, reviving an
   approval when an earlier interpretation is restored, and the file limits
   (see `docs/data-model.md`, open question 34).
+- Persistent analysis runs and controlled exports (Phase 14): whether saved
+  totals may count without the files (`stored`), whether a change outside a
+  section should also outdate it, the run code format, who may withdraw
+  another member's approval, the rejection reason codes, `analysis_id` in the
+  hypothesis files, the format of `Recording_Metrics.csv` and
+  `Spread_Metrics.csv`, and who decides to turn the export switch on (see
+  `docs/data-model.md`, open question 35).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

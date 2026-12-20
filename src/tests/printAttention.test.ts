@@ -13,6 +13,10 @@ import {
   H2_EXPORT_HEADERS,
   MASTER_EXPORT_FILENAME,
   MASTER_EXPORT_HEADERS,
+  RECORDING_METRICS_FILENAME,
+  RECORDING_METRICS_HEADERS,
+  SPREAD_METRICS_FILENAME,
+  SPREAD_METRICS_HEADERS,
   type AnalysisOptions,
   type ChildAnalysis,
 } from '../services/analysisExports';
@@ -561,10 +565,16 @@ describe('analysis exports', () => {
       ...H3_EXPORT_HEADERS,
       ...MASTER_EXPORT_HEADERS,
       ...H3_EXCLUSION_HEADERS,
+      ...RECORDING_METRICS_HEADERS,
+      ...SPREAD_METRICS_HEADERS,
     ]) {
       expect(variables.has(header), header).toBe(true);
     }
     expect(variables.size).toBe(DATA_DICTIONARY.length);
+    // כל משתנה מתועד עם הקבצים שבהם הוא מופיע.
+    const filesOf = (variable: string) => DATA_DICTIONARY.find((entry) => entry.variable === variable)?.files ?? [];
+    for (const header of RECORDING_METRICS_HEADERS) expect(filesOf(header), header).toContain(RECORDING_METRICS_FILENAME);
+    for (const header of SPREAD_METRICS_HEADERS) expect(filesOf(header), header).toContain(SPREAD_METRICS_FILENAME);
   });
 
   it('keeps participant codes as text with leading zeros and twin suffixes', () => {

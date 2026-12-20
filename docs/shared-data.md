@@ -207,10 +207,17 @@ database enforces the same rules independently.
 | Read a record's audit history | – | – | ✓ | – |
 | Import new records from CSV | – | ✓ | ✓ | – |
 | Archive / restore participants, archive recording references and page-turn codings | – | – | ✓ | – |
+| Save analysis runs and section decisions (Phase 14) | – | ✓ | ✓ | – |
+| Archive an analysis run (Phase 14) | – | – | ✓ | – |
+| Controlled analysis export (Phase 14, `canExportAnalysis`; only while the study's `analysis_exports_enabled` switch is on, off by default) | – | – | ✓ | – |
 | Export, backup, restore, undo, demo data | – | – | – | – |
 
 Export, backup, restore and undo exist in the demo workspace only. In the
-database a change is undone by another, explicit change.
+database a change is undone by another, explicit change. The one exception is
+the controlled analysis export of Phase 14: an administrator may export the
+JASP files of a saved analysis run, only after the team turned the study's
+switch on by hand in the SQL Editor; the server records every export before
+the download ([`supabase-setup.md`](supabase-setup.md), section 19).
 
 ## 8. Import into the database
 
@@ -271,7 +278,9 @@ In the database workspace:
 - Archiving of tasks, sessions and questionnaires from the interface (the
   database supports it for admins; the interface does not offer it yet).
 - Whether a periodic background refresh is wanted, and at what interval.
-- Export and backup of database data (requires an approved procedure).
+- Export and backup of database data (requires an approved procedure). Phase
+  14 adds only the controlled analysis export described in section 7, off by
+  default.
 - The maximum import size per call (2,000 operations). The Data API's request
   size limit on the hosted project was not verified.
 - Whether researchers should also see a record's change history. The audit log

@@ -60,7 +60,16 @@ the schema implements is described in [`data-model.md`](data-model.md).
   with their policies, grants, triggers and audit, two guard functions and
   three entity branches in `save_study_changes`. No existing table or row
   changes, so no preflight query is needed. Built and tested on synthetic data
-  and a local PostgreSQL only; **not yet run on the Supabase project**.
+  and a local PostgreSQL only; the project owner reported running it on the
+  Supabase project (reported on 20 December 2026).
+- **Phase 14 keeps analysis runs and records controlled exports** (migration
+  0012; see [below](#persistent-analysis-and-controlled-exports-migration-0012)):
+  one column on `studies` (`analysis_exports_enabled`, `false` by default),
+  eight tables with their policies, grants, triggers and audit, five trigger
+  functions, a redefined study guard and eight entity branches in
+  `save_study_changes`. No existing row is rewritten, so no preflight query is
+  needed. Built and tested on synthetic data and a local PostgreSQL only;
+  **not yet run on the Supabase project**.
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -83,7 +92,9 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0009_recording_classification_review.sql` | `recordings.classification_status`, `observed_story_id`, `observed_printed_language` with their constraints; `save_study_changes` writes them |
 | `supabase/migrations/0010_h3_observations_and_decisions.sql` | `page_turn_codings.start_captured`, `assistance`, `reviewed_at` (coding version 2, reviewer guard); `h3_decisions` with its RLS policies, grants, guard and audit triggers; `save_study_changes` with the `h3_decision` entity |
 | `supabase/preflight/0010_page_turn_coding_versions.sql` | Read-only query that lists codings of a version other than 1, which would block 0010. Not a migration and not part of `setup.sql` |
-| `supabase/setup.sql` | The ten migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0011_stimulus_library_and_spread_timeline.sql` | `stimulus_editions`, `reference_images`, `spread_segments` with their RLS policies, grants, guards and audit; `save_study_changes` with the three entities |
+| `supabase/migrations/0012_persistent_analysis_and_controlled_exports.sql` | `studies.analysis_exports_enabled`; the eight `analysis_*` tables with their RLS policies, grants, guards and audit; `save_study_changes` with the eight entities |
+| `supabase/setup.sql` | The twelve migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -95,7 +106,8 @@ that already ran 0001–0003 needs 0004, 0005 and 0006; one that already ran
 0001–0004 needs 0005 and 0006; one that already ran 0001–0005 needs only 0006,
 after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 0010; one that ran 0001–0008 needs 0009 and 0010; one that ran 0001–0009 needs
-only 0010, after its preflight query.
+only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
+and 0012; one that ran 0001–0011 needs only 0012.
 
 ## Entity-relationship diagram
 
@@ -300,6 +312,17 @@ One stable display of one image revision in the scene video of one recording:
 `recording_id`, `reference_image_id`, `start_ms`, `end_ms` (milliseconds from
 the start of the video), `timebase` (`scene_video_ms` only),
 `reviewer_member_id`, `reviewed_at`.
+
+### 16–23. Analysis runs (migration 0012)
+
+`analysis_runs`, `analysis_source_files`, `analysis_label_assignments`,
+`analysis_reference_confirmations`, `analysis_aoi_versions`,
+`analysis_section_reviews`, `analysis_session_choices` and `analysis_exports`:
+the saved decisions of an analysis run and the record of every controlled
+export. Hashes, counts, codes and approved totals only. See
+[below](#persistent-analysis-and-controlled-exports-migration-0012).
+`studies.analysis_exports_enabled` (boolean, `false` by default) is the
+export switch.
 
 ## Cross-study integrity
 
@@ -727,6 +750,78 @@ create unique index recordings_pupil_cloud_recording_unique
   section 18).
 - Tests: `rls-tests.sql` 1500–1538.
 
+## Persistent analysis and controlled exports (migration 0012)
+
+- **No preflight.** The migration adds one column to `studies`, eight tables,
+  five trigger functions, and redefines `private.guard_study` and
+  `save_study_changes`; no existing row is rewritten.
+- **Nothing that identifies a file or a person beyond codes.** No file name,
+  path, URL, column header, AOI label text, media, fixation row, timestamp or
+  free text. Headers and label values are SHA-256 hashes, so the same files
+  are recognised when selected again. Test 1600 checks the columns of the
+  eight tables.
+- **`analysis_runs`.** Code (`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`, unique per
+  study ignoring letter case), units, `fixation_columns` and `metrics_columns`
+  (`jsonb`: known field names only, each a 64-character hash),
+  `cdi_scoring_verified`, `decided_by_member_id`, `decided_at` (set by the
+  database), archive state (administrators only). An archived run neither
+  changes nor receives a new record (`23514`).
+- **`analysis_source_files`** (insert only): hash, kind (seven kinds), size,
+  row count, folder hash; unique per run and hash.
+- **`analysis_label_assignments`**: kind (generic AOI label, generic mapping
+  value, native AOI label), label hash, assignment from the vocabulary of the
+  kind or `NULL` (cleared); unique per run, kind and hash.
+- **`analysis_reference_confirmations`**: folder hash, reference image
+  revision or `NULL` (cleared), basis (`hash_match`, `manual`), hash of the
+  image in the export; unique per run and folder.
+- **`analysis_aoi_versions`** (insert only): a reference image revision and a
+  code, unique per image ignoring letter case.
+- **`analysis_section_reviews`**: section and logical hashes, origin, folder,
+  recording, session, condition, printed language, decision (`approved`,
+  `rejected` with a reason code from a fixed list, `withdrawn` without one),
+  reference image and AOI version (required for an approval), file and label
+  hashes, three fingerprints (context, configuration, data), row and
+  quarantine counts, ms and count for each of the seven gaze categories (not
+  negative), flag and quarantine codes. Unique per run and section; a partial
+  unique index allows **one approval per logical section and run**
+  (`23505`). The run, section, recording and origin do not change. The guard
+  (`private.guard_analysis_section_review`, `SECURITY INVOKER`) refuses an
+  approval that no longer matches the recording's classification (the
+  recording, not archived, in the same session and condition, and the
+  condition's printed language), an AOI version of another image and source
+  files not registered in the run (`23514`).
+- **`analysis_session_choices`**: a child and a session of the same child
+  (composite foreign key `(study_id, session_id, participant_id)`), or `NULL`
+  (cleared); unique per run and child.
+- **`analysis_exports`** (insert only): run, analysis state hash, the
+  specification version, 1–9 file names from a fixed list with their hashes
+  and row counts, up to 100 warning codes (`[a-z0-9_]{1,64}`) with counts,
+  child and per-hypothesis counts, the exporter and `exported_at` (set by the
+  database). The guard (`private.guard_analysis_export`) refuses, for an API
+  request, a non-administrator, a study whose switch is off or archived, an
+  exporter other than the caller's own active membership (`42501`), and an
+  archived run (`23514`).
+- **The export switch.** `studies.analysis_exports_enabled` is `false` by
+  default; `private.guard_study` refuses any change of it (and of
+  `data_origin`) by `authenticated` or `anon` (`42501`). The team sets it by
+  hand in the SQL Editor; no code changes it.
+- **Shared rules.** For every analysis record written through the API the
+  decider is the caller's own active membership (`private.guard_analysis_record`,
+  `42501`) and the time comes from the database. RLS enabled in the same
+  migration; policies for `authenticated` through the `private` helpers
+  (read: members; insert and update: researchers and administrators; export:
+  administrators). `SELECT`/`INSERT`/`UPDATE` (insert-only tables:
+  `SELECT`/`INSERT`); no `DELETE`, `TRUNCATE` or privilege for `anon`. Every
+  change is written to `audit_log` as column names.
+- **`save_study_changes`** (same signature, `SECURITY INVOKER`, same grants)
+  accepts the eight entities. Source files, AOI versions and exports have
+  `create` only; a run update states its archive state.
+- **Deployment:** not run on the Supabase project at the time of writing. A
+  configured Phase 14 frontend reads the eight tables and the new column and
+  cannot load the study before 0012 has run
+  ([`supabase-setup.md`](supabase-setup.md), section 19).
+- Tests: `rls-tests.sql` 1600–1644.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -758,6 +853,11 @@ The read path is implemented in `src/repositories/supabaseRows.ts`
 | `H3Decision.childId`, `codingId`, `outcome`, `reason` | `participant_id`, `coding_id`, `outcome`, `reason` |
 | `H3Decision.decidedBy`, `decidedAt` | `decided_by_member_id` → `study_members.researcher_code`, `decided_at` (set by the database) |
 | `StudyDataset.origin` | `studies.data_origin` |
+| `StudyAccess.study.analysisExportsEnabled` | `studies.analysis_exports_enabled` (read only) |
+| `AnalysisRun`, `AnalysisSourceFile`, `AnalysisLabelAssignment`, `AnalysisReferenceConfirmation`, `AnalysisAoiVersion`, `AnalysisSectionReview`, `AnalysisSessionChoice` | `analysis_runs`, `analysis_source_files`, `analysis_label_assignments`, `analysis_reference_confirmations`, `analysis_aoi_versions`, `analysis_section_reviews`, `analysis_session_choices` |
+| `decidedBy`, `decidedAt` of the analysis records | `decided_by_member_id` → `study_members.researcher_code`, `decided_at` (set by the database) |
+| `AnalysisSectionReview.totals` (seven categories, ms and count) | `print_ms`, `print_count`, … `unknown_ms`, `unknown_count` |
+| `AnalysisExportRecord.exportedBy`, `exportedAt` | `exported_by_member_id` → `study_members.researcher_code`, `exported_at` (set by the database) |
 | internal `id` of every record | the row's `uuid` |
 
 Rules applied when reading (Phase 7):
@@ -767,7 +867,7 @@ Rules applied when reading (Phase 7):
 - `ExperimentalCondition.storyId` is the story's catalogue `code`, not its row id.
   A condition that refers to a story that was not returned fails the load.
 - The application model knows archiving for participants, page-turn codings,
-  H3 decisions, stimulus editions and spread segments. Archived sessions (with
+  H3 decisions, stimulus editions, spread segments and analysis runs. Archived sessions (with
   their conditions, recordings and codings), recordings, questionnaires and
   tasks are not loaded; archived participants, codings, decisions, editions
   and segments are loaded with `archivedOn`. A decision is loaded only for a
@@ -787,7 +887,7 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 348 tests in fifteen groups: installation
+`supabase/tests/rls-tests.sql` holds 409 tests in sixteen groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
@@ -797,7 +897,7 @@ initialisation, archive rules, server-managed columns, the extended quality
 flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
 manual classification), page-turn coding, the classification review of
 recordings, H3 observations and decisions, and the stimulus library and spread
-timeline. Each test runs with the database role and JWT
+timeline, and persistent analysis runs with controlled exports. Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 
@@ -881,3 +981,11 @@ grants everything by default, which is the least favourable case.
     segments and segments past the recording are allowed and reported by the
     application; archiving editions and segments is reserved for
     administrators.
+15. **Persistent analysis runs and controlled exports** (0012): researchers and
+    administrators save decisions, administrators archive runs; one approval
+    per logical section and run; a decision is withdrawn, never deleted; a
+    file is known by its hash, kind, size and row count only; the export
+    switch is off by default and changed by hand only; an export record is
+    written by an administrator before the download and never changes; the
+    list of exportable file names and the specification version are fixed in
+    the migration.

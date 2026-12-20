@@ -828,6 +828,123 @@ the approved sections and the study records; nothing is saved.
   recording or record identifiers, times, media, file names or reviewer codes.
   No statistical test is run.
 
+### Persistent analysis runs and controlled exports (Phase 14)
+
+Migration 0012, `models/analysisRun.ts`, `services/analysisRuns.ts`,
+`services/sectionDigests.ts`, `services/analysisManifest.ts`, the cards
+"ריצת ניתוח שמורה" and "ייצוא ניתוח מבוקר" on the analysis page. Until Phase
+13B every review lived in memory and was gone on reload. An **analysis run**
+keeps the decisions of the preparation in the study, so that the team can
+resume them and reproduce every approved value. **The gaze files and videos
+are never stored**: a file is known by the SHA-256 of its bytes, its kind,
+size and row count only.
+
+- **What a run stores** (eight tables, all versioned, audited and scoped to the
+  study): the run (`AnalysisRun`: code, time units, the SHA-256 of the header
+  of every mapped column, the CDI-III confirmation); the registered source
+  files (`AnalysisSourceFile`, insert only); the assignment of every label
+  value **by its SHA-256** (`AnalysisLabelAssignment`; generic AOI label,
+  generic mapping value or native AOI label); the reference image confirmed
+  for a native folder (`AnalysisReferenceConfirmation`); AOI versions of a
+  reference image revision (`AnalysisAoiVersion`, insert only); the decision
+  on every section (`AnalysisSectionReview`); the session chosen for a child
+  (`AnalysisSessionChoice`); and the record of every controlled export
+  (`AnalysisExportRecord`, insert only). No file name, path, header text,
+  label text, URL, media, fixation row, timestamp or free text is stored.
+- **A section decision** is `approved`, `rejected` (with a reason code from a
+  fixed vocabulary, never free text) or `withdrawn`, and keeps the context it
+  was given on: recording, session, condition, printed language, reference
+  image, AOI version, source file and label hashes, the row and quarantine
+  counts, the findings, the **totals per gaze category** (ms and count, the
+  seven categories) and three SHA-256 fingerprints
+  (`services/sectionDigests.ts`):
+  - **context** – the recording, session, condition, printed language and
+    child it resolves to, the classification status and observed language of
+    the recording, the reference image and its content hash, the AOI version;
+  - **configuration** – for the generic mapping the units, the hashes of the
+    mapped headers and the assignment of every label present in the section;
+    for a native folder the folder, its file hashes and the assignment of
+    every label present;
+  - **data** – every interpreted fixation row of the section (category,
+    quarantine, duration and times).
+  The context and configuration fingerprints can be **recomputed from the
+  study and the saved run alone**; the data fingerprint needs the files.
+- **Resuming a run.** Opening a run replaces the local state with the saved
+  one: column headers and label values are matched to the files selected in
+  the visit by their hashes; fields whose header is not in the selected files
+  are listed (`unresolvedFields`) and their saved mapping is kept. Every saved
+  decision is then checked (`resolveSavedSections`):
+  - `verified` – its files are selected and the full computation agrees
+    (context, configuration, data and totals);
+  - `stored` – its files are not selected, and the context and configuration
+    recomputed from the study and the run equal the saved ones: the **saved
+    totals are counted**. The fixation rows themselves can only be verified by
+    selecting the same files again (they are recognised by content, whatever
+    their name);
+  - `outdated` – something changed (`outdatedParts`: context, configuration,
+    data or totals): not counted until it is approved again;
+  - `blocked` – the files are selected but the section now has a conflict or
+    blocker; `rejected` and `withdrawn` are never counted.
+  While a run is open, **only saved decisions count**; a local approval that
+  was not saved is shown but does not change the ratios or files. Without a
+  run the page behaves as in Phase 13B (memory only).
+- **Saving** is explicit and goes through `save_study_changes` as one batch
+  (`planRunSave`): changed settings, label assignments, reference
+  confirmations, session choices and section decisions, the source files the
+  decisions rely on and new AOI versions. Every local change keeps the id and
+  version of the saved record it started from; if another researcher saved
+  the same record in the meantime the save is refused (`conflict`) and the
+  page offers to load the latest version. A local decision is not saved when
+  the section is not countable, a rejection has no reason, the same logical
+  section is already approved in the run from a file that is not selected
+  (`logical_approved_elsewhere`), or the recording has another saved approval
+  whose files are not selected, so overlap cannot be checked
+  (`other_approvals_not_loaded`). A saved approval can be withdrawn without
+  its files. Withdrawals and rejections are written before approvals, so a
+  repeated export can replace an earlier one in one save.
+- **Invalidation.** A change of the recording classification, the reference
+  image, the AOI version, a unit, a mapped header, or the assignment of a
+  label present in the section outdates the decision; a change that does not
+  touch the section does not. The database also refuses an approval that no
+  longer matches the classification of its recording, an AOI version of
+  another image, and source files that are not registered in the run.
+- **Controlled exports.** A dedicated capability, `canExportAnalysis`, is
+  separate from `canExport` (which stays demo only): in the demo it is true; in
+  the database it is true only for an **administrator** of a study whose
+  switch `studies.analysis_exports_enabled` is on. The switch is **off by
+  default**, cannot be changed through the API and is turned on by hand in the
+  SQL Editor (`docs/supabase-setup.md`, section 19). The export dialog shows
+  the run, the analysis version (`RUN@first 12 characters of the state
+  hash`), the files with their row counts (the scope can be narrowed), the
+  section counts (verified against files or counted from stored totals) and
+  the missing-data warnings, and requires an explicit confirmation. The
+  **export record is saved first** (`analysis_exports`: run, state hash,
+  specification version, file names from a fixed list, file hashes and row
+  counts, warning codes and counts, child and per-hypothesis counts, exporter
+  and server time); only after the server accepts it are the files
+  downloaded. The server refuses the record for a non-administrator, while
+  the switch is off, on behalf of another member and for an archived run; a
+  refused export downloads nothing.
+- **Files.** In addition to the six Phase 13 files: `Recording_Metrics.csv`
+  (one row per recording with a counted section: session number, printed
+  language, a readable recording key `CODE-S1-HE-1` – never an internal or
+  Pupil Cloud identifier –, clip index by recording time, duration,
+  classification and quality status, section count, ms and count for each of
+  the seven categories, whether the session is the selected one, reference
+  images, AOI versions and source hashes); `Spread_Metrics.csv` (one row per
+  recording and reference image: edition code, image kind, sequence position,
+  spread number among the spreads, revision and the same sums; **no times**,
+  because spread segments are never joined to gaze); and
+  `Analysis_Manifest.json` (specification and manifest version, run, analysis
+  state hash and version, workspace, date, counts, every file with its hash,
+  rows and columns, the warnings and provenance – no identities, file names,
+  record or recording identifiers, times or media). `Daniel_Test_Master.csv`
+  gains `analysis_id` (`P_` followed by the participant code), a stable
+  non-numeric identifier; the hypothesis files keep `participant_id` only.
+  Missing values are empty cells and a measured zero is `0`.
+- **Backup version 8** carries the eight lists; versions 1–7 are read without
+  them.
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -1312,6 +1429,19 @@ These points were decided provisionally and should be confirmed:
     restoring an earlier interpretation should revive an approval (today it
     does); and the provisional file limits.
 
+35. **Persistent analysis runs and controlled exports (Phase 14).** Whether
+    counting saved totals without the files (status `stored`) is acceptable
+    for the final analysis or the files must always be selected again (the
+    manifest reports how many sections were verified against files); whether
+    a saved approval should also be invalidated by a change that does not
+    touch its section; the run code format; who may withdraw an approval made
+    by someone else (today every researcher); the reason-code vocabulary for
+    rejections; whether `analysis_id` (`P_` + code) is wanted in the
+    hypothesis files as well; the format of `Recording_Metrics.csv` and
+    `Spread_Metrics.csv` (per recording and per reference image, not per
+    spread segment, because segments are not joined to gaze); and who in the
+    team decides to turn the export switch on.
+
 ## מילון נתונים
 
 המילון מתאר את השדות כפי שהם מוגדרים ב-`src/models/`. ערך חסר נשמר תמיד כ-`null`
@@ -1568,3 +1698,39 @@ These points were decided provisionally and should be confirmed:
 | `order_differs_from_assignment` | סדר ההצגה שנצפה שונה מסדר האיזון שהוקצה.             |
 
 חריגה מדווחת בלבד. הנתונים שנצפו נשמרים כפי שתועדו ואינם מתוקנים או נדחים.
+
+### ריצת ניתוח – `AnalysisRun` (שלב 14)
+
+| שדה                   | סוג                        | חובה | משמעות                                                                                   |
+| --------------------- | -------------------------- | ---- | ---------------------------------------------------------------------------------------- |
+| `id`                  | מחרוזת                     | כן   | מזהה הריצה.                                                                              |
+| `code`                | מחרוזת                     | כן   | קוד הריצה, למשל `PILOT-2026-12`. ייחודי במחקר, ללא תלות באותיות.                         |
+| `durationUnit` ועוד   | יחידת זמן או `null`        | כן   | יחידות המשך, זמן ההתחלה וקובץ הסיכומים.                                                  |
+| `fixationColumns`     | שדה ← גיבוב                | כן   | SHA-256 של כותרת העמודה שמופתה לכל שדה. הכותרת עצמה אינה נשמרת.                          |
+| `cdiScoringVerified`  | בוליאני                    | כן   | אישור שהשדה "אוצר מילים" הוא הציון הגולמי של אוצר המילים ההבעתי.                          |
+| `decidedBy`, `decidedAt` | קוד חוקר/ת, מועד        | כן   | מי שינה אחרון ומתי (המועד נקבע במסד).                                                    |
+| `archivedOn`          | תאריך או `null`            | כן   | העברה לארכיון (מנהלי מחקר בלבד). ריצה אינה נמחקת.                                        |
+
+### החלטה על מקטע – `AnalysisSectionReview` (שלב 14)
+
+| שדה                                   | סוג                         | חובה | משמעות                                                                                 |
+| ------------------------------------- | --------------------------- | ---- | -------------------------------------------------------------------------------------- |
+| `sectionSha256`, `logicalSha256`      | גיבוב                       | כן   | גיבוב מפתח המקטע (כולל הקובץ) ושל המקטע הלוגי (בלי הקובץ).                             |
+| `decision`                            | `approved`/`rejected`/`withdrawn` | כן | ההחלטה. ביטול אינו מחיקה.                                                         |
+| `reason`                              | קוד או `null`               | כן   | קוד הנימוק לדחייה. אין טקסט חופשי.                                                     |
+| `recordingId`, `sessionId`, `conditionId`, `printedLanguage` | מזהים | כן | ההקשר שעליו ניתנה ההחלטה.                                                     |
+| `referenceImageId`, `aoiVersionId`    | מזהים או `null`             | כן   | חובה באישור.                                                                           |
+| `totals`                              | ms ומספר לכל קטגוריה        | כן   | הסכומים המאושרים לכל אחת משבע קטגוריות המבט.                                           |
+| `contextSha256`, `configurationSha256`, `dataSha256` | גיבוב       | כן   | טביעות ההקשר, ההגדרות והנתונים. שינוי באחת מהן מבטל את תוקף האישור.                   |
+| `sourceFileSha256s`, `labelSha256s`   | גיבובים                     | כן   | קובצי המקור והתוויות שבמקטע.                                                           |
+
+### רישום ייצוא – `AnalysisExportRecord` (שלב 14)
+
+| שדה                     | סוג                 | חובה | משמעות                                                                                   |
+| ----------------------- | ------------------- | ---- | ---------------------------------------------------------------------------------------- |
+| `runId`                 | מזהה                | כן   | הריצה שממנה יוצא.                                                                        |
+| `analysisStateSha256`   | גיבוב               | כן   | מזהה מצב הניתוח. גרסת הניתוח המוצגת היא קוד הריצה ו-12 התווים הראשונים שלו.              |
+| `files`                 | שם, גיבוב, שורות    | כן   | כל קובץ שיוצא, מתוך רשימה קבועה של שמות.                                                 |
+| `warnings`              | קוד ומספר           | כן   | אזהרות על נתונים חסרים.                                                                  |
+| `childCount`, `h1Count` ועוד | מספרים         | כן   | מספר הילדים ומספר השורות בכל קובץ השערה.                                                 |
+| `exportedBy`, `exportedAt` | קוד חוקר/ת, מועד | כן   | מנהל/ת המחקר שייצא/ה, ומועד שנקבע במסד. הרשומה אינה משתנה.                               |

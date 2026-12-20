@@ -70,7 +70,6 @@ function csv(...lines: string[]): string {
   return [HEADER_LINE, ...lines].join('\r\n');
 }
 
-/** גרסאות 1–6 של הגיבוי לא הכירו את ספריית הגירויים (שלב 12). */
 /** מסיר את סביבת הניתוח (גרסה 8), שגרסאות 1–7 של הגיבוי לא הכירו. */
 function stripAnalysis(dataset: object): void {
   const record = dataset as Record<string, unknown>;
@@ -88,6 +87,7 @@ const ANALYSIS_KEYS = [
   'analysisExports',
 ] as const;
 
+/** גרסאות 1–6 של הגיבוי לא הכירו את ספריית הגירויים (שלב 12), וגם לא את סביבת הניתוח. */
 function stripStimuli(dataset: object): void {
   const record = dataset as Record<string, unknown>;
   delete record.stimulusEditions;

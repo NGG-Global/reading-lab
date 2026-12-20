@@ -306,8 +306,9 @@ number on screen and in a file can never differ.
 | `H1_Paired_T_Test.csv` | Participant eligible for H1. **Built in Phase 13:** `participant_id`, `pa_he`, `pa_en`, `pa_he_minus_en` and the four sums in ms |
 | `H2_Multiple_Regression.csv` | Participant eligible for H2. **Built in Phase 13:** `participant_id`, `pa_mean`, `cdi_expressive_vocabulary_raw`, `age_months` |
 | `H3_Binomial_Test.csv` | Participant eligible for H3. **Built in Phase 10C (demo only):** `participant_id`, `first_turn`, `hebrew_consistent` |
-| `Recording_Metrics.csv` | Recording: IDs, condition, durations and sums per AOI category, statuses |
-| `Spread_Metrics.csv` | Spread segment: recording, spread, start/end, sums per AOI category, approval |
+| `Recording_Metrics.csv` | Recording with a counted section. **Built in Phase 14:** participant code, `analysis_id`, session number, printed language, a readable recording key (`CODE-S1-HE-1`, never an internal or Pupil Cloud identifier), clip index, duration, classification and quality status, section count, ms and count per gaze category, selected session, reference images, AOI versions and source hashes |
+| `Spread_Metrics.csv` | **Built in Phase 14 per recording and reference image** (not per spread segment: segments are never joined to gaze): edition code, image kind, sequence position, spread number, revision, section count, ms and count per gaze category. No start or end times |
+| `Analysis_Manifest.json` | **Built in Phase 14:** specification and analysis version, run, analysis state hash, counts, every file with its SHA-256, rows and columns, missing-data warnings and provenance |
 | `Fixations.csv` | Fixation: recording, start, duration, AOI, reference image and AOI versions |
 | `Exclusions.csv` | Exclusion or ineligibility: participant/recording/spread, hypothesis, reason code, decided by, when. **Built in Phase 10C for H3 only (demo only):** `participant_id`, `hypothesis`, `reason_code`, `detail_codes` – without decider or time. **Phase 13** writes the same columns for H1, H2 and H3 from the analysis page |
 | `Data_Dictionary.csv` | Variable: name, label, unit, type, allowed values, missing-value meaning, source. **Built in Phase 13**, with an English and a Hebrew label and the files each variable appears in |
@@ -344,6 +345,24 @@ point and never in exponent notation, missing values as empty cells. The page
 previews every file in both workspaces; downloading follows the existing rule
 (demo only, `canExport`). No file contains recording or record identifiers,
 times, media, file names or reviewer codes. No statistical test is run.
+
+**Persistent runs and controlled exports as built in Phase 14.** An analysis
+run keeps the decisions of the preparation in the study (migration 0012):
+settings, label assignments by hash, reference confirmations, section
+decisions with their approved totals and three fingerprints (context,
+configuration, data), session choices and export records. The gaze files and
+videos are never stored. A saved approval is counted again only when its
+context and configuration still match (and, with the files selected, its data
+too); otherwise it is outdated until approved again. The six Phase 13 files
+are unchanged except for `analysis_id` (`P_` + participant code) in
+`Daniel_Test_Master.csv`; `Recording_Metrics.csv`, `Spread_Metrics.csv` and
+`Analysis_Manifest.json` are added. Downloads of single files stay demo only
+(`canExport`). In the database workspace a **controlled export**
+(`canExportAnalysis`) is offered to administrators only, while the study's
+switch `analysis_exports_enabled` is on (off by default, set by hand); the
+server records the export (scope, row counts, file hashes, analysis state and
+warnings) before any file is downloaded and refuses it otherwise. H1 and H2
+eligibility stay independent of H3. No statistical test is run.
 
 ## 7. What stays as it is until a phase changes it explicitly
 
