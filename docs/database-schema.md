@@ -77,8 +77,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
   branch in `save_study_changes`. No existing table or row changes, so no
   preflight query is needed. The geometry is coordinates and hashes only; the
   reference images stay in the browser's memory as before. Built and tested on
-  synthetic data and a local PostgreSQL only; **not yet run on the Supabase
-  project**.
+  synthetic data and a local PostgreSQL only; the project owner reported
+  running it on the Supabase project (reported on 20 December 2026).
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -891,8 +891,10 @@ create unique index recordings_pupil_cloud_recording_unique
 - **`save_study_changes`** (same signature, `SECURITY INVOKER`, same grants)
   accepts the entity `aoi_set` (create and update with the expected version;
   a stale version is `RLC01`).
-- **Deployment:** not run on the Supabase project. A configured Phase 16
-  frontend reads `aoi_sets` and cannot load the study before 0013 has run
+- **Deployment:** the project owner reported running 0013 on the Supabase
+  project on 20 December 2026; the results of the verification query and of
+  the tests there were not reported. A configured Phase 16 frontend reads
+  `aoi_sets` and cannot load the study before 0013 has run
   ([`supabase-setup.md`](supabase-setup.md), section 20).
 - Tests: `rls-tests.sql` 1700–1743.
 

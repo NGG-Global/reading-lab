@@ -204,9 +204,10 @@ permissions. On the analysis page a "השוואת AOI" card classifies the mappe
 fixation coordinates of a native Reference Image Mapper export against the
 approved version, in memory only, and compares the result with the Pupil
 Cloud assignment; it never changes the counted totals. It was developed on
-synthetic images, mocks and a local PostgreSQL only; migration 0013 **has not
-been run** on the Supabase project, and the coordinate origin of the export
-has not been verified against a genuine export. Acceptance checklist
+synthetic images, mocks and a local PostgreSQL only; the project owner
+reported running migration 0013 on the Supabase project on 20 December 2026.
+The coordinate origin of the export has not been verified against a genuine
+export. Acceptance checklist
 `docs/acceptance-phase16.md`. Read `docs/data-model.md` ("Visual AOI
 definitions") before changing it.
 
@@ -1629,10 +1630,13 @@ not reported, and the manual acceptance checklists of Phases 13B, 14 and 15
 have not been completed. Phase 16 added the AOI editor, the local AOI
 comparison and migration 0013, built on synthetic images, mocks and a local
 PostgreSQL only (`docs/supabase-setup.md`, section 20; acceptance checklist
-`docs/acceptance-phase16.md`); 0013 has **not** been run on the Supabase
-project. A configured build of Phase 16 reads `aoi_sets` and cannot load the
-study before 0013 has run. The current `rls-tests.sql` assumes all thirteen
-migrations.
+`docs/acceptance-phase16.md`). A configured build of Phase 16 reads
+`aoi_sets` and cannot load the study before 0013 has run. On 20 December 2026
+the project owner reported running 0013 on the Supabase project and instructed
+merging Phase 16 into `main`; the results of the verification query and of
+`rls-tests.sql` on the project were not reported, and the manual acceptance
+checklist of Phase 16 has not been completed. The current `rls-tests.sql`
+assumes all thirteen migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
