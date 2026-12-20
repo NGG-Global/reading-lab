@@ -343,6 +343,9 @@ describe('selecting files, folders and archives', () => {
       sha256: referenceSha('rim_he'),
       byteSize: expect.any(Number) as number,
       format: 'png',
+      // הבתים הסינתטיים אינם כותרת PNG תקינה: המידות אינן ידועות (שלב 16).
+      widthPx: null,
+      heightPx: null,
     });
   });
 

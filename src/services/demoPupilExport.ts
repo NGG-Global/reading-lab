@@ -67,6 +67,29 @@ const PATTERN: readonly [Spot, number][] = [
   ['both', 150],
 ];
 
+/**
+ * מיקום סינתטי בתמונת הייחוס (96 × 60 פיקסלים בהדגמה), לפי הצורות של התמונה הסינתטית:
+ * בעברית "שורות" מימין ו"איור" משמאל, ובאנגלית להפך (שיקוף אופקי). קיבוע אחד של "איור"
+ * נמצא על ה"שלט" שבתוך האיור, קיבוע "בשני ה-AOI" על הגבול השמאלי של אזור הטקסט, ו"מספר
+ * העמוד" בפינה המסומנת – כדי שההשוואה לסיווג המקומי (שלב 16) תראה גם הבדלים. קיבוע מחוץ
+ * לספר מקבל קואורדינטות מחוץ לתמונה.
+ */
+function demoCoordinates(spot: Spot, index: number, recordingIndex: number, language: string): [string, string] {
+  const jitter = recordingIndex % 3;
+  const spots: Record<Exclude<Spot, 'unmapped'>, [number, number]> = {
+    text: index === 0 ? [70.5, 20.25 + jitter] : [74, 29 + jitter],
+    illustration: index === 2 ? [12.5, 13 + jitter] : index === 1 ? [24, 20 + jitter] : [30.75, 25.5],
+    page_number: [10, 56],
+    both: [52, 20],
+    page: [49.5, 54],
+    off: [120, 70.5],
+  };
+  const [x, y] = spots[spot === 'unmapped' ? 'off' : spot];
+  // אנגלית: "שורות" משמאל – שיקוף של ציר x (רוחב התמונה 96).
+  const shown = language === 'english' && spot !== 'off' ? 96 - x : x;
+  return [String(shown), String(y)];
+}
+
 function entryOf(path: string, bytes: Uint8Array): PupilSourceEntry {
   return { path, size: bytes.byteLength, read: () => Promise.resolve({ ok: true, data: bytes }) };
 }
@@ -119,7 +142,7 @@ export function buildDemoPupilExport(source: StudyDataset): PupilSourceEntry[] {
         const start = clock;
         const end = start + duration * MS;
         const onImage = spot !== 'off' && spot !== 'unmapped';
-        const coordinates = spot === 'unmapped' ? ['', ''] : [String(100 + index * 7), String(60 + index * 3)];
+        const coordinates = spot === 'unmapped' ? ['', ''] : demoCoordinates(spot, index, recordingIndex, edition.printedLanguage);
         fixations.push([
           sectionId,
           recording,

@@ -8,6 +8,7 @@ import type {
   AnalysisSessionChoice,
   AnalysisSourceFile,
 } from './analysisRun';
+import type { AoiSet } from './aoi';
 import type { RecordVersions } from './changes';
 import type { ExperimentalCondition } from './condition';
 import type { H3Decision } from './h3Decision';
@@ -59,6 +60,7 @@ export interface WritableRecords {
   analysisSessionChoice: AnalysisSessionChoice;
   /** נוצר בלבד. */
   analysisExport: AnalysisExportRecord;
+  aoiSet: AoiSet;
 }
 
 export type WriteEntity = keyof WritableRecords;

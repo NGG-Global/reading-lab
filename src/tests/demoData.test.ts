@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ChildParticipant, Session } from '../models';
 import { InMemoryStudyRepository } from '../repositories';
 import { collectProtocolDeviations, deriveObservedOrder } from '../services/counterbalancing';
+import { createAoiClassifier, validateAoiGeometry } from '../services/aoiGeometry';
+import { aoiSetGeometry, aoiSetIntegrity, listAoiSets } from '../services/aoiSets';
 import { validateDataset } from '../services/datasetValidation';
 import {
   DEMO_DYAD_COUNT,
@@ -739,5 +741,70 @@ describe('synthetic stimulus library and spread timeline (Phase 12)', () => {
       expect(duration == null || segment.endMs <= duration * 1000).toBe(true);
       expect(segment.reviewerId).toMatch(/^RA-\d{2}$/);
     }
+  });
+});
+
+describe('synthetic AOI definitions (Phase 16)', () => {
+  const hebrew = dataset.stimulusEditions.find((edition) => edition.printedLanguage === 'hebrew');
+  const imageAt = (sequence: number) => {
+    const image = dataset.referenceImages.find(
+      (entry) => entry.editionId === hebrew?.id && entry.sequence === sequence && entry.revision === 1,
+    );
+    if (!image) throw new Error(`expected an image at position ${String(sequence)}`);
+    return image;
+  };
+
+  it('binds every set to its image by hash and dimensions, with a matching geometry hash', () => {
+    expect(dataset.aoiSets.length).toBeGreaterThan(0);
+    for (const set of dataset.aoiSets) {
+      const image = dataset.referenceImages.find((entry) => entry.id === set.referenceImageId) ?? null;
+      expect(aoiSetIntegrity(set, image)).toEqual([]);
+      expect(set.createdBy).toMatch(/^RA-\d{2}$/);
+    }
+  });
+
+  it('keeps an approved version next to a draft based on it, without changing the approved geometry', () => {
+    const sets = listAoiSets(dataset, imageAt(DEMO_SCENARIOS.aoiApprovedWithDraft).id);
+    expect(sets.map((set) => [set.versionNumber, set.status])).toEqual([
+      [1, 'approved'],
+      [2, 'draft'],
+    ]);
+    const [approved, draft] = sets;
+    if (!approved) throw new Error('expected an approved set');
+    expect(draft?.basedOnSetId).toBe(approved.id);
+    expect(validateAoiGeometry(aoiSetGeometry(approved)).approvable).toBe(true);
+    expect(approved.reviewedBy).not.toBe(approved.approvedBy);
+    // טקסט משולב באיור: חפיפה שהוכרעה במפורש לטובת `other_print`.
+    expect(approved.resolutions).toEqual([{ regionA: 'R2', regionB: 'R3', winner: 'R3' }]);
+  });
+
+  it('includes a draft with an unresolved overlap that cannot be approved', () => {
+    const [set] = listAoiSets(dataset, imageAt(DEMO_SCENARIOS.aoiUnresolvedOverlap).id);
+    if (!set) throw new Error('expected a draft');
+    expect(set.status).toBe('draft');
+    const report = validateAoiGeometry(aoiSetGeometry(set));
+    expect(report.savable).toBe(true);
+    expect(report.approvable).toBe(false);
+    expect(report.issues.map((issue) => issue.code)).toContain('overlap_unresolved');
+  });
+
+  it('includes a reviewed version waiting for approval', () => {
+    const [set] = listAoiSets(dataset, imageAt(DEMO_SCENARIOS.aoiReviewed).id);
+    expect(set?.status).toBe('reviewed');
+    expect(set?.reviewedBy).toMatch(/^RA-\d{2}$/);
+    expect(set?.approvedBy).toBeNull();
+  });
+
+  it('never draws the derived gaze states and leaves undrawn pixels unclassified', () => {
+    for (const set of dataset.aoiSets) {
+      for (const region of set.regions) {
+        expect(['print', 'illustration', 'other_print', 'other_page', 'ignore']).toContain(region.category);
+      }
+    }
+    const [approved] = listAoiSets(dataset, imageAt(DEMO_SCENARIOS.aoiApprovedWithDraft).id);
+    if (!approved) throw new Error('expected an approved set');
+    const classifier = createAoiClassifier(aoiSetGeometry(approved));
+    // פינה ימנית תחתונה, מחוץ לכל אזור: אינה איור.
+    expect(classifier.classify({ n: 95n, d: 1n }, { n: 51n, d: 1n })).toEqual({ kind: 'none' });
   });
 });

@@ -847,7 +847,7 @@ describe('backup version 8', () => {
 
   it('keeps every analysis record, and reads version 7 without them', () => {
     const dataset = withExport();
-    expect(BACKUP_SCHEMA_VERSION).toBe(8);
+    expect(BACKUP_SCHEMA_VERSION).toBe(9);
     const restored = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
     expect(restored).toMatchObject({ ok: true });
     for (const key of ANALYSIS_KEYS) {
@@ -863,6 +863,8 @@ describe('backup version 8', () => {
     // גרסה 7 לא הכירה את סביבת הניתוח: קובץ שכולל אותה אינו תקין.
     expect(parseBackup(JSON.stringify(v7))).toMatchObject({ ok: false, error: 'invalid_structure' });
     for (const key of ANALYSIS_KEYS) delete v7.dataset[key];
+    // גרסה 7 גם לא הכירה את הגדרות ה-AOI (גרסה 9).
+    delete v7.dataset.aoiSets;
     const older = parseBackup(JSON.stringify(v7));
     expect(older).toMatchObject({ ok: true });
     for (const key of ANALYSIS_KEYS) expect(older.ok && older.dataset[key], key).toEqual([]);

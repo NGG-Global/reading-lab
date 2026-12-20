@@ -69,7 +69,16 @@ the schema implements is described in [`data-model.md`](data-model.md).
   functions, a redefined study guard and eight entity branches in
   `save_study_changes`. No existing row is rewritten, so no preflight query is
   needed. Built and tested on synthetic data and a local PostgreSQL only;
-  **not yet run on the Supabase project**.
+  the project owner reported running it on the Supabase project (reported on
+  20 December 2026).
+- **Phase 16 adds versioned AOI geometry** (migration 0013; see
+  [below](#aoi-geometry-migration-0013)): one table (`aoi_sets`) with its
+  policies, grants, guard, succession and audit triggers, and one entity
+  branch in `save_study_changes`. No existing table or row changes, so no
+  preflight query is needed. The geometry is coordinates and hashes only; the
+  reference images stay in the browser's memory as before. Built and tested on
+  synthetic data and a local PostgreSQL only; **not yet run on the Supabase
+  project**.
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -94,7 +103,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/preflight/0010_page_turn_coding_versions.sql` | Read-only query that lists codings of a version other than 1, which would block 0010. Not a migration and not part of `setup.sql` |
 | `supabase/migrations/0011_stimulus_library_and_spread_timeline.sql` | `stimulus_editions`, `reference_images`, `spread_segments` with their RLS policies, grants, guards and audit; `save_study_changes` with the three entities |
 | `supabase/migrations/0012_persistent_analysis_and_controlled_exports.sql` | `studies.analysis_exports_enabled`; the eight `analysis_*` tables with their RLS policies, grants, guards and audit; `save_study_changes` with the eight entities |
-| `supabase/setup.sql` | The twelve migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0013_aoi_geometry.sql` | `aoi_sets` (versioned AOI geometry of a reference image revision) with its RLS policies, grants, guard, succession check and audit; `save_study_changes` with the `aoi_set` entity |
+| `supabase/setup.sql` | The thirteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -107,7 +117,8 @@ that already ran 0001–0003 needs 0004, 0005 and 0006; one that already ran
 after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 0010; one that ran 0001–0008 needs 0009 and 0010; one that ran 0001–0009 needs
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
-and 0012; one that ran 0001–0011 needs only 0012.
+and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
+needs only 0013.
 
 ## Entity-relationship diagram
 
@@ -324,6 +335,17 @@ export. Hashes, counts, codes and approved totals only. See
 `studies.analysis_exports_enabled` (boolean, `false` by default) is the
 export switch.
 
+### 24. `aoi_sets` (migration 0013)
+
+One version of the AOI geometry of one reference image revision:
+`reference_image_id`, `version_number` (1, 2, … per image), `status`
+(`draft`, `reviewed`, `approved`, `superseded`), the image binding
+(`image_sha256`, `image_width_px`, `image_height_px`, equal to the revision),
+`regions` and `resolutions` (`jsonb`), `geometry_sha256`, `based_on_set_id`,
+the members who created, edited, reviewed and approved it with the times, and
+the supersession. No image, file name, path or free text. See
+[below](#aoi-geometry-migration-0013).
+
 ## Cross-study integrity
 
 Every study-owned table has `study_id`, and every relationship between such
@@ -379,7 +401,7 @@ a viewer in another.
    `SELECT`, and `INSERT`/`UPDATE` where the role model needs them. No role has
    `DELETE` or `TRUNCATE` through the API, and nobody has a write privilege on
    `audit_log`.
-2. **Row Level Security** is enabled on all twelve tables. Every policy is
+2. **Row Level Security** is enabled on every table (twenty-five after 0013). Every policy is
    written for the `authenticated` role, and every policy requires an **active
    membership** of the study that owns the row. Update policies carry both
    `USING` and `WITH CHECK`; insert policies carry `WITH CHECK`. There is no
@@ -823,6 +845,57 @@ create unique index recordings_pupil_cloud_recording_unique
   ([`supabase-setup.md`](supabase-setup.md), section 19).
 - Tests: `rls-tests.sql` 1600–1644.
 
+## AOI geometry (migration 0013)
+
+- **No preflight.** The migration adds one table and two trigger functions
+  and redefines `save_study_changes`; no existing row is rewritten.
+- **Binding to the image.** `(study_id, reference_image_id)` references
+  `reference_images`; the stored hash, width and height must equal the
+  revision's (`23514`). A version based on another version names one of the
+  same image (`23514`).
+- **Geometry structure** (validated by `private.guard_aoi_set`,
+  `SECURITY INVOKER`): at most 300 regions; identifiers `R1`–`R9999`, unique;
+  categories `print`, `illustration`, `other_print`, `other_page`, `ignore`
+  (never `off_book` or `mapping_missing`); shapes `rectangle` (two corners,
+  top-left then bottom-right, with area) and `polygon` (3–500 vertices);
+  integer vertices inside `[0, width] × [0, height]`; the normalised points
+  equal `round(value / size, 9)`; only the known keys; resolutions name two
+  distinct regions of the version, ordered, with one of them as the winner.
+  Whether a polygon is simple, whether resolved regions really overlap,
+  cycles between resolutions and the canonical hash are checked by the
+  application before every save and again on every read
+  (`services/aoiGeometry.ts`).
+- **Transitions.** A new version is an active draft numbered after the
+  highest number of the image (`23514`). Allowed: draft → draft (edit),
+  draft → reviewed, reviewed → draft, reviewed → approved; a changed geometry
+  is always a draft. An approved version changes only to `superseded`, in the
+  same transaction as the approval of a newer version of the same image –
+  checked at commit by a deferred constraint trigger
+  (`private.check_aoi_set_succession`). The geometry of an approved or
+  superseded version never changes; an approved or superseded version is never
+  archived; an archived version never changes (`42501`). At most one approved
+  and one open (draft or reviewed, not archived) version per image, and unique
+  version numbers (partial unique indexes, `23505`).
+- **Authors and times.** For an API request the creator, editor, reviewer
+  and approver are the caller's own active membership (`42501`); the editor
+  changes only with the geometry; every time (`edited_at`, `reviewed_at`,
+  `approved_at`, `superseded_at`) is set by the database. Approval keeps the
+  review. There is no rule that the reviewer or approver differs from the
+  editor (open question).
+- **Access.** RLS enabled in the same migration; policies for
+  `authenticated` through the `private` helpers (read: members; insert and
+  update: researchers and administrators); archiving by administrators only
+  (`private.guard_archive`). `SELECT`/`INSERT`/`UPDATE`; no `DELETE`,
+  `TRUNCATE` or privilege for `anon`. Every change is written to `audit_log`
+  as column names.
+- **`save_study_changes`** (same signature, `SECURITY INVOKER`, same grants)
+  accepts the entity `aoi_set` (create and update with the expected version;
+  a stale version is `RLC01`).
+- **Deployment:** not run on the Supabase project. A configured Phase 16
+  frontend reads `aoi_sets` and cannot load the study before 0013 has run
+  ([`supabase-setup.md`](supabase-setup.md), section 20).
+- Tests: `rls-tests.sql` 1700–1743.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -858,6 +931,11 @@ The read path is implemented in `src/repositories/supabaseRows.ts`
 | `AnalysisRun`, `AnalysisSourceFile`, `AnalysisLabelAssignment`, `AnalysisReferenceConfirmation`, `AnalysisAoiVersion`, `AnalysisSectionReview`, `AnalysisSessionChoice` | `analysis_runs`, `analysis_source_files`, `analysis_label_assignments`, `analysis_reference_confirmations`, `analysis_aoi_versions`, `analysis_section_reviews`, `analysis_session_choices` |
 | `decidedBy`, `decidedAt` of the analysis records | `decided_by_member_id` → `study_members.researcher_code`, `decided_at` (set by the database) |
 | `AnalysisSectionReview.totals` (seven categories, ms and count) | `print_ms`, `print_count`, … `unknown_ms`, `unknown_count` |
+| `AoiSet.referenceImageId`, `versionNumber`, `status` | `reference_image_id`, `version_number`, `status` |
+| `AoiSet.imageSha256`, `imageWidthPx`, `imageHeightPx` | `image_sha256`, `image_width_px`, `image_height_px` |
+| `AoiSet.regions`, `resolutions`, `geometrySha256`, `basedOnSetId` | `regions`, `resolutions` (`jsonb`), `geometry_sha256`, `based_on_set_id` |
+| `AoiSet.createdBy`, `editedBy`, `reviewedBy`, `approvedBy` | `*_by_member_id` → `study_members.researcher_code` |
+| `AoiSet.editedAt`, `reviewedAt`, `approvedAt`, `supersededAt`, `supersededBySetId` | the same columns (set by the database) |
 | `AnalysisExportRecord.exportedBy`, `exportedAt` | `exported_by_member_id` → `study_members.researcher_code`, `exported_at` (set by the database) |
 | internal `id` of every record | the row's `uuid` |
 
@@ -868,7 +946,8 @@ Rules applied when reading (Phase 7):
 - `ExperimentalCondition.storyId` is the story's catalogue `code`, not its row id.
   A condition that refers to a story that was not returned fails the load.
 - The application model knows archiving for participants, page-turn codings,
-  H3 decisions, stimulus editions, spread segments and analysis runs. Archived sessions (with
+  H3 decisions, stimulus editions, spread segments, analysis runs and AOI
+  versions. Archived sessions (with
   their conditions, recordings and codings), recordings, questionnaires and
   tasks are not loaded; archived participants, codings, decisions, editions
   and segments are loaded with `archivedOn`. A decision is loaded only for a
@@ -888,7 +967,7 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 409 tests in sixteen groups: installation
+`supabase/tests/rls-tests.sql` holds 455 tests in eighteen groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
@@ -898,7 +977,8 @@ initialisation, archive rules, server-managed columns, the extended quality
 flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
 manual classification), page-turn coding, the classification review of
 recordings, H3 observations and decisions, and the stimulus library and spread
-timeline, and persistent analysis runs with controlled exports. Each test runs with the database role and JWT
+timeline, persistent analysis runs with controlled exports, and versioned
+AOI geometry (1700–1743). Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 
@@ -990,3 +1070,9 @@ grants everything by default, which is the least favourable case.
     written by an administrator before the download and never changes; the
     list of exportable file names and the specification version are fixed in
     the migration.
+16. **AOI geometry** (0013): researchers and administrators draw, review and
+    approve; **the same member may draw, review and approve one version** (no
+    four-eyes rule is enforced); approving supersedes the previous approved
+    version of the image in the same save; an approved or superseded version
+    never changes and is never archived; archiving a draft or reviewed
+    version is reserved for administrators.

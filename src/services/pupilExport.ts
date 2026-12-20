@@ -10,6 +10,7 @@ import type {
 import { absNs, decimalToNs, nsToMs, parseIntegerNs } from '../utils/exactTime';
 import { sha256Hex } from '../utils/sha256';
 import { parseCsv, type CsvTable } from './csv';
+import { readImageDimensions } from './imageDimensions';
 import { pupilLogicalKey, sectionKeyOf, type FixationRecord } from './gazeRecords';
 import { DEFAULT_ZIP_LIMITS, extractZipEntry, readZipDirectory, type ZipIssue, type ZipLimits } from './zipArchive';
 
@@ -274,6 +275,12 @@ export interface PupilReferenceImageFile {
   sha256: string;
   byteSize: number;
   format: 'png' | 'jpeg';
+  /**
+   * מידות התמונה לפי הכותרת שבקובץ (שלב 16), לבדיקת מערכת הצירים של הקואורדינטות.
+   * `null` – הכותרת לא נקראה. הפיקסלים אינם מפוענחים ואינם נשמרים.
+   */
+  widthPx: number | null;
+  heightPx: number | null;
 }
 
 /** תיקיית העשרה אחת: הקבצים שבאו מאותה תיקייה (או נבחרו יחד). */
@@ -391,8 +398,17 @@ async function readReferenceEntry(entry: PupilSourceEntry): Promise<PupilReferen
   const read = await entry.read();
   if (!read.ok) return emptyFile(entry.path, 'reference_image', entry.size, readIssueOf(read.issue));
   const format = entry.path.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
-  // התמונה מגובבת ואינה נשמרת: הבתים אינם נשארים בזיכרון אחרי החישוב.
-  return { path: entry.path, sha256: await sha256Hex(read.data), byteSize: read.data.byteLength, format };
+  // התמונה מגובבת ואינה נשמרת: הבתים אינם נשארים בזיכרון אחרי החישוב. נשמרות רק המידות
+  // שבכותרת (שלב 16).
+  const dimensions = readImageDimensions(read.data);
+  return {
+    path: entry.path,
+    sha256: await sha256Hex(read.data),
+    byteSize: read.data.byteLength,
+    format,
+    widthPx: dimensions?.widthPx ?? null,
+    heightPx: dimensions?.heightPx ?? null,
+  };
 }
 
 /** קבצים שמשמשים לחישוב: מזוהים, ללא בעיה. */
@@ -816,6 +832,12 @@ export function analyzePupilGroup(
       onReferenceValue: null,
       labelAssignment: null,
       onBook: false,
+      // קואורדינטות בתמונת הייחוס, כטקסט מדויק (שלב 16): רק ב-Reference/Auto Image Mapper,
+      // ורק כשהקיבוע מופה אל התמונה. בהעשרות אחרות הקואורדינטות אינן בפיקסלים של התמונה.
+      referencePoint:
+        fixationFile.variant === 'reference_image' && mappingState === 'on'
+          ? { x: cell(row, columns.x), y: cell(row, columns.y) }
+          : null,
       category: null,
       quarantine,
     };

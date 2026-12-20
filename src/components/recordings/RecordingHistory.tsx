@@ -1,7 +1,7 @@
 import { RefreshCw, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useStudyData } from '../../hooks/useStudyData';
-import type { RecordHistory } from '../../models';
+import type { RecordHistory, WriteEntity } from '../../models';
 import { formatDateTime, formatNumber } from '../../utils/format';
 import { HISTORY_ACTION_LABELS, RECORDING_FIELD_LABELS } from '../../utils/labels';
 import { Button } from '../ui/Button';
@@ -14,6 +14,12 @@ interface RecordingHistoryProps {
   recordingId: string;
   /** גרסת הרשומה המוצגת. שינוי בגרסה (שמירה או רענון) טוען את ההיסטוריה מחדש. */
   version: number | null;
+  /** סוג הרשומה. ברירת המחדל – הקלטה; משמש גם לגרסאות AOI (שלב 16). */
+  entity?: WriteEntity;
+  /** תוויות לשמות השדות שהשתנו. */
+  fieldLabels?: Readonly<Record<string, string>>;
+  /** ההודעה כשלא נרשמו שינויים בהפעלה הנוכחית. */
+  emptySessionMessage?: string;
 }
 
 /**
@@ -21,7 +27,13 @@ interface RecordingHistoryProps {
  * במסד הנתונים – יומן הביקורת, שמתעד שמות שדות בלבד (לא ערכים) ושרק מנהלי מחקר
  * רשאים לקרוא; לתפקידים אחרים מוצגת הגרסה הנוכחית בלבד.
  */
-export function RecordingHistory({ recordingId, version }: RecordingHistoryProps) {
+export function RecordingHistory({
+  recordingId,
+  version,
+  entity = 'recording',
+  fieldLabels = RECORDING_FIELD_LABELS,
+  emptySessionMessage = 'לא נרשמו שינויים בהקלטה זו בהפעלה הנוכחית.',
+}: RecordingHistoryProps) {
   const { getRecordHistory } = useStudyData();
   const [attempt, setAttempt] = useState(0);
   // התוצאה נשמרת עם מפתח הבקשה; תוצאה של בקשה קודמת מוצגת כטעינה.
@@ -32,7 +44,7 @@ export function RecordingHistory({ recordingId, version }: RecordingHistoryProps
 
   useEffect(() => {
     let isCurrent = true;
-    getRecordHistory('recording', recordingId).then(
+    getRecordHistory(entity, recordingId).then(
       (history) => {
         if (isCurrent) setResult({ key: requestKey, value: { status: 'loaded', history } });
       },
@@ -43,7 +55,7 @@ export function RecordingHistory({ recordingId, version }: RecordingHistoryProps
     return () => {
       isCurrent = false;
     };
-  }, [getRecordHistory, recordingId, requestKey]);
+  }, [getRecordHistory, entity, recordingId, requestKey]);
 
   const versionLine =
     version === null ? null : (
@@ -105,7 +117,7 @@ export function RecordingHistory({ recordingId, version }: RecordingHistoryProps
       {versionLine}
       {history.entries.length === 0 ? (
         <p className="text-sm text-ink-2">
-          {isSession ? 'לא נרשמו שינויים בהקלטה זו בהפעלה הנוכחית.' : 'לא נמצאו רשומות ביומן.'}
+          {isSession ? emptySessionMessage : 'לא נמצאו רשומות ביומן.'}
         </p>
       ) : (
         <ol className="space-y-2">
@@ -137,7 +149,7 @@ export function RecordingHistory({ recordingId, version }: RecordingHistoryProps
               {entry.fields.length > 0 ? (
                 <p className="mt-1 text-xs text-ink-2">
                   שדות שעודכנו:{' '}
-                  {entry.fields.map((field) => RECORDING_FIELD_LABELS[field] ?? field).join(', ')}
+                  {[...new Set(entry.fields.map((field) => fieldLabels[field] ?? field))].join(', ')}
                 </p>
               ) : null}
             </li>

@@ -10,8 +10,11 @@ interface ModalProps {
   title: string;
   /** שורת הסבר קצרה מתחת לכותרת. */
   description?: ReactNode;
-  /** `dialog` – חלון ממורכז; `panel` – חלונית רחבה הנפתחת מצד ימין. */
-  variant?: 'dialog' | 'panel';
+  /**
+   * `dialog` – חלון ממורכז; `panel` – חלונית רחבה הנפתחת מצד ימין; `full` – כל המסך,
+   * למשטחי עבודה גדולים (עורך ה-AOI).
+   */
+  variant?: 'dialog' | 'panel' | 'full';
   onClose: () => void;
   closeLabel?: string;
   footer?: ReactNode;
@@ -103,7 +106,9 @@ export function Modal({
           'relative flex max-h-dvh flex-col bg-surface shadow-overlay focus:outline-none',
           variant === 'dialog'
             ? 'animate-enter w-full rounded-t-xl border border-line sm:max-w-xl sm:rounded-xl'
-            : 'animate-sheet-start h-dvh w-full border-e border-line md:max-w-3xl lg:max-w-4xl',
+            : variant === 'full'
+              ? 'animate-fade h-dvh w-full'
+              : 'animate-sheet-start h-dvh w-full border-e border-line md:max-w-3xl lg:max-w-4xl',
         )}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3 md:px-5">

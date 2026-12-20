@@ -44,6 +44,7 @@ import {
   createStoryCatalogue,
   getPlannedSequence,
 } from './studyProtocol';
+import { buildDemoAoiSets } from './demoAoi';
 import { buildDemoStimuli } from './demoStimuli';
 import { assessH3 } from './h3Assessment';
 import { CURRENT_PAGE_TURN_CODING_VERSION } from './pageTurnCoding';
@@ -124,6 +125,14 @@ export const DEMO_SCENARIOS = {
   spreadRevisit: 16,
   spreadSkipped: 17,
   spreadSupersededRevision: 16,
+  /**
+   * הגדרות AOI (שלב 16), לפי המקום ברצף במהדורה העברית הראשונה (3 היא הכפולה
+   * הראשונה, שתמונתה כלולה גם בייצוא Pupil Cloud של ההדגמה): גרסה מאושרת עם טיוטה
+   * חדשה שמבוססת עליה, טיוטה עם חפיפה בין טקסט לאיור שלא הוכרעה, וגרסה נבדקת.
+   */
+  aoiApprovedWithDraft: 3,
+  aoiUnresolvedOverlap: 4,
+  aoiReviewed: 5,
 } as const;
 
 /** חלק המפגשים שהושלמו שיש להם קידוד דפדוף בנתוני ההדגמה. שרירותי. */
@@ -1295,9 +1304,18 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     analysisSectionReviews: [],
     analysisSessionChoices: [],
     analysisExports: [],
+    aoiSets: [],
   };
   return {
     ...dataset,
+    aoiSets: buildDemoAoiSets(
+      { referenceDate, stimulusEditions: dataset.stimulusEditions, referenceImages: dataset.referenceImages, idOf: code },
+      {
+        approvedWithDraft: DEMO_SCENARIOS.aoiApprovedWithDraft,
+        unresolvedOverlap: DEMO_SCENARIOS.aoiUnresolvedOverlap,
+        reviewed: DEMO_SCENARIOS.aoiReviewed,
+      },
+    ),
     h3Decisions: draftH3Decisions(
       dataset,
       referenceDate,

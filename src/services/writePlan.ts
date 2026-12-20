@@ -27,6 +27,7 @@ const ENTITY_LISTS = [
   ['analysisSectionReview', 'analysisSectionReviews'],
   ['analysisSessionChoice', 'analysisSessionChoices'],
   ['analysisExport', 'analysisExports'],
+  ['aoiSet', 'aoiSets'],
 ] as const satisfies readonly (readonly [WriteEntity, keyof DatasetChanges])[];
 
 /**

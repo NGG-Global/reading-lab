@@ -28,9 +28,11 @@ import {
   type RpcCall,
 } from './fakeSupabase';
 import {
+  aoiSet,
   h3Decision,
   observation,
   pageTurnCoding,
+  rectRegion,
   referenceImage,
   spreadSegment,
   stimulusEdition,
@@ -102,6 +104,7 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     analysis_section_reviews: [] as Row[],
     analysis_session_choices: [] as Row[],
     analysis_exports: [] as Row[],
+    aoi_sets: [] as Row[],
   };
 }
 
@@ -125,6 +128,7 @@ const TABLE_OF: Record<string, string> = {
   analysis_section_review: 'analysis_section_reviews',
   analysis_session_choice: 'analysis_session_choices',
   analysis_export: 'analysis_exports',
+  aoi_set: 'aoi_sets',
 };
 
 /** מועד השרת: כמו מיגרציה 0010, זמן הסקירה וזמן ההכרעה נקבעים בשרת ואינם נשלחים. */
@@ -141,11 +145,23 @@ const SERVER_TIME_COLUMN: Record<string, string> = {
   analysis_section_review: 'decided_at',
   analysis_session_choice: 'decided_at',
   analysis_export: 'exported_at',
+  aoi_set: 'edited_at',
 };
 
 /** ערכים שהשרת קובע ואינם נשלחים: ציר הזמן של מקטע קבוע (מיגרציה 0011). */
 const SERVER_DEFAULTS: Record<string, Record<string, unknown>> = {
   spread_segment: { timebase: 'scene_video_ms' },
+  // גרסת AOI חדשה היא תמיד טיוטה, והמועדים נקבעים בשרת (מיגרציה 0013).
+  aoi_set: {
+    status: 'draft',
+    created_at: SERVER_NOW,
+    reviewed_by_member_id: null,
+    reviewed_at: null,
+    approved_by_member_id: null,
+    approved_at: null,
+    superseded_by_set_id: null,
+    superseded_at: null,
+  },
 };
 
 /** שרת מדומה של פונקציית השמירה: הכול או כלום, עם בדיקת גרסאות. */
@@ -830,6 +846,117 @@ describe('SupabaseStudyRepository – saving', () => {
     expect(fake.rpcCalls[2]?.args.p_operations).toEqual([
       { entity: 'stimulus_edition', kind: 'update', id: editionId, version: 1, values: { archived: true } },
     ]);
+  });
+
+  it('saves AOI geometry as coordinates and hashes only, and approves with the reviewer and approver as members', async () => {
+    const { repository, fake } = setup('admin');
+    await repository.getSnapshot();
+    const edition = stimulusEdition('RL-ED-001', { storyId: 'story_a', editionCode: 'TEST-HE-1' });
+    const image = referenceImage('RL-IMG-0001', 'RL-ED-001', 1, { sha256: 'ab'.repeat(32) });
+    const created = await repository.save([
+      { kind: 'create', entity: 'stimulusEdition', record: edition },
+      { kind: 'create', entity: 'referenceImage', record: image },
+    ]);
+    const imageId = created.createdIds['RL-IMG-0001'] ?? '';
+    const draft = aoiSet('RL-AOI-00001', { ...image, id: imageId }, {
+      regions: [rectRegion('R1', 'print', 8, 4, 56, 12, image), rectRegion('R2', 'illustration', 0, 10, 20, 40, image)],
+      resolutions: [{ regionA: 'R1', regionB: 'R2', winner: 'R1' }],
+      // מועדים מהדפדפן אינם נשלחים: השרת קובע אותם.
+      createdAt: '2030-01-01T00:00:00.000Z',
+      editedAt: '2030-01-01T00:00:00.000Z',
+    });
+    const receipt = await repository.save([{ kind: 'create', entity: 'aoiSet', record: draft }]);
+    const setId = receipt.createdIds['RL-AOI-00001'];
+    expect(fake.rpcCalls[1]?.args.p_operations).toEqual([
+      {
+        entity: 'aoi_set',
+        kind: 'create',
+        id: setId,
+        values: {
+          reference_image_id: imageId,
+          version_number: 1,
+          image_sha256: 'ab'.repeat(32),
+          image_width_px: 64,
+          image_height_px: 40,
+          based_on_set_id: null,
+          created_by_member_id: MEMBERSHIP_ID,
+          edited_by_member_id: MEMBERSHIP_ID,
+          regions: draft.regions,
+          resolutions: [{ regionA: 'R1', regionB: 'R2', winner: 'R1' }],
+          geometry_sha256: draft.geometrySha256,
+        },
+      },
+    ]);
+    const sent = JSON.stringify(fake.rpcCalls[1]?.args.p_operations);
+    for (const absent of ['created_at', 'edited_at', 'status', '2030-01-01', 'data:', 'png', 'file']) {
+      expect(sent).not.toContain(absent);
+    }
+    let snapshot = await repository.getSnapshot();
+    expect(snapshot.dataset.aoiSets).toEqual([
+      { ...draft, id: setId, createdAt: SERVER_NOW, editedAt: SERVER_NOW },
+    ]);
+
+    // סימון כנבדקת ואישור: המצב, הסוקר/ת והמאשר/ת נשלחים כחברות במחקר, ומצב הארכיון תמיד.
+    const stored = snapshot.dataset.aoiSets[0];
+    if (!stored) throw new Error('no AOI set');
+    await repository.save([
+      { kind: 'update', entity: 'aoiSet', record: { ...stored, status: 'reviewed', reviewedBy: 'RA-02' }, expectedVersion: 1 },
+    ]);
+    expect(fake.rpcCalls[2]?.args.p_operations).toEqual([
+      {
+        entity: 'aoi_set',
+        kind: 'update',
+        id: setId,
+        version: 1,
+        values: {
+          status: 'reviewed',
+          reviewed_by_member_id: 'member-02',
+          approved_by_member_id: null,
+          superseded_by_set_id: null,
+          archived: false,
+          edited_by_member_id: MEMBERSHIP_ID,
+          regions: draft.regions,
+          resolutions: draft.resolutions,
+          geometry_sha256: draft.geometrySha256,
+        },
+      },
+    ]);
+    const before = fake.calls.length;
+    await repository.save([
+      {
+        kind: 'update',
+        entity: 'aoiSet',
+        record: { ...stored, status: 'approved', reviewedBy: 'RA-02', approvedBy: 'RA-01' },
+        expectedVersion: 2,
+      },
+    ]);
+    expect(fake.rpcCalls[3]?.args.p_operations).toEqual([
+      expect.objectContaining({
+        entity: 'aoi_set',
+        kind: 'update',
+        version: 2,
+        values: expect.objectContaining({
+          status: 'approved',
+          reviewed_by_member_id: 'member-02',
+          approved_by_member_id: MEMBERSHIP_ID,
+        }) as unknown,
+      }),
+    ]);
+    const reads = fake.calls.slice(before).filter((call) => !call.single);
+    expect(reads.map((call) => call.table)).toEqual(['aoi_sets']);
+    snapshot = await repository.getSnapshot();
+    expect(snapshot.dataset.aoiSets[0]).toMatchObject({ status: 'approved', reviewedBy: 'RA-02', approvedBy: 'RA-01' });
+    expect(snapshot.versions[setId ?? '']).toBe(3);
+  });
+
+  it('rejects an AOI set by someone who is not a member, and never sends a version that is not stored', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const image = referenceImage('RL-IMG-0001', 'RL-ED-001', 1);
+    await expect(
+      repository.save([{ kind: 'create', entity: 'aoiSet', record: aoiSet('RL-AOI-00001', image, { createdBy: 'RA-99', editedBy: 'RA-99' }) }]),
+    ).rejects.toBeInstanceOf(WriteError);
+    expect(fake.rpcCalls).toHaveLength(0);
   });
 
   it('never updates a reference image, and rejects a segment by someone who is not a member', async () => {

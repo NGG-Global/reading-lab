@@ -108,6 +108,13 @@
   --dt-duration-fast: 150ms;
   --dt-duration: 200ms;
   --dt-duration-slow: 250ms;
+  /* קטגוריות של אזורי עניין בעורך ה-AOI (שלב 16). כל קטגוריה מסומנת גם בדפוס קו ובתווית,
+   * ולא בצבע בלבד. אלה אזורים משורטטים על תמונת ספר, לעולם לא נתוני מבט. */
+  --dt-aoi-print: #2f67ad;
+  --dt-aoi-illustration: #168466;
+  --dt-aoi-other-print: #7a4cb3;
+  --dt-aoi-other-page: #636e82;
+  --dt-aoi-ignore: #08132f;
 
   color-scheme: light;
 }

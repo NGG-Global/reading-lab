@@ -519,7 +519,7 @@ describe('export and backup', () => {
     expect(download.filename).toMatch(/^reading-lab-backup-\d{4}-\d{2}-\d{2}\.json$/);
     const text = new TextDecoder().decode(await download.blob.arrayBuffer());
     const backup = JSON.parse(text) as { schemaVersion: number; format: string };
-    expect(backup).toMatchObject({ format: 'reading-lab-backup', schemaVersion: 8 });
+    expect(backup).toMatchObject({ format: 'reading-lab-backup', schemaVersion: 9 });
     for (const value of SENSITIVE_VALUES) {
       expect(text).not.toContain(value);
     }

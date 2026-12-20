@@ -17,6 +17,7 @@ import type { ConditionType, Story } from './protocol';
 import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
+import type { AoiSet } from './aoi';
 import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
 import type { ResearchTask } from './task';
 
@@ -54,6 +55,8 @@ export interface StudyDataset {
   analysisSessionChoices: AnalysisSessionChoice[];
   /** רישומי ייצוא הניתוח הרשמיים. */
   analysisExports: AnalysisExportRecord[];
+  /** כל הגרסאות של הגדרות ה-AOI של תמונות הייחוס (שלב 16), כולל גרסאות שהוחלפו. */
+  aoiSets: AoiSet[];
 }
 
 /**
@@ -165,6 +168,10 @@ export type DataIssueCode =
   | 'reference_image_slot_conflict'
   /** מקטע שאינו תקין בזמנים (התחלה שלילית, או סוף שאינו אחרי ההתחלה). */
   | 'spread_segment_invalid_time'
+  /** גרסת AOI שגיבוב התמונה, מידותיה או גיבוב הגיאומטריה שלה אינם תואמים את תמונת הייחוס. */
+  | 'aoi_set_image_mismatch'
+  /** יותר מגרסה מאושרת אחת, או יותר מגרסה פתוחה אחת, של אותה תמונה; או מספר גרסה כפול. */
+  | 'aoi_set_version_conflict'
   | 'invalid_value'
   | 'inconsistent_status';
 
@@ -188,7 +195,8 @@ export type DataEntity =
   | 'analysis_aoi_version'
   | 'analysis_section_review'
   | 'analysis_session_choice'
-  | 'analysis_export';
+  | 'analysis_export'
+  | 'aoi_set';
 
 export interface DataIssue {
   code: DataIssueCode;

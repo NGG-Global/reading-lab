@@ -46,6 +46,7 @@ import { buildImportTemplate } from '../services/importTemplate';
 import { isChild, listChildren } from '../services/participants';
 import { createStoryCatalogue, STORY_IDS } from '../services/studyProtocol';
 import {
+  aoiSet,
   AS_OF,
   at,
   caregiver,
@@ -57,6 +58,7 @@ import {
   pageTurnCoding,
   questionnaire,
   recording,
+  rectRegion,
   referenceImage,
   session,
   spreadSegment,
@@ -70,10 +72,16 @@ function csv(...lines: string[]): string {
   return [HEADER_LINE, ...lines].join('\r\n');
 }
 
-/** מסיר את סביבת הניתוח (גרסה 8), שגרסאות 1–7 של הגיבוי לא הכירו. */
+/** מסיר את הגדרות ה-AOI (גרסה 9), שגרסאות 1–8 של הגיבוי לא הכירו. */
+function stripAoiSets(dataset: object): void {
+  delete (dataset as Record<string, unknown>).aoiSets;
+}
+
+/** מסיר את סביבת הניתוח (גרסה 8), שגרסאות 1–7 של הגיבוי לא הכירו, וגם את הגדרות ה-AOI. */
 function stripAnalysis(dataset: object): void {
   const record = dataset as Record<string, unknown>;
   for (const key of ANALYSIS_KEYS) delete record[key];
+  stripAoiSets(dataset);
 }
 
 const ANALYSIS_KEYS = [
@@ -1016,7 +1024,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 9, '1', '2', '3', '4', '5', '6', '7', '8', null, undefined]) {
+    for (const schemaVersion of [0, 10, '1', '2', '3', '4', '5', '6', '7', '8', '9', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1248,6 +1256,59 @@ describe('JSON backup', () => {
     expect(older.ok && [older.dataset.stimulusEditions, older.dataset.referenceImages, older.dataset.spreadSegments]).toEqual(
       [[], [], []],
     );
+  });
+
+  it('keeps AOI definitions in version 9, and reads version 8 without them', () => {
+    const image = referenceImage('IMG-1', 'ED-1', 2);
+    const approved = aoiSet('AOI-1', image, {
+      status: 'approved',
+      reviewedBy: 'RA-02',
+      approvedBy: 'RA-01',
+      regions: [rectRegion('R1', 'print', 8, 4, 56, 12, image), rectRegion('R2', 'other_print', 30, 8, 40, 20, image)],
+      resolutions: [{ regionA: 'R1', regionB: 'R2', winner: 'R2' }],
+    });
+    const dataset = datasetOf({
+      stimulusEditions: [stimulusEdition('ED-1')],
+      referenceImages: [image],
+      aoiSets: [approved, aoiSet('AOI-2', image, { versionNumber: 2, basedOnSetId: 'AOI-1', archivedOn: '2026-12-13' })],
+    });
+    const current = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(current).toMatchObject({ ok: true, issues: [] });
+    expect(current.ok && current.dataset.aoiSets).toEqual(dataset.aoiSets);
+
+    const v8 = structuredClone(createBackup(dataset, exportedAt)) as unknown as { schemaVersion: number; dataset: object };
+    v8.schemaVersion = 8;
+    // גרסה 8 לא הכירה הגדרות AOI: קובץ שכולל אותן אינו תקין.
+    expect(parseBackup(JSON.stringify(v8))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    stripAoiSets(v8.dataset);
+    const older = parseBackup(JSON.stringify(v8));
+    expect(older).toMatchObject({ ok: true });
+    expect(older.ok && older.dataset.aoiSets).toEqual([]);
+  });
+
+  it('rejects AOI geometry that could not be saved, and never carries an image or a file name', () => {
+    const image = referenceImage('IMG-1', 'ED-1', 2);
+    const base = createBackup(
+      datasetOf({ stimulusEditions: [stimulusEdition('ED-1')], referenceImages: [image], aoiSets: [aoiSet('AOI-1', image)] }),
+      exportedAt,
+    );
+    const variants: Record<string, unknown>[] = [
+      { status: 'deleted' },
+      { imageSha256: 'A'.repeat(64) },
+      { imageWidthPx: 0 },
+      { regions: [{ id: 'R1', category: 'off_book', shape: 'rectangle', points: [{ x: 0, y: 0 }, { x: 4, y: 4 }], normalized: [{ x: 0, y: 0 }, { x: 0.0625, y: 0.1 }] }] },
+      { regions: [{ id: 'R1', category: 'print', shape: 'rectangle', points: [{ x: 0, y: 0 }, { x: 70, y: 4 }], normalized: [{ x: 0, y: 0 }, { x: 1.09375, y: 0.1 }] }] },
+      { regions: [{ id: 'R1', category: 'print', shape: 'rectangle', points: [{ x: 0.5, y: 0 }, { x: 4, y: 4 }], normalized: [{ x: 0.0078125, y: 0 }, { x: 0.0625, y: 0.1 }] }] },
+      { imageDataUrl: 'data:image/png;base64,AAAA' },
+      { fileName: 'spread-01.png' },
+    ];
+    for (const change of variants) {
+      const draft = structuredClone(base) as unknown as { dataset: Record<string, Record<string, unknown>[]> };
+      const entries = draft.dataset.aoiSets;
+      if (!entries) throw new Error('missing list');
+      Object.assign(at(entries, 0), change);
+      expect(parseBackup(JSON.stringify(draft))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    }
   });
 
   it('rejects stimulus records that the database would refuse, and never carries an image or a file name', () => {

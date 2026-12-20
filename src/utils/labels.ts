@@ -1,4 +1,15 @@
 import type {
+  AoiCategory,
+  AoiFileError,
+  AoiGeometryIssueCode,
+  AoiPointOutcomeKind,
+  AoiSetIntegrityIssue,
+  AoiSetStatus,
+  AoiShape,
+  LocalAoiBasis,
+  LocalAoiOutcome,
+  LocalAoiSectionBlocker,
+  LocalAoiSkip,
   PupilFileIssue,
   PupilFileKind,
   PupilGroupIssue,
@@ -294,6 +305,8 @@ export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
   page_turn_recording_mismatch: 'קידוד דפדוף שההקלטה שלו אינה מסווגת לתנאי שקודד',
   reference_image_slot_conflict: 'גרסאות של אותה תמונת ייחוס שאינן מתיישבות זו עם זו',
   spread_segment_invalid_time: 'מקטע בציר הכפולות שזמניו אינם תקינים',
+  aoi_set_image_mismatch: 'הגדרות AOI שאינן תואמות את תמונת הייחוס שלהן',
+  aoi_set_version_conflict: 'גרסאות AOI של אותה תמונה שאינן מתיישבות זו עם זו',
   invalid_value: 'ערך שאינו תקין',
   inconsistent_status: 'סטטוסים שאינם מתיישבים זה עם זה',
 };
@@ -1338,4 +1351,147 @@ export const SECTION_SAVE_BLOCKER_LABELS: Record<SectionSaveBlocker, string> = {
 export const RUN_CODE_ISSUE_LABELS: Record<RunCodeIssue, string> = {
   run_code_invalid: 'קוד הריצה: אות או ספרה בתחילתו, ואחריהם עד 39 תווים מתוך אותיות לטיניות, ספרות, נקודה, מקף וקו תחתון.',
   run_code_duplicate: 'כבר קיימת ריצה עם קוד זה במחקר.',
+};
+
+/* ---------- אזורי עניין (AOI) על תמונות ייחוס – שלב 16 ---------- */
+
+export const AOI_CATEGORY_LABELS: Record<AoiCategory, string> = {
+  print: 'טקסט הסיפור',
+  illustration: 'איור',
+  other_print: 'טקסט בתוך איור',
+  other_page: 'שטח אחר בעמוד',
+  ignore: 'לא נספר',
+};
+
+/** הסבר קצר לכל קטגוריה, לבחירת הקטגוריה בעורך. */
+export const AOI_CATEGORY_HINTS: Record<AoiCategory, string> = {
+  print: 'טקסט הסיפור עצמו (PRINT).',
+  illustration: 'האיור (ILLUSTRATION).',
+  other_print: 'כתב שמשולב באיור: שלט, אריזה, כתב מעוטר (OTHER_PRINT).',
+  other_page: 'שטח אחר של העמוד שהצוות בחר לסמן (OTHER_PAGE).',
+  ignore: 'שטח שאינו נספר, למשל מספר עמוד (IGNORE).',
+};
+
+export const AOI_SHAPE_LABELS: Record<AoiShape, string> = {
+  rectangle: 'מלבן',
+  polygon: 'מצולע',
+};
+
+export const AOI_SET_STATUS_LABELS: Record<AoiSetStatus, string> = {
+  draft: 'טיוטה',
+  reviewed: 'נבדקה – ממתינה לאישור',
+  approved: 'מאושרת',
+  superseded: 'הוחלפה',
+};
+
+export const AOI_ISSUE_LABELS: Record<AoiGeometryIssueCode, string> = {
+  image_dimensions_invalid: 'מידות התמונה אינן תקינות.',
+  image_hash_invalid: 'גיבוב התמונה אינו תקין.',
+  too_many_regions: 'יותר מדי אזורים בגרסה אחת.',
+  region_id_invalid: 'מזהה אזור שאינו תקין.',
+  region_id_duplicate: 'אותו מזהה לשני אזורים.',
+  category_invalid: 'קטגוריה שאינה מוכרת.',
+  shape_invalid: 'צורה שאינה מוכרת.',
+  point_count_invalid: 'מספר הנקודות אינו מתאים לצורה.',
+  coordinate_not_integer: 'קואורדינטה שאינה פיקסל שלם.',
+  coordinate_out_of_bounds: 'נקודה מחוץ לתמונה.',
+  normalized_mismatch: 'הקואורדינטות המנורמלות אינן תואמות את הפיקסלים.',
+  rectangle_corners_invalid: 'פינות המלבן אינן תקינות.',
+  polygon_repeated_vertex: 'קודקוד חוזר במצולע.',
+  polygon_self_intersecting: 'המצולע חותך את עצמו.',
+  polygon_zero_area: 'למצולע אין שטח.',
+  resolution_invalid: 'הכרעה שאינה תקינה.',
+  resolution_duplicate: 'שתי הכרעות לאותו זוג אזורים.',
+  resolution_not_overlapping: 'הכרעה לזוג שאינו חופף או מאותה קטגוריה.',
+  resolution_cycle: 'ההכרעות יוצרות מעגל, ולכן אין אזור מנצח.',
+  overlap_unresolved: 'חפיפה בין קטגוריות שונות שלא הוכרעה.',
+};
+
+export const AOI_INTEGRITY_LABELS: Record<AoiSetIntegrityIssue, string> = {
+  image_hash_mismatch: 'גיבוב התמונה שנשמר עם האזורים שונה מגיבוב גרסת התמונה.',
+  image_dimensions_mismatch: 'מידות התמונה שנשמרו עם האזורים שונות ממידות גרסת התמונה.',
+  geometry_hash_mismatch: 'גיבוב הגיאומטריה אינו תואם את האזורים שנשמרו.',
+};
+
+export const AOI_POINT_OUTCOME_LABELS: Record<AoiPointOutcomeKind, string> = {
+  category: 'בתוך אזור',
+  ignored: 'בתוך אזור שאינו נספר',
+  none: 'מחוץ לכל אזור – ללא סיווג (לעולם לא איור)',
+  unresolved: 'בחפיפה שלא הוכרעה',
+  outside_image: 'מחוץ לתמונה',
+};
+
+/** שמות השדות בהיסטוריית השינויים של גרסת AOI (שמות המודל בהדגמה, שמות העמודות במסד). */
+export const AOI_SET_FIELD_LABELS: Readonly<Record<string, string>> = {
+  status: 'מצב',
+  regions: 'אזורים',
+  resolutions: 'הכרעות חפיפה',
+  geometrySha256: 'גיבוב הגיאומטריה',
+  geometry_sha256: 'גיבוב הגיאומטריה',
+  editedBy: 'עורך/ת',
+  edited_by_member_id: 'עורך/ת',
+  editedAt: 'מועד העריכה',
+  edited_at: 'מועד העריכה',
+  reviewedBy: 'בודק/ת',
+  reviewed_by_member_id: 'בודק/ת',
+  reviewedAt: 'מועד הבדיקה',
+  reviewed_at: 'מועד הבדיקה',
+  approvedBy: 'מאשר/ת',
+  approved_by_member_id: 'מאשר/ת',
+  approvedAt: 'מועד האישור',
+  approved_at: 'מועד האישור',
+  supersededBySetId: 'הוחלפה בגרסה',
+  superseded_by_set_id: 'הוחלפה בגרסה',
+  supersededAt: 'מועד ההחלפה',
+  superseded_at: 'מועד ההחלפה',
+  archivedOn: 'ארכיון',
+  archived_at: 'ארכיון',
+  archived_by: 'ארכיון',
+};
+
+export const AOI_FILE_ERROR_LABELS: Record<AoiFileError, string> = {
+  not_json: 'הקובץ אינו JSON תקין.',
+  unsupported_format: 'הקובץ אינו קובץ גיאומטריית AOI של המערכת, או שגרסת המבנה שלו אינה נתמכת.',
+  invalid_structure: 'מבנה הקובץ אינו תקין (שדה חסר, ערך שגוי או שדה שאינו מוכר).',
+  image_hash_mismatch: 'הקובץ שייך לתמונה אחרת: גיבוב התמונה שבו שונה מגיבוב גרסת התמונה הזו.',
+  image_dimensions_mismatch: 'מידות התמונה שבקובץ שונות ממידות גרסת התמונה הזו.',
+  geometry_hash_mismatch: 'גיבוב הגיאומטריה שבקובץ אינו תואם את האזורים שבו – ייתכן שהקובץ נערך.',
+  geometry_invalid: 'הגיאומטריה שבקובץ אינה תקינה לשמירה.',
+  too_large: 'הקובץ גדול מדי.',
+  not_utf8: 'קידוד הקובץ אינו UTF-8.',
+  read_failed: 'לא ניתן היה לקרוא את הקובץ.',
+};
+
+/** תוצאת הסיווג המקומי של קיבוע (שלב 16). */
+export const LOCAL_AOI_OUTCOME_LABELS: Record<LocalAoiOutcome | LocalAoiSkip, string> = {
+  print: 'טקסט הסיפור',
+  illustration: 'איור',
+  other_print: 'טקסט בתוך איור',
+  other_page: 'שטח אחר בעמוד',
+  ignored: 'אזור שאינו נספר',
+  none: 'מחוץ לכל אזור',
+  unresolved: 'חפיפה שלא הוכרעה',
+  outside_image: 'מחוץ לתמונה',
+  not_mapped: 'לא מופה אל התמונה',
+  invalid_coordinates: 'מיקום לא תקין',
+};
+
+/** הסיבה שמקטע לא סווג מקומית (שלב 16). */
+export const LOCAL_AOI_BLOCKER_LABELS: Record<LocalAoiSectionBlocker, string> = {
+  not_native_export: 'המקטע אינו מייצוא Pupil Cloud מקורי.',
+  mapper_without_image_coordinates:
+    'ההעשרה אינה Reference Image Mapper או Auto Image Mapper, ולכן הקואורדינטות אינן בפיקסלים של תמונת הייחוס.',
+  reference_not_confirmed: 'השיוך של תיקיית ההעשרה לגרסת תמונה בספרייה טרם אושר.',
+  no_approved_aoi: 'אין גרסת AOI מאושרת לגרסת התמונה שאושרה.',
+  aoi_integrity_failed: 'גרסת ה-AOI המאושרת אינה תואמת את גרסת התמונה או את גיבוב הגיאומטריה שלה.',
+  export_image_missing: 'אין בתיקיית ההעשרה תמונת ייחוס, ולכן לא ניתן לבדוק את מידותיה.',
+  export_image_dimensions_unknown: 'לא ניתן היה לקרוא את מידות תמונת הייחוס שבייצוא.',
+  dimensions_mismatch: 'מידות תמונת הייחוס שבייצוא שונות ממידות התמונה של הגדרת ה-AOI.',
+};
+
+/** הבסיס להחלת הגדרת ה-AOI על הקואורדינטות שבייצוא (שלב 16). */
+export const LOCAL_AOI_BASIS_LABELS: Record<LocalAoiBasis, string> = {
+  content: 'תמונת הייחוס בייצוא זהה בתוכנה לגרסה שבספרייה',
+  confirmed_dimensions:
+    'תמונת הייחוס בייצוא שונה בתוכנה; ההתאמה נשענת על השיוך שאושר ועל מידות זהות בלבד',
 };

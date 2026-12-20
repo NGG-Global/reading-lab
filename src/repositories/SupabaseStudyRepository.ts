@@ -407,6 +407,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       analysisSectionReviews,
       analysisSessionChoices,
       analysisExports,
+      aoiSets,
     ] = await Promise.all([
         studyResult,
         table('study_members', COLUMNS.studyMembers),
@@ -430,6 +431,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('analysis_section_reviews', COLUMNS.analysisSectionReviews),
         table('analysis_session_choices', COLUMNS.analysisSessionChoices),
         table('analysis_exports', COLUMNS.analysisExports),
+        table('aoi_sets', COLUMNS.aoiSets),
       ]);
 
     if (study.error) throw classifyDataApiError(study.error, study.status);
@@ -468,6 +470,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         analysis_section_reviews: byId(analysisSectionReviews, 'analysis_section_reviews'),
         analysis_session_choices: byId(analysisSessionChoices, 'analysis_session_choices'),
         analysis_exports: byId(analysisExports, 'analysis_exports'),
+        aoi_sets: byId(aoiSets, 'aoi_sets'),
       },
     };
     this.applyCache(cache);
@@ -499,6 +502,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         analysisSectionReviews: [...cache.tables.analysis_section_reviews.values()],
         analysisSessionChoices: [...cache.tables.analysis_session_choices.values()],
         analysisExports: [...cache.tables.analysis_exports.values()],
+        aoiSets: [...cache.tables.aoi_sets.values()],
       },
       this.today(),
     );
@@ -618,6 +622,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('analysis_section_reviews', 'id', affected.analysisSectionReviews),
       select('analysis_session_choices', 'id', affected.analysisSessionChoices),
       select('analysis_exports', 'id', affected.analysisExports),
+      select('aoi_sets', 'id', affected.aoiSets),
     ];
     const results = await Promise.all(requests);
     const cache = this.cache;

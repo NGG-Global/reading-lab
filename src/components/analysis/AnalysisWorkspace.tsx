@@ -12,6 +12,7 @@ import { GazeFindingsCard } from './GazeFindingsCard';
 import { GazeMappingCard } from './GazeMappingCard';
 import { GazeSectionsCard } from './GazeSectionsCard';
 import { GazeValuesCard } from './GazeValuesCard';
+import { LocalAoiComparisonCard } from './LocalAoiComparisonCard';
 import { PrintAttentionCard } from './PrintAttentionCard';
 import { PupilExportCard } from './PupilExportCard';
 
@@ -96,6 +97,7 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
       />
       <GazeSectionsCard dataset={dataset} analysis={analysis} saved={savedByKey} />
       <GazeFindingsCard analysis={analysis} />
+      <LocalAoiComparisonCard dataset={dataset} analysis={analysis} />
       <PrintAttentionCard analyses={analyses} />
       <AnalysisExportsCard dataset={dataset} tables={tables} controlled={controlled} />
     </div>

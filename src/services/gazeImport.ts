@@ -541,6 +541,8 @@ function readFixationRows(
       onReferenceValue,
       labelAssignment,
       onBook: category !== null && ON_BOOK_CATEGORIES.has(category),
+      // במיפוי הכללי אין עמודת מיקום: אין סיווג מקומי מול AOI.
+      referencePoint: null,
       category,
       quarantine,
     };

@@ -3,6 +3,7 @@ import type { StudyDataset } from '../models';
 import { validateDataset } from '../services/datasetValidation';
 import {
   AS_OF,
+  aoiSet,
   at,
   caregiver,
   child,
@@ -10,6 +11,7 @@ import {
   datasetOf,
   questionnaire,
   recording,
+  rectRegion,
   referenceImage,
   session,
   spreadSegment,
@@ -417,6 +419,72 @@ describe('stimulus library and spread timeline', () => {
       'reference_image:IMG-1',
       'spread_segment:SEG-1',
       'stimulus_edition:ED-1',
+    ]);
+  });
+});
+
+describe('AOI definitions', () => {
+  function withAoi(): StudyDataset {
+    const dataset = validDataset();
+    const image = referenceImage('IMG-1', 'ED-1', 2);
+    dataset.stimulusEditions.push(stimulusEdition('ED-1'));
+    dataset.referenceImages.push(image);
+    dataset.aoiSets.push(
+      aoiSet('AOI-1', image, { status: 'approved', reviewedBy: 'RA-02', approvedBy: 'RA-01' }),
+      aoiSet('AOI-2', image, { versionNumber: 2, basedOnSetId: 'AOI-1' }),
+    );
+    return dataset;
+  }
+
+  it('reports nothing for an approved version with a draft based on it', () => {
+    expect(validateDataset(withAoi())).toEqual([]);
+  });
+
+  it('reports a set bound to another image hash or size, or with a stale geometry hash, without changing it', () => {
+    const dataset = withAoi();
+    const image = at(dataset.referenceImages, 0);
+    dataset.aoiSets.push(
+      aoiSet('AOI-3', image, { versionNumber: 3, status: 'superseded', imageSha256: 'ef'.repeat(32) }),
+      aoiSet('AOI-4', image, { versionNumber: 4, status: 'superseded', imageWidthPx: 65 }),
+      aoiSet('AOI-5', image, { versionNumber: 5, status: 'superseded', geometrySha256: '00'.repeat(32) }),
+    );
+    const before = structuredClone(dataset);
+    expect(validateDataset(dataset).map((issue) => `${issue.code}:${issue.id}`)).toEqual([
+      'aoi_set_image_mismatch:AOI-3',
+      'aoi_set_image_mismatch:AOI-4',
+      // הקואורדינטות המנורמלות חושבו לרוחב 64, ואינן תואמות את הרוחב שנשמר.
+      'invalid_value:AOI-4',
+      'aoi_set_image_mismatch:AOI-5',
+    ]);
+    expect(dataset).toEqual(before);
+  });
+
+  it('reports two approved or two open versions of one image, a repeated version number and broken references', () => {
+    const dataset = withAoi();
+    const image = at(dataset.referenceImages, 0);
+    dataset.aoiSets.push(
+      aoiSet('AOI-3', image, { versionNumber: 3, status: 'approved' }),
+      aoiSet('AOI-4', image, { versionNumber: 2, status: 'reviewed', reviewedBy: 'RA-02' }),
+      aoiSet('AOI-5', referenceImage('IMG-X', 'ED-1', 9), { basedOnSetId: 'AOI-404' }),
+    );
+    expect(validateDataset(dataset).map((issue) => `${issue.code}:${issue.id}:${String(issue.detail)}`)).toEqual([
+      'missing_reference:AOI-5:referenceImageId',
+      'missing_reference:AOI-5:basedOnSetId',
+      'aoi_set_version_conflict:AOI-1:status',
+      'aoi_set_version_conflict:AOI-2:status',
+      'aoi_set_version_conflict:AOI-3:status',
+      'aoi_set_version_conflict:AOI-4:status',
+    ]);
+  });
+
+  it('reports geometry that could never be saved, such as a region outside the image', () => {
+    const dataset = withAoi();
+    const image = at(dataset.referenceImages, 0);
+    dataset.aoiSets.push(
+      aoiSet('AOI-3', image, { versionNumber: 3, status: 'superseded', regions: [rectRegion('R1', 'print', 0, 0, 65, 10, image)] }),
+    );
+    expect(validateDataset(dataset).map((issue) => `${issue.code}:${issue.id}:${String(issue.detail)}`)).toEqual([
+      'invalid_value:AOI-3:regions',
     ]);
   });
 });

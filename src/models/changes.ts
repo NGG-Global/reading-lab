@@ -8,6 +8,7 @@ import type {
   AnalysisSessionChoice,
   AnalysisSourceFile,
 } from './analysisRun';
+import type { AoiSet } from './aoi';
 import type { DataOrigin } from './common';
 import type { ExperimentalCondition } from './condition';
 import type { H3Decision } from './h3Decision';
@@ -56,6 +57,8 @@ export interface DatasetChanges {
   analysisSessionChoices?: AnalysisSessionChoice[];
   /** נוצרים בלבד: רישום ייצוא אינו משתנה. */
   analysisExports?: AnalysisExportRecord[];
+  /** גרסאות של הגדרות AOI (שלב 16). גרסה מאושרת משתנה רק למצב "הוחלפה". */
+  aoiSets?: AoiSet[];
   /**
    * הפניות להקלטה להסרה. במסד הנתונים ההפניה מועברת לארכיון ואינה נמחקת;
    * המערכת אינה מחזיקה קובצי הקלטה.

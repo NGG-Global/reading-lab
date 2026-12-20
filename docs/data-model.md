@@ -1007,6 +1007,102 @@ size and row count only.
 - **Backup version 8** carries the eight lists; versions 1–7 are read without
   them.
 
+### Visual AOI definitions (Phase 16)
+
+A researcher draws areas of interest (AOI) on a reference image revision of
+the stimulus library (`AoiSet`, `models/aoi.ts`; services
+`aoiGeometry.ts`, `aoiSets.ts`, `aoiEditor.ts`, `aoiView.ts`,
+`aoiTransfer.ts`, `localAoiComparison.ts`; editor
+`components/aoi/AoiEditorDialog.tsx`, opened from the "אזורי עניין" button
+of a slot in the edition card).
+
+- **Categories.** Five drawable categories: `print` (narrative text),
+  `illustration`, `other_print` (text embedded inside an illustration – signs,
+  packaging, decorative writing), `other_page` (another area of the page) and
+  `ignore` (an area that is never counted). `off_book` and `mapping_missing`
+  are derived gaze states and are never drawn. Nothing is filled
+  automatically: a point in no region is "outside every AOI" (`none`) and is
+  never an illustration.
+- **Shapes.** Rectangles (two opposite corners) and simple polygons (3–500
+  vertices); several disconnected regions may share a category. Region
+  identifiers are `R1`, `R2`, … and are never reused within an editing
+  session. At most 300 regions per version.
+- **Coordinates.** The pixel frame of the image: origin at the top-left
+  corner, x to the right, y downwards, the image is `[0, W] × [0, H]`.
+  Vertices are whole pixels on pixel edges (integers within the frame), so the
+  stored geometry does not depend on the browser size, the zoom level or the
+  device pixel ratio: every point drawn on screen is converted to image
+  coordinates and rounded to the nearest whole pixel (`snapToImagePixel`).
+  Each vertex is stored twice: the exact pixel and the same point normalised
+  by the image width or height, rounded half-up to 9 decimals (computed, never
+  entered; the database recomputes and compares it).
+- **Boundary rule (deterministic).** A point belongs to a region if and only
+  if the point displaced by an infinitesimal amount to the right (and an even
+  smaller amount downwards) is inside it (even–odd rule, exact rational
+  arithmetic with `bigint`). For a rectangle this is the half-open box
+  `[x0, x1) × [y0, y1)`; the image itself is `[0, W) × [0, H)`. Two regions
+  that share an edge therefore never both contain a point of that edge.
+  Fixation coordinates (decimal text) are read exactly, never through a
+  floating-point number.
+- **Overlaps.** Regions of the same category overlapping is a union.
+  Regions of different categories overlapping (positive area) need an
+  explicit resolution (`AoiOverlapResolution`: the pair and the winner in the
+  shared area); the resolutions must be acyclic. A version with an unresolved
+  overlap can be saved as a draft but cannot be reviewed or approved.
+- **Binding to the image.** A version stores the image revision's SHA-256,
+  width and height; they must equal the revision (`aoiSetIntegrity`, checked
+  on every read, in the dataset validation and by the database). It also
+  stores the SHA-256 of its canonical geometry (`aoiGeometrySha256`), which is
+  recomputed whenever the version is read; a version whose geometry no longer
+  matches is shown as such and is never edited, approved, exported or used.
+  The image itself is never stored: as in Phase 12 it stays in memory, and the
+  editor needs the images to be chosen again on the device.
+- **Versioning.** `draft` → `reviewed` → `approved` → `superseded`. Saving a
+  geometry change of a reviewed version returns it to `draft`. Approving a
+  version marks the previously approved version of the same image
+  `superseded` in the same save (the database checks this at commit). The
+  geometry of an approved or superseded version never changes; a change is a
+  new version based on it (`basedOnSetId`). At most one approved and one open
+  (draft or reviewed, not archived) version per image; version numbers are
+  sequential per image. Only a draft or reviewed version is archived
+  (administrators); nothing is deleted. The editor, reviewer and approver are
+  the signed-in member and every time is set by the database; the change
+  history is the audit log (column names only).
+- **Shared through Supabase** (migration 0013, `aoi_sets`): study-scoped, Row
+  Level Security from an active membership, writes through
+  `save_study_changes` with optimistic versions, no `DELETE`.
+- **JSON files** (`aoiTransfer.ts`, format `reading-lab-aoi`, version 1):
+  the image binding, the source version and status, the geometry hash, the
+  regions and the resolutions – no image, file name, identity or time.
+  Downloading follows `canExport` (demo only). Importing follows `canEdit`,
+  is refused for a different image hash, different dimensions, a geometry
+  hash that does not match the regions, an invalid geometry or any unknown
+  key, and only opens a new unsaved version; nothing is saved without an
+  explicit save, and not while another version is open.
+- **Local classification and comparison** (`localAoiComparison.ts`, analysis
+  page, in memory only). For each section of a native Reference/Auto Image
+  Mapper export whose folder is confirmed to a library revision with an
+  approved, intact AOI version, and whose export reference image has the same
+  pixel dimensions (read from the PNG or JPEG header only), every mapped
+  fixation (`fixation x [px]`, `fixation y [px]`, kept as text in
+  `FixationRecord.referencePoint`) is classified against the approved
+  geometry: a category, `ignored`, `none`, `unresolved` or `outside_image`;
+  unmapped fixations stay `not_mapped`. The two sources are kept apart:
+  `pupil_aoi` (the export's labels and their explicit assignment) and
+  `local_aoi` (the AOI version's identifier, number and geometry hash). The
+  report shows a matrix of Pupil category × local outcome (count and ms),
+  agreement on print / illustration / other, and the print-attention ratio of
+  each source per section. When the export image is identical in content to
+  the library revision the basis is `content`; otherwise (for example a JPEG
+  export of a PNG library image) the basis is `confirmed_dimensions` and the
+  section is marked. **The local result never changes the Pupil categories,
+  the counted sections, an approval, a saved run or an analysis file**, and
+  nothing is sent anywhere; nothing is uploaded to, or changed in, Pupil
+  Cloud. The origin of the export coordinates (top-left, y downwards) is an
+  assumption that has not been verified against a genuine export.
+- **Backup version 9** carries `aoiSets`; version 8 and earlier are read
+  without them.
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -1512,6 +1608,21 @@ These points were decided provisionally and should be confirmed:
     download was verified against the Pupil Labs documentation only, not
     against a download of the pilot.
 
+37. **Visual AOI definitions (Phase 16).** The five categories and their
+    names; whether an approved version should be required before any section
+    of that image is counted (today the local classification is for
+    comparison only and the counted totals come from the Pupil Cloud
+    assignment); whether local classification should ever replace the Pupil
+    assignment, and under which agreement threshold; the boundary rule
+    (right-then-below); whole-pixel vertices; who may approve (today every
+    researcher, also the one who drew the version); the origin and pixel-centre
+    convention of `fixation x [px]` and `fixation y [px]` (not documented by
+    Pupil Labs; assumed top-left, y downwards); whether EXIF orientation of a
+    JPEG reference image must be applied (it is not); whether a JPEG export
+    image with the same dimensions as the PNG library image may be compared
+    (`confirmed_dimensions`, marked); and the provisional limits (300 regions,
+    500 vertices, 2 MiB JSON files).
+
 ## מילון נתונים
 
 המילון מתאר את השדות כפי שהם מוגדרים ב-`src/models/`. ערך חסר נשמר תמיד כ-`null`
@@ -1735,6 +1846,23 @@ These points were decided provisionally and should be confirmed:
 
 מספר הביקור, הפערים בזמן הדפדוף והממצאים (חפיפה, זמן מעבר לאורך ההקלטה, גרסה
 שהוחלפה, מהדורה שאינה תואמת, כפולה שדולגה) מחושבים לתצוגה ואינם נשמרים.
+
+### גרסת הגדרות AOI – `AoiSet` (שלב 16)
+
+| שדה                                   | סוג                               | חובה | משמעות                                                                                         |
+| ------------------------------------- | --------------------------------- | ---- | ---------------------------------------------------------------------------------------------- |
+| `referenceImageId`                    | מזהה                              | כן   | גרסת תמונת הייחוס שעליה שורטטו האזורים.                                                        |
+| `versionNumber`                       | מספר שלם                          | כן   | מספר רץ לכל גרסת תמונה, מ-1.                                                                    |
+| `status`                              | `draft`/`reviewed`/`approved`/`superseded` | כן | מצב הגרסה. גרסה מאושרת או מוחלפת אינה משתנה.                                          |
+| `imageSha256`, `imageWidthPx`, `imageHeightPx` | גיבוב, פיקסלים           | כן   | הקשירה לתמונה: חייבים להיות זהים לגרסת התמונה.                                                  |
+| `regions`                             | רשימת אזורים                      | כן   | מזהה (`R1`…), קטגוריה, צורה, קודקודים בפיקסלים שלמים, ואותם קודקודים מנורמלים (9 ספרות).        |
+| `resolutions`                         | זוג אזורים ומנצח                  | כן   | הכרעה מפורשת בחפיפה בין קטגוריות שונות.                                                         |
+| `geometrySha256`                      | גיבוב                             | כן   | גיבוב הגיאומטריה הקנונית; נבדק מחדש בכל קריאה.                                                  |
+| `basedOnSetId`                        | מזהה או `null`                    | כן   | הגרסה שממנה הועתקה הגיאומטריה.                                                                  |
+| `createdBy`, `editedBy`, `reviewedBy`, `approvedBy` | קוד חוקר/ת או `null` | כן | מי יצר/ה, ערך/ה, בדק/ה ואישר/ה – תמיד החבר/ה המחובר/ת.                                      |
+| `createdAt`, `editedAt`, `reviewedAt`, `approvedAt` | מועד או `null`      | כן   | נקבעים במסד הנתונים.                                                                            |
+| `supersededBySetId`, `supersededAt`   | מזהה ומועד או `null`              | כן   | הגרסה שהחליפה גרסה מאושרת, ומתי.                                                                |
+| `archivedOn`                          | תאריך או `null`                   | כן   | טיוטה או גרסה נבדקת שהועברה לארכיון (מנהלים). אינה נמחקת.                                      |
 
 ### ספר סיפור – `Story`
 

@@ -1,4 +1,7 @@
 import type {
+  AoiOverlapResolution,
+  AoiRegion,
+  AoiSet,
   CaregiverParticipant,
   ChildParticipant,
   CounterbalancingOrder,
@@ -13,6 +16,7 @@ import type {
   StimulusEdition,
   StudyDataset,
 } from '../models';
+import { aoiGeometrySha256, buildRegion } from '../services/aoiGeometry';
 import { createStoryCatalogue, getPlannedSequence } from '../services/studyProtocol';
 
 /**
@@ -191,6 +195,7 @@ export function datasetOf(parts: Partial<StudyDataset> = {}): StudyDataset {
     analysisSectionReviews: [],
     analysisSessionChoices: [],
     analysisExports: [],
+    aoiSets: [],
     ...parts,
   };
 }
@@ -317,6 +322,62 @@ export function spreadSegment(
     reviewedAt: '2026-12-12T09:00:00.000Z',
     archivedOn: null,
     ...overrides,
+  };
+}
+
+/** מלבן בפיקסלים של התמונה, עם הקואורדינטות המנורמלות התואמות. */
+export function rectRegion(
+  id: string,
+  category: AoiRegion['category'],
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  image: Pick<ReferenceImage, 'widthPx' | 'heightPx'>,
+): AoiRegion {
+  return buildRegion(id, category, 'rectangle', [{ x: x0, y: y0 }, { x: x1, y: y1 }], image.widthPx, image.heightPx);
+}
+
+/**
+ * גרסת AOI (טיוטה כברירת מחדל) של תמונת ייחוס, עם גיבוב הגיאומטריה הקנוני המחושב.
+ * ברירת המחדל: מלבן טקסט אחד. גיבוב הגיאומטריה מחושב מחדש מהאזורים שנמסרו.
+ */
+export function aoiSet(
+  id: string,
+  image: ReferenceImage,
+  overrides: Partial<AoiSet> = {},
+): AoiSet {
+  const regions = overrides.regions ?? [rectRegion('R1', 'print', 8, 4, 56, 12, image)];
+  const resolutions: AoiOverlapResolution[] = overrides.resolutions ?? [];
+  const imageSha256 = overrides.imageSha256 ?? image.sha256;
+  const imageWidthPx = overrides.imageWidthPx ?? image.widthPx;
+  const imageHeightPx = overrides.imageHeightPx ?? image.heightPx;
+  return {
+    id,
+    referenceImageId: image.id,
+    versionNumber: 1,
+    status: 'draft',
+    createdBy: 'RA-01',
+    createdAt: '2026-12-12T09:00:00.000Z',
+    editedBy: 'RA-01',
+    editedAt: '2026-12-12T09:00:00.000Z',
+    reviewedBy: null,
+    reviewedAt: null,
+    approvedBy: null,
+    approvedAt: null,
+    supersededBySetId: null,
+    supersededAt: null,
+    basedOnSetId: null,
+    archivedOn: null,
+    ...overrides,
+    imageSha256,
+    imageWidthPx,
+    imageHeightPx,
+    regions,
+    resolutions,
+    geometrySha256:
+      overrides.geometrySha256 ??
+      aoiGeometrySha256({ imageSha256, imageWidthPx, imageHeightPx, regions, resolutions }),
   };
 }
 

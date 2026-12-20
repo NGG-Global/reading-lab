@@ -1,10 +1,11 @@
-import { Archive, CircleCheck, ImagePlus, TriangleAlert } from 'lucide-react';
+import { Archive, CircleCheck, ImagePlus, Shapes, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useReferenceImageStore } from '../../hooks/useReferenceImageStore';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useCapabilities } from '../../hooks/useWorkspace';
-import type { StimulusEdition, StudyDataset } from '../../models';
+import type { ReferenceImage, StimulusEdition, StudyDataset } from '../../models';
+import { aoiSummaryOfImage } from '../../services/aoiSets';
 import type { ImageSetReadResult } from '../../services/stimulusImport';
 import {
   buildEditionArchiveChanges,
@@ -16,7 +17,8 @@ import {
 import { pickVersions, withExpectedVersions } from '../../services/writePlan';
 import { toIsoDate } from '../../utils/dates';
 import { formatCount, formatNumber } from '../../utils/format';
-import { formatSlotLabel, SLOT_MATCH_LABELS, STRUCTURE_DIFFERENCE_LABELS } from '../../utils/labels';
+import { AOI_SET_STATUS_LABELS, formatSlotLabel, SLOT_MATCH_LABELS, STRUCTURE_DIFFERENCE_LABELS } from '../../utils/labels';
+import { AoiEditorDialog } from '../aoi/AoiEditorDialog';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -48,6 +50,7 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
   const [confirmRevision, setConfirmRevision] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [aoiImage, setAoiImage] = useState<{ image: ReferenceImage; label: string } | null>(null);
 
   const slots = useMemo(() => listEditionSlots(dataset, edition.id), [dataset, edition.id]);
   const imageIds = useMemo(
@@ -248,11 +251,52 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
                 )}
                 {` · ${formatCount(segmentsBySequence.get(slot.sequence) ?? 0, 'מקטע אחד', 'מקטעים')}`}
               </p>
+              {slot.revisions
+                .filter((image) => image.id === slot.current.id || aoiSummaryOfImage(dataset, image.id).versionCount > 0)
+                .reverse()
+                .map((image) => {
+                  const summary = aoiSummaryOfImage(dataset, image.id);
+                  const label = `${formatSlotLabel(slot)}, גרסת תמונה ${formatNumber(image.revision)}`;
+                  const state = summary.approved
+                    ? `${AOI_SET_STATUS_LABELS.approved} (גרסה ${formatNumber(summary.approved.versionNumber)})`
+                    : null;
+                  const open = summary.open
+                    ? `${AOI_SET_STATUS_LABELS[summary.open.status]} (גרסה ${formatNumber(summary.open.versionNumber)})`
+                    : null;
+                  return (
+                    <div key={image.id} className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        icon={<Shapes size={15} aria-hidden="true" />}
+                        aria-label={`אזורי עניין (AOI): ${label}`}
+                        onClick={() => {
+                          setAoiImage({ image, label });
+                        }}
+                      >
+                        {image.id === slot.current.id ? 'אזורי עניין' : `AOI של גרסת תמונה ${formatNumber(image.revision)}`}
+                      </Button>
+                      <span className="text-xs text-ink-2">
+                        {[state, open].filter((entry) => entry !== null).join(' · ') || 'ללא הגדרות AOI'}
+                      </span>
+                    </div>
+                  );
+                })}
             </li>
           ))}
         </ol>
       </details>
 
+      {aoiImage ? (
+        <AoiEditorDialog
+          dataset={dataset}
+          image={aoiImage.image}
+          imageLabel={aoiImage.label}
+          editionArchived={archived}
+          onClose={() => {
+            setAoiImage(null);
+          }}
+        />
+      ) : null}
       {confirmRevision ? (
         <ConfirmDialog
           title="שמירת גרסאות חדשות של תמונות"

@@ -188,6 +188,28 @@ not been tested on a genuine download**; acceptance checklist
 `docs/acceptance-phase15.md`. Read `docs/data-model.md` ("Scene video from an
 export folder") before changing it.
 
+Phase 16 adds a visual AOI editor to the stimulus library: an "אזורי עניין"
+button on every slot of an edition opens a full-screen editor
+(`components/aoi/`) over the reference image chosen on the device, with zoom
+and pan, rectangles and polygons, moving and resizing, undo and redo, deletion
+with confirmation, overlay opacity, per-category visibility, touch and pointer
+input, fit to screen and a coordinate probe. Five categories are drawable
+(`print`, `illustration`, `other_print`, `other_page`, `ignore`); overlaps
+between different categories need an explicit resolution before review. The
+geometry is whole image pixels with normalised copies and a deterministic
+boundary rule, bound to the image's SHA-256 and dimensions, and versioned
+(`draft`, `reviewed`, `approved`, `superseded`) in migration 0013
+(`aoi_sets`) and backup version 9. JSON geometry files follow the existing
+permissions. On the analysis page a "השוואת AOI" card classifies the mapped
+fixation coordinates of a native Reference Image Mapper export against the
+approved version, in memory only, and compares the result with the Pupil
+Cloud assignment; it never changes the counted totals. It was developed on
+synthetic images, mocks and a local PostgreSQL only; migration 0013 **has not
+been run** on the Supabase project, and the coordinate origin of the export
+has not been verified against a genuine export. Acceptance checklist
+`docs/acceptance-phase16.md`. Read `docs/data-model.md` ("Visual AOI
+definitions") before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -267,12 +289,17 @@ src/
                     the adjudication workspace and the decision dialog.
     stimuli/        Stimulus library (editions, image-set picker, reselection,
                     revisions) and the spread timeline panel and segment form.
+    aoi/            AOI editor (Phase 16): `AoiEditorDialog` (versions of one
+                    reference image), `AoiWorkspace`, the canvas, toolbar,
+                    region, overlap, display and version panels, the point
+                    probe and the JSON transfer card.
     analysis/       Preparation for analysis: the native Pupil Cloud export
                     card and import report, generic gaze files, column, value
                     and AOI label mapping, section review, findings, print
                     attention and eligibility, the JASP file preview and
-                    downloads, the saved run card (`AnalysisRunCard`) and the
-                    controlled export dialog (`ControlledExportDialog`).
+                    downloads, the saved run card (`AnalysisRunCard`), the
+                    controlled export dialog (`ControlledExportDialog`) and the
+                    local AOI comparison (`LocalAoiComparisonCard`, Phase 16).
     GazeImportProvider.tsx  Gaze files, native export folders and reference
                     confirmations, mapping, section reviews, session choices
                     and the CDI-III confirmation, in memory; with a run open,
@@ -306,7 +333,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase8.md`, `acceptance-phase10b1.md`,
                   `acceptance-phase10c.md`, `acceptance-phase12.md`,
                   `acceptance-phase13b.md`, `acceptance-phase14.md`,
-                  `acceptance-phase15.md`, `phase-10b2-remote-playback.md`,
+                  `acceptance-phase15.md`, `acceptance-phase16.md`,
+                  `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
                   `pupil-cloud-integration.md`,
@@ -505,6 +533,43 @@ The rules below are binding.
   Never count a saved approval without recomputing its context and
   configuration, never store the files, and never refresh a stored
   fingerprint automatically.
+- **Visual AOI definitions (Phase 16)** (`models/aoi.ts`,
+  `services/aoiGeometry.ts`, `aoiSets.ts`, `aoiEditor.ts`, `aoiView.ts`,
+  `aoiTransfer.ts`). Drawable categories are `print` (narrative text),
+  `illustration`, `other_print` (text inside an illustration), `other_page`
+  and `ignore`; **`off_book` and `mapping_missing` are derived gaze states and
+  are never drawn**, and nothing is filled automatically: a point in no region
+  is `none`, never an illustration. Geometry is in the image's pixel frame
+  (origin top-left, y downwards); vertices are whole pixels on pixel edges,
+  stored with a normalised copy (half-up, 9 decimals), so nothing depends on
+  the screen, zoom or device pixel ratio. **Boundary rule:** a point belongs
+  to a region if the point infinitesimally to its right (then below) is
+  inside (even–odd, exact `bigint` rationals); a rectangle is `[x0, x1) ×
+  [y0, y1)`, the image `[0, W) × [0, H)`. Same-category overlap is a union; a
+  different-category overlap needs an explicit, acyclic resolution before
+  review. A version stores the image's SHA-256, width and height and its
+  canonical geometry hash; any mismatch makes it read-only and unusable
+  (`aoiSetIntegrity`). Versions go `draft` → `reviewed` → `approved` →
+  `superseded`; a geometry change returns a version to `draft`; approving
+  supersedes the previous approved version of the image in the same save;
+  **an approved or superseded version never changes** (a change is a new
+  version, `basedOnSetId`). At most one approved and one open version per
+  image; archiving (draft or reviewed only) is for administrators; the
+  editor, reviewer and approver are the signed-in member and the times come
+  from the database. The same member may draw and approve (open question 37).
+  The reference image itself is never stored, as in Phase 12.
+- **Local AOI classification (Phase 16)** (`services/localAoiComparison.ts`,
+  in memory only). Mapped fixations of a native Reference Image Mapper
+  section (`FixationRecord.referencePoint`, exact decimal text) are classified
+  against the approved, intact AOI version of the confirmed library revision,
+  only when the export reference image has the same pixel dimensions (read
+  from its PNG or JPEG header; basis `content` on an identical hash,
+  otherwise `confirmed_dimensions`, marked). Pupil-provided (`pupil_aoi`) and
+  locally derived (`local_aoi`: version identifier, number and geometry hash)
+  assignments are kept apart and only compared. **A local result never
+  changes a Pupil category, a counted section, an approval, a saved run or
+  an analysis file**, and nothing is uploaded to or changed in Pupil Cloud.
+  The coordinate origin of the export is an unverified assumption.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -703,10 +768,20 @@ The rules below are binding.
   export is offered in the demo only. Since Phase 14 the *decisions* can be
   saved in an analysis run (explicitly, `canEdit`); the files themselves stay
   in memory only.
+- **AOI editor (Phase 16).** The editor opens only on a reference image chosen
+  in the visit and matching the version's hash and dimensions; drawing,
+  reviewing and approving follow `canEdit`, archiving follows `canArchive`;
+  the viewer sees the versions read only. Points drawn on screen are
+  converted to image pixels (`snapToImagePixel`) before anything is stored.
+  Every save goes through `useStudyData().applyChanges` with the versions it
+  started from; a conflict keeps the draft. A JSON file is downloaded only
+  with `canExport` (demo) and imported only with `canEdit`, as a new unsaved
+  version of the same image hash and dimensions.
 - The file inputs are on the import/export page (CSV and JSON backup), the
-  video and export-folder pickers of the classification queue, the image-set picker of the
-  stimulus library and the gaze-file and native-export pickers (files, ZIP,
-  folder) of the analysis page; all of them read the files in the browser.
+  video and export-folder pickers of the classification queue, the image-set
+  picker of the stimulus library, the AOI JSON picker of the AOI editor and
+  the gaze-file and native-export pickers (files, ZIP, folder) of the
+  analysis page; all of them read the files in the browser.
 - No calculated questionnaire scores, percentiles or norms. **Revised for
   Phase 13 at the project owner's request:** the analysis page (`#/analysis`)
   shows fixation sums per gaze category and section, the print-attention
@@ -803,8 +878,8 @@ backup"). The points below are binding.
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 8 (persistent analysis runs and export records);
-  version 7 is read without them, version 6 also without the stimulus library
+  current version is 9 (AOI versions); version 8 is read without them,
+  version 7 also without persistent analysis runs and export records, version 6 also without the stimulus library
   and spread timeline, version 5 also without decisions, versions 4 and 3 also
   with every recording `pending`,
   versions 2 and 1 also without codings and with `recordedAt: null`.
@@ -1412,6 +1487,28 @@ or analysis exports.
   `scenePlayback.test.tsx`, with synthetic files and no network; the bundle
   rule against file, archive and download references in
   `scripts/edge-functions.test.mjs`.
+- Visual AOI definitions (Phase 16): exact decimals, the boundary rule
+  (inside, outside, on every edge and corner of rectangles and polygons),
+  simple polygons, overlaps and resolutions, cycles, the classifier, the
+  canonical geometry hash and normalised coordinates in `aoiGeometry.test.ts`;
+  the editor reducer (drawing, moving, resizing, undo and redo, the region
+  limit) and the view transform (fit, zoom about a point, pixel snapping,
+  independence from the screen) in `aoiEditor.test.ts`; the JSON format
+  (round trip, no identities, times or images, wrong hash or dimensions,
+  edited geometry, unknown keys) in `aoiTransfer.test.ts`; local
+  classification on a synthetic 64 × 40 image with known coordinates inside,
+  outside and on boundaries, dimension reading from synthetic PNG and JPEG
+  headers, source separation, integrity, version changes and no mutation in
+  `localAoiComparison.test.ts`; the dialog (touch drawing at two zoom levels
+  with exact saved pixels, pinch zoom, polygons, resizing, overlap
+  resolution, review, approval and supersession, a wrong image hash, the
+  probe, JSON download and import, the viewer, researcher, administrator and
+  a conflict) in `aoiEditorDialog.test.tsx`; the comparison card in
+  `analysisPage.test.tsx`; the change set and read path in
+  `supabaseWrites.test.ts`; the demo scenarios in `demoData.test.ts`;
+  findings in `datasetValidation.test.ts`; backup version 9 in
+  `importExport.test.ts`; migration 0013 in `rls-tests.sql` (1700–1743).
+  Tests and browser checks use synthetic images only.
 
 ### Developing without real data
 
@@ -1470,6 +1567,7 @@ branch for review. Nothing is merged automatically.
 | 13B   | Native Pupil Cloud export import, exact nanosecond time, seven gaze categories, approval fingerprints | In review |
 | 14    | Persistent analysis runs, resumable reviews, controlled JASP exports, migration 0012, backup version 8 | In review |
 | 15    | Remote playback feasibility (infeasible), export-folder scene videos with content-verified association, player controls | In review |
+| 16    | Visual AOI editor, versioned AOI geometry, local AOI comparison, JSON geometry files, migration 0013, backup version 9 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1528,7 +1626,12 @@ files. On 20 December 2026 the project owner reported running 0012 on the
 Supabase project and instructed merging Phases 13B, 14 and 15 into `main`; the
 results of the verification query and of `rls-tests.sql` on the project were
 not reported, and the manual acceptance checklists of Phases 13B, 14 and 15
-have not been completed. The current `rls-tests.sql` assumes all twelve
+have not been completed. Phase 16 added the AOI editor, the local AOI
+comparison and migration 0013, built on synthetic images, mocks and a local
+PostgreSQL only (`docs/supabase-setup.md`, section 20; acceptance checklist
+`docs/acceptance-phase16.md`); 0013 has **not** been run on the Supabase
+project. A configured build of Phase 16 reads `aoi_sets` and cannot load the
+study before 0013 has run. The current `rls-tests.sql` assumes all thirteen
 migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
@@ -1668,6 +1771,14 @@ These were decided provisionally in Phase 1 and should be confirmed:
   duration, the confirmation asked for one section of a split recording, the
   nominal 1/30 s frame step, and the download format verified against the
   documentation only (see `docs/data-model.md`, open question 36).
+- Visual AOI definitions (Phase 16): the five categories, whether an approved
+  version should be required before a section of that image counts, whether
+  local classification should ever replace the Pupil assignment, the boundary
+  rule, whole-pixel vertices, who may approve (today also the member who
+  drew the version), the origin of the export's pixel coordinates (assumed
+  top-left, not documented), EXIF orientation, comparing a JPEG export image
+  with a PNG library image by dimensions, and the provisional limits (see
+  `docs/data-model.md`, open question 37).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

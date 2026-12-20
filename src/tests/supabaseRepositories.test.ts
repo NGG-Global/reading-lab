@@ -310,7 +310,7 @@ describe('SupabaseStudyRepository', () => {
         .flatMap((table) => [table, table])
         // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
         .concat('page_turn_codings', 'h3_decisions', 'stimulus_editions', 'reference_images', 'spread_segments')
-        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_session_choices', 'analysis_exports')
+        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_session_choices', 'analysis_exports', 'aoi_sets')
         .sort(),
     );
     for (const call of tableReads) {

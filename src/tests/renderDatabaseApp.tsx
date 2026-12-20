@@ -30,6 +30,7 @@ import {
   type StudyAccessScope,
   type Unsubscribe,
 } from '../repositories';
+import { aoiSetAuthorshipViolation } from '../repositories/aoiSetRules';
 import { child, datasetOf } from './fixtures';
 
 /*
@@ -256,6 +257,7 @@ export class FakeDatabase {
       ...dataset.stimulusEditions,
       ...dataset.spreadSegments,
       ...dataset.analysisRuns,
+      ...dataset.aoiSets,
     ]) {
       stored.set(record.id, record.archivedOn);
     }
@@ -267,7 +269,8 @@ export class FakeDatabase {
           operation.entity === 'h3Decision' ||
           operation.entity === 'stimulusEdition' ||
           operation.entity === 'spreadSegment' ||
-          operation.entity === 'analysisRun') &&
+          operation.entity === 'analysisRun' ||
+          operation.entity === 'aoiSet') &&
         stored.has(operation.record.id) &&
         (stored.get(operation.record.id) ?? null) !== operation.record.archivedOn,
     );
@@ -275,7 +278,8 @@ export class FakeDatabase {
 
   /**
    * כמו `private.guard_page_turn_review` ו-`private.guard_h3_decision` (מיגרציה 0010)
-   * ו-`private.guard_spread_segment` (מיגרציה 0011): תצפית מגרסת קידוד 2 נרשמת
+   * ו-`private.guard_spread_segment` (מיגרציה 0011) ו-`private.guard_aoi_set` (מיגרציה
+ * 0013): תצפית מגרסת קידוד 2 נרשמת
    * ומתוקנת רק בידי הסוקר/ת שלה, והכרעת H3 ומקטע בציר הכפולות נרשמים בשם המשתמש/ת
    * המחובר/ת. העברה לארכיון בלבד אינה שינוי של התצפית, ההכרעה או המקטע.
    */
@@ -287,6 +291,7 @@ export class FakeDatabase {
     const codings = new Map((dataset?.pageTurnCodings ?? []).map((coding) => [coding.id, coding]));
     const decisions = new Map((dataset?.h3Decisions ?? []).map((decision) => [decision.id, decision]));
     const segments = new Map((dataset?.spreadSegments ?? []).map((segment) => [segment.id, segment]));
+    const aoiSets = new Map((dataset?.aoiSets ?? []).map((set) => [set.id, set]));
     // סביבת הניתוח (מיגרציה 0012): כל החלטה שהשתנתה נרשמת בשם המשתמש/ת המחובר/ת.
     const analysisRecords = new Map<string, unknown>(
       [
@@ -339,6 +344,10 @@ export class FakeDatabase {
           old.endMs !== record.endMs ||
           old.reviewerId !== record.reviewerId;
         return changed && record.reviewerId !== researcherCode;
+      }
+      // גרסאות AOI (מיגרציה 0013): `private.guard_aoi_set`.
+      if (operation.entity === 'aoiSet') {
+        return aoiSetAuthorshipViolation(aoiSets.get(operation.record.id), operation.record, researcherCode);
       }
       return false;
     });

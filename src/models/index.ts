@@ -1,5 +1,6 @@
 export type * from './analysis';
 export type * from './analysisRun';
+export type * from './aoi';
 export type * from './auth';
 export type * from './changes';
 export type * from './common';

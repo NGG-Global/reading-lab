@@ -48,6 +48,7 @@ const TABLES = [
   'analysis_section_reviews',
   'analysis_session_choices',
   'analysis_exports',
+  'aoi_sets',
 ];
 
 describe('supabase/setup.sql', () => {
@@ -55,7 +56,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the twelve migrations in order, in a single transaction', () => {
+  it('contains the thirteen migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -69,6 +70,7 @@ describe('supabase/setup.sql', () => {
       '0010_h3_observations_and_decisions.sql',
       '0011_stimulus_library_and_spread_timeline.sql',
       '0012_persistent_analysis_and_controlled_exports.sql',
+      '0013_aoi_geometry.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -88,7 +90,7 @@ describe('supabase/setup.sql', () => {
 describe('database security rules', () => {
   const allCode = code(setupSql);
 
-  it('creates the requested tables, including the H3 decisions, the stimulus library and the analysis runs', () => {
+  it('creates the requested tables, including the H3 decisions, the stimulus library, the analysis runs and the AOI sets', () => {
     const created = [...allCode.matchAll(/create table public\.(\w+)/g)].map((match) => match[1]);
     expect(created.sort()).toEqual([...TABLES].sort());
   });
@@ -119,7 +121,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function; 0007, 0008, 0009, 0010, 0011 and 0012 redefine it (same name and signature).
+    // 0004 creates the function; 0007 to 0013 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];
@@ -220,6 +222,22 @@ describe('database security rules', () => {
     expect(sql).toContain('grant select, insert on table public.analysis_exports to authenticated;');
     // No statement of any migration turns the switch on.
     expect(allCode).not.toMatch(/analysis_exports_enabled\s*=\s*true/);
+  });
+
+  it('keeps no image, file name, path, URL or free text in the AOI sets (0013)', () => {
+    const migration = migrations.find((entry) => entry.name.startsWith('0013_'));
+    expect(migration).toBeDefined();
+    const sql = code(migration?.sql ?? '');
+    const table = sql.slice(sql.indexOf('create table public.aoi_sets'), sql.indexOf('alter table public.aoi_sets'));
+    const columns = [...table.matchAll(/^\s{2}(\w+) (uuid|text|integer|timestamptz|jsonb)/gm)].map((match) => match[1]);
+    expect(columns).toContain('image_sha256');
+    expect(columns).toContain('regions');
+    const forbidden = /(^|_)(data|pixels?|blob|bytes|file_?name|path|url|uri|folder|note|notes|comment|title|label)(_|$)/;
+    expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
+    // An approved version never changes; the status comes from the guard, not the request.
+    expect(sql).toMatch(/an approved AOI set does not change/);
+    expect(sql).toMatch(/create unique index aoi_sets_one_approved/);
+    expect(sql).toMatch(/deferrable initially deferred/);
   });
 });
 

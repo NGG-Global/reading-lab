@@ -5,6 +5,7 @@ import type {
   AnalysisRun,
   AnalysisSectionReview,
   AnalysisSourceFile,
+  AoiSet,
   ExperimentalCondition,
   H3Decision,
   PageTurnCoding,
@@ -32,7 +33,8 @@ import { WriteError } from './WriteError';
  * שם הישות כפי שהפונקציה במסד מכירה אותו. קידוד דפדוף נקרא במסד `page_turn_coding`
  * (מיגרציה 0008), הכרעת H3 `h3_decision` (מיגרציה 0010), וישויות ספריית הגירויים
  * `stimulus_edition`, `reference_image` ו-`spread_segment` (מיגרציה 0011), וישויות
- * סביבת הניתוח `analysis_*` (מיגרציה 0012); שאר השמות זהים לשמות במודל.
+ * סביבת הניתוח `analysis_*` (מיגרציה 0012) וגרסאות ה-AOI `aoi_set` (מיגרציה 0013); שאר
+ * השמות זהים לשמות במודל.
  */
 export type RpcEntity =
   | 'participant'
@@ -53,7 +55,8 @@ export type RpcEntity =
   | 'analysis_reference_confirmation'
   | 'analysis_section_review'
   | 'analysis_session_choice'
-  | 'analysis_export';
+  | 'analysis_export'
+  | 'aoi_set';
 
 /** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
 export interface RpcOperation {
@@ -91,6 +94,7 @@ export interface RpcChangeSet {
     analysisSectionReviews: string[];
     analysisSessionChoices: string[];
     analysisExports: string[];
+    aoiSets: string[];
   };
 }
 
@@ -379,6 +383,25 @@ export function buildRpcChangeSet(
       exported_by_member_id: exporter,
     };
   };
+  // גרסאות AOI (מיגרציה 0013). המצב, הסוקר/ת והמאשר/ת נשלחים; כל המועדים נקבעים
+  // בשרת, וגרסה חדשה היא תמיד טיוטה. נשלחות קואורדינטות, קטגוריות, מזהי אזורים
+  // וגיבובים בלבד – לעולם לא התמונה.
+  const aoiGeometryValues = (record: AoiSet) => ({
+    regions: record.regions.map((region) => ({
+      id: region.id,
+      category: region.category,
+      shape: region.shape,
+      points: region.points.map((point) => ({ x: point.x, y: point.y })),
+      normalized: region.normalized.map((point) => ({ x: point.x, y: point.y })),
+    })),
+    resolutions: record.resolutions.map((entry) => ({
+      regionA: entry.regionA,
+      regionB: entry.regionB,
+      winner: entry.winner,
+    })),
+    geometry_sha256: record.geometrySha256,
+    edited_by_member_id: decider(record.editedBy),
+  });
   const createOnly = (isCreate: boolean, id: string) => {
     if (!isCreate) throw new WriteError('invalid', id, 'This analysis record is never updated');
   };
@@ -404,6 +427,7 @@ export function buildRpcChangeSet(
     analysisSectionReviews: [],
     analysisSessionChoices: [],
     analysisExports: [],
+    aoiSets: [],
   };
 
   const rpcOperations = operations.map((operation): RpcOperation => {
@@ -612,6 +636,27 @@ export function buildRpcChangeSet(
         createOnly(isCreate, operation.record.id);
         affected.analysisExports.push(target.id);
         return { entity: 'analysis_export', ...target, values: analysisExportValues(operation.record) };
+      }
+      case 'aoiSet': {
+        const record = operation.record;
+        const values: Record<string, unknown> = aoiGeometryValues(record);
+        if (isCreate) {
+          values.reference_image_id = ref(record.referenceImageId);
+          values.version_number = record.versionNumber;
+          values.image_sha256 = record.imageSha256;
+          values.image_width_px = record.imageWidthPx;
+          values.image_height_px = record.imageHeightPx;
+          values.based_on_set_id = optionalRef(record.basedOnSetId);
+          values.created_by_member_id = decider(record.createdBy);
+        } else {
+          values.status = record.status;
+          values.reviewed_by_member_id = researcher(record.reviewedBy);
+          values.approved_by_member_id = researcher(record.approvedBy);
+          values.superseded_by_set_id = optionalRef(record.supersededBySetId);
+          values.archived = record.archivedOn !== null;
+        }
+        affected.aoiSets.push(target.id);
+        return { entity: 'aoi_set', ...target, values };
       }
     }
   });

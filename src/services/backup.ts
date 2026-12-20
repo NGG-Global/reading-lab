@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import type { BackupErrorCode, DataIssue, StudyDataset } from '../models';
 import { RECORDED_AT_PATTERN, recordedAtInstant } from '../utils/researchTime';
+import {
+  AOI_CATEGORIES,
+  AOI_REGION_ID_PATTERN,
+  MAX_AOI_REGIONS,
+  MAX_POLYGON_VERTICES,
+  validateAoiGeometry,
+} from './aoiGeometry';
 import { validateDataset } from './datasetValidation';
 import { isConsistentClassification } from './recordingClassification';
 import {
@@ -28,11 +35,14 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * שורות), שיוכי תוויות (לפי גיבוב), אישורי תמונות ייחוס, גרסאות AOI, החלטות על
  * מקטעים עם הסכומים המאושרים, בחירות מפגש ורישומי ייצוא. קובצי המבט והסרטונים אינם
  * נכללים לעולם. גרסה 7 משוחזרת עם סביבת ניתוח ריקה.
+ * גרסה 9: גרסאות של הגדרות AOI על תמונות הייחוס (שלב 16) – גיבוב התמונה, מידותיה,
+ * הקואורדינטות המדויקות והמנורמלות, ההכרעות בחפיפות והמצב. התמונות אינן נכללות.
+ * גרסה 8 משוחזרת בלי הגדרות AOI.
  * קבצים בגרסאות 1–6 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
  * ללא מועד התחלה (`null`), הקלטות עד גרסה 4 ממתינות לסיווג, קידודים עד גרסה 5 בלי
  * השדות החדשים (`null`) ובלי הכרעות H3, ועד גרסה 6 בלי ספריית גירויים – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 8;
+export const BACKUP_SCHEMA_VERSION = 9;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -571,6 +581,63 @@ const analysisExportSchema = z.strictObject({
   exportedAt: instant,
 });
 
+const aoiPointSchema = z.strictObject({
+  x: z.number().int().min(0).max(MAX_IMAGE_SIDE_PX),
+  y: z.number().int().min(0).max(MAX_IMAGE_SIDE_PX),
+});
+const normalizedPointSchema = z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+const aoiRegionSchema = z.strictObject({
+  id: z.string().regex(AOI_REGION_ID_PATTERN),
+  category: z.enum(AOI_CATEGORIES),
+  shape: z.enum(['rectangle', 'polygon']),
+  points: z.array(aoiPointSchema).min(2).max(MAX_POLYGON_VERTICES),
+  normalized: z.array(normalizedPointSchema).min(2).max(MAX_POLYGON_VERTICES),
+});
+const aoiSetSchema = z
+  .strictObject({
+    id,
+    referenceImageId: id,
+    versionNumber: z.number().int().min(1).max(9999),
+    status: z.enum(['draft', 'reviewed', 'approved', 'superseded']),
+    imageSha256: sha256,
+    imageWidthPx: z.number().int().min(1).max(MAX_IMAGE_SIDE_PX),
+    imageHeightPx: z.number().int().min(1).max(MAX_IMAGE_SIDE_PX),
+    regions: z.array(aoiRegionSchema).max(MAX_AOI_REGIONS),
+    resolutions: z
+      .array(
+        z.strictObject({
+          regionA: z.string().regex(AOI_REGION_ID_PATTERN),
+          regionB: z.string().regex(AOI_REGION_ID_PATTERN),
+          winner: z.string().regex(AOI_REGION_ID_PATTERN),
+        }),
+      )
+      .max(MAX_AOI_REGIONS * 4),
+    geometrySha256: sha256,
+    basedOnSetId: z.nullable(id),
+    createdBy: id,
+    createdAt: z.nullable(instant),
+    editedBy: id,
+    editedAt: z.nullable(instant),
+    reviewedBy: z.nullable(id),
+    reviewedAt: z.nullable(instant),
+    approvedBy: z.nullable(id),
+    approvedAt: z.nullable(instant),
+    supersededBySetId: z.nullable(id),
+    supersededAt: z.nullable(instant),
+    archivedOn: z.nullable(isoDate),
+  })
+  // הגיאומטריה תקינה במבנה, והשדות תואמים את המצב. גיבוב שאינו תואם מדווח כממצא.
+  .refine((set) => validateAoiGeometry(set).savable)
+  .refine((set) =>
+    set.status === 'draft'
+      ? set.reviewedBy === null && set.approvedBy === null && set.supersededBySetId === null
+      : set.status === 'reviewed'
+        ? set.reviewedBy !== null && set.approvedBy === null && set.supersededBySetId === null
+        : set.status === 'approved'
+          ? set.reviewedBy !== null && set.approvedBy !== null && set.supersededBySetId === null && set.archivedOn === null
+          : set.approvedBy !== null && set.supersededBySetId !== null && set.archivedOn === null,
+  );
+
 const analysisFields = {
   analysisRuns: z.array(analysisRunSchema),
   analysisSourceFiles: z.array(analysisSourceFileSchema),
@@ -582,9 +649,14 @@ const analysisFields = {
   analysisExports: z.array(analysisExportSchema),
 };
 
+/** גרסאות 1–8 אינן כוללות הגדרות AOI: בשחזור הרשימה ריקה. */
+function withoutAoiSets<T extends object>(dataset: T) {
+  return { ...dataset, aoiSets: [] as [] };
+}
+
 /** גרסאות 1–7 אינן כוללות סביבת ניתוח: בשחזור הרשימות ריקות. */
 function withoutAnalysis<T extends object>(dataset: T) {
-  return {
+  return withoutAoiSets({
     ...dataset,
     analysisRuns: [] as [],
     analysisSourceFiles: [] as [],
@@ -594,7 +666,7 @@ function withoutAnalysis<T extends object>(dataset: T) {
     analysisSectionReviews: [] as [],
     analysisSessionChoices: [] as [],
     analysisExports: [] as [],
-  };
+  });
 }
 
 /** גרסאות 1–6 אינן כוללות ספריית גירויים: בשחזור הרשימות ריקות. */
@@ -627,7 +699,23 @@ const datasetSchema = z.strictObject({
   referenceImages: z.array(referenceImageSchema),
   spreadSegments: z.array(spreadSegmentSchema),
   ...analysisFields,
+  aoiSets: z.array(aoiSetSchema),
 }) satisfies z.ZodType<StudyDataset, unknown>;
+
+/** גרסה 8: ללא הגדרות AOI. */
+const datasetSchemaV8 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchema),
+    tasks: z.array(linkedTaskSchema),
+    pageTurnCodings: z.array(pageTurnCodingSchema),
+    h3Decisions: z.array(h3DecisionSchema),
+    stimulusEditions: z.array(stimulusEditionSchema),
+    referenceImages: z.array(referenceImageSchema),
+    spreadSegments: z.array(spreadSegmentSchema),
+    ...analysisFields,
+  })
+  .transform(withoutAoiSets) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 7: ללא סביבת ניתוח. */
 const datasetSchemaV7 = z
@@ -713,6 +801,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV8 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(8),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV8,
 });
 
 const backupSchemaV7 = z.strictObject({
@@ -831,6 +926,7 @@ export function parseBackup(text: string): BackupParseResult {
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
   const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
     [BACKUP_SCHEMA_VERSION, backupSchema],
+    [8, backupSchemaV8],
     [7, backupSchemaV7],
     [6, backupSchemaV6],
     [5, backupSchemaV5],

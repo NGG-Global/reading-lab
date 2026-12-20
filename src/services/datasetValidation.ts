@@ -6,6 +6,8 @@ import type {
   StudyDataset,
 } from '../models';
 import { isIsoDate } from '../utils/dates';
+import { validateAoiGeometry } from './aoiGeometry';
+import { aoiSetGeometry, aoiSetIntegrity } from './aoiSets';
 import { isChild, listChildren } from './participants';
 import { summarizeParticipation } from './sessionConditions';
 import {
@@ -102,6 +104,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['analysis_section_review', dataset.analysisSectionReviews],
     ['analysis_session_choice', dataset.analysisSessionChoices],
     ['analysis_export', dataset.analysisExports],
+    ['aoi_set', dataset.aoiSets],
   ];
   for (const [entity, records] of collections) {
     for (const id of findDuplicates(records.map((record) => record.id))) {
@@ -470,6 +473,45 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     if (choice.sessionId !== null && !sessionsById.has(choice.sessionId)) {
       report('missing_reference', 'analysis_session_choice', choice.id, 'sessionId');
     }
+  }
+
+  // הגדרות AOI (שלב 16): קשורות לגרסת תמונה בגיבוב ובמידות; גרסה מאושרת אחת ופתוחה
+  // אחת לכל היותר לכל תמונה. הבדיקה מדווחת בלבד, כמו כל השאר.
+  const imageRecords = new Map(dataset.referenceImages.map((image) => [image.id, image]));
+  const aoiSlots = new Map<string, number>();
+  for (const set of dataset.aoiSets) {
+    const image = imageRecords.get(set.referenceImageId);
+    if (!image) {
+      report('missing_reference', 'aoi_set', set.id, 'referenceImageId');
+    } else if (aoiSetIntegrity(set, image).length > 0) {
+      report('aoi_set_image_mismatch', 'aoi_set', set.id, 'imageSha256');
+    }
+    if (!validateAoiGeometry(aoiSetGeometry(set)).savable) {
+      report('invalid_value', 'aoi_set', set.id, 'regions');
+    }
+    if (set.basedOnSetId !== null && !dataset.aoiSets.some((other) => other.id === set.basedOnSetId)) {
+      report('missing_reference', 'aoi_set', set.id, 'basedOnSetId');
+    }
+    const keys = [`${set.referenceImageId}#v${String(set.versionNumber)}`];
+    if (set.status === 'approved') keys.push(`${set.referenceImageId}#approved`);
+    if ((set.status === 'draft' || set.status === 'reviewed') && set.archivedOn === null) {
+      keys.push(`${set.referenceImageId}#open`);
+    }
+    for (const key of keys) aoiSlots.set(key, (aoiSlots.get(key) ?? 0) + 1);
+  }
+  for (const set of dataset.aoiSets) {
+    const keys = [
+      `${set.referenceImageId}#v${String(set.versionNumber)}`,
+      `${set.referenceImageId}#approved`,
+      `${set.referenceImageId}#open`,
+    ];
+    const conflicting =
+      (aoiSlots.get(keys[0] ?? '') ?? 0) > 1 ||
+      (set.status === 'approved' && (aoiSlots.get(keys[1] ?? '') ?? 0) > 1) ||
+      ((set.status === 'draft' || set.status === 'reviewed') &&
+        set.archivedOn === null &&
+        (aoiSlots.get(keys[2] ?? '') ?? 0) > 1);
+    if (conflicting) report('aoi_set_version_conflict', 'aoi_set', set.id, 'status');
   }
 
   return issues;

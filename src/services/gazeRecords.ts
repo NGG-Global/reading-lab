@@ -36,6 +36,12 @@ export interface FixationRecord {
   labelAssignment: GazeLabelAssignment | null;
   /** הקיבוע מופה אל תמונת הייחוס (על הספר). משמש לבדיקת חפיפה בין מקטעים. */
   onBook: boolean;
+  /**
+   * מיקום הקיבוע בתמונת הייחוס, כטקסט המקורי של התאים (`fixation x [px]`,
+   * `fixation y [px]`), לסיווג מקומי מול הגדרת AOI (שלב 16). רק בייצוא Reference/Auto
+   * Image Mapper ורק לקיבוע שמופה; אחרת `null`. אינו משפיע על הקטגוריה של Pupil.
+   */
+  referencePoint: { x: string; y: string } | null;
   /** קטגוריית המבט. `null` – לא נקבעה (ראו `quarantine`). */
   category: GazeCategory | null;
   quarantine: FixationQuarantineReason | null;

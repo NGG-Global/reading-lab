@@ -4,6 +4,10 @@ import type {
   AnalysisCategoryTotal,
   AnalysisExportFileName,
   AnalysisExportRecord,
+  AoiCategory,
+  AoiSet,
+  AoiSetStatus,
+  AoiShape,
   AnalysisLabelAssignment,
   AnalysisLabelKind,
   AnalysisLabelValue,
@@ -402,6 +406,8 @@ export const COLUMNS = {
   analysisSessionChoices: 'id, run_id, participant_id, session_id, decided_by_member_id, decided_at, version',
   analysisExports:
     'id, run_id, analysis_state_sha256, spec_version, file_names, file_sha256s, file_row_counts, warning_codes, warning_counts, child_count, h1_count, h2_count, h3_count, exported_by_member_id, exported_at, version',
+  aoiSets:
+    'id, reference_image_id, version_number, status, image_sha256, image_width_px, image_height_px, regions, resolutions, geometry_sha256, based_on_set_id, created_by_member_id, created_at, edited_by_member_id, edited_at, reviewed_by_member_id, reviewed_at, approved_by_member_id, approved_at, superseded_by_set_id, superseded_at, archived_at, version',
 } as const;
 
 /** הטבלאות שהאפליקציה כותבת אליהן, והעמודות שנקראות מכל אחת. */
@@ -425,6 +431,7 @@ export const WRITABLE_TABLES = {
   analysis_section_reviews: COLUMNS.analysisSectionReviews,
   analysis_session_choices: COLUMNS.analysisSessionChoices,
   analysis_exports: COLUMNS.analysisExports,
+  aoi_sets: COLUMNS.aoiSets,
 } as const;
 
 export type WritableTable = keyof typeof WRITABLE_TABLES;
@@ -450,6 +457,7 @@ export const ENTITY_TABLES = {
   analysisSectionReview: 'analysis_section_reviews',
   analysisSessionChoice: 'analysis_session_choices',
   analysisExport: 'analysis_exports',
+  aoiSet: 'aoi_sets',
 } as const satisfies Record<WriteEntity, WritableTable>;
 
 /** עמודות יומן הביקורת שהאפליקציה קוראת (ללא `details`). */
@@ -812,6 +820,56 @@ const analysisExportRow = z.object({
   version,
 });
 
+const aoiCategory = vocabulary<AoiCategory>({
+  print: true,
+  illustration: true,
+  other_print: true,
+  other_page: true,
+  ignore: true,
+});
+const aoiShape = vocabulary<AoiShape>({ rectangle: true, polygon: true });
+const aoiSetStatus = vocabulary<AoiSetStatus>({ draft: true, reviewed: true, approved: true, superseded: true });
+const aoiPoint = z.strictObject({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative() });
+const aoiNormalizedPoint = z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+
+/**
+ * גרסת AOI (מיגרציה 0013). המבנה נבדק כאן; ההתאמה לתמונה, תקינות המצולעים והגיבוב
+ * הקנוני נבדקים בכל קריאה ב-`reviewAoiSet` (services/aoiSets.ts) לפני כל שימוש.
+ */
+const aoiSetRow = z.object({
+  id,
+  reference_image_id: id,
+  version_number: z.number().int().positive(),
+  status: aoiSetStatus,
+  image_sha256: sha256,
+  image_width_px: z.number().int().positive(),
+  image_height_px: z.number().int().positive(),
+  regions: z.array(
+    z.strictObject({
+      id: z.string().regex(/^R[1-9][0-9]{0,3}$/),
+      category: aoiCategory,
+      shape: aoiShape,
+      points: z.array(aoiPoint),
+      normalized: z.array(aoiNormalizedPoint),
+    }),
+  ),
+  resolutions: z.array(z.strictObject({ regionA: z.string(), regionB: z.string(), winner: z.string() })),
+  geometry_sha256: sha256,
+  based_on_set_id: id.nullable(),
+  created_by_member_id: id,
+  created_at: timestamp,
+  edited_by_member_id: id,
+  edited_at: timestamp,
+  reviewed_by_member_id: id.nullable(),
+  reviewed_at: timestamp.nullable(),
+  approved_by_member_id: id.nullable(),
+  approved_at: timestamp.nullable(),
+  superseded_by_set_id: id.nullable(),
+  superseded_at: timestamp.nullable(),
+  archived_at: archivedOn,
+  version,
+});
+
 /** בודק את השורות מול הסכמה. כישלון – `AccessError('unexpected')`, ללא ציטוט ערכים. */
 export function parseRows<T extends z.ZodType>(schema: T, data: unknown, table: string): z.output<T>[] {
   const result = z.array(schema).safeParse(data);
@@ -845,6 +903,7 @@ export interface StudyRows {
   analysisSectionReviews: unknown;
   analysisSessionChoices: unknown;
   analysisExports: unknown;
+  aoiSets: unknown;
 }
 
 function mapParticipant(row: z.output<typeof participantRow>): Participant {
@@ -909,6 +968,8 @@ export interface MappedStudy {
  * - ספריית הגירויים (מיגרציה 0011) נטענת במלואה: מהדורות בארכיון עם `archivedOn`, וכל
  *   הגרסאות של תמונות הייחוס. מקטעי ציר הכפולות נטענים להקלטות שנטענו, ומקטע בארכיון
  *   עם `archivedOn`. `reviewerId` של מקטע הוא קוד החוקר/ת.
+ * - גרסאות ה-AOI (מיגרציה 0013) של התמונות שנטענו נטענות כולן, גם גרסאות שהוחלפו
+ *   ושהועברו לארכיון. `createdBy`, `editedBy`, `reviewedBy` ו-`approvedBy` הם קוד החוקר/ת.
  * - סביבת הניתוח (מיגרציה 0012) נטענת במלואה, וריצות בארכיון עם `archivedOn`.
  *   החלטה על מקטע של הקלטה שלא נטענה (בארכיון) נטענת גם היא: היא נשארת עדות,
  *   וההשוואה להקשר הנוכחי מסמנת אותה כלא עדכנית. `decidedBy` ו-`exportedBy` הם קוד
@@ -1296,6 +1357,46 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       exportedAt: row.exported_at,
     }));
 
+  // גרסאות AOI (מיגרציה 0013) של תמונות שנטענו, כולל גרסאות שהוחלפו או הועברו לארכיון.
+  const aoiSetRows = parseRows(aoiSetRow, rows.aoiSets, 'aoi_sets');
+  aoiSetRows.forEach(track);
+  const aoiSets: AoiSet[] = aoiSetRows
+    .filter((row) => imageIds.has(row.reference_image_id))
+    .map((row) => ({
+      id: row.id,
+      referenceImageId: row.reference_image_id,
+      versionNumber: row.version_number,
+      status: row.status,
+      imageSha256: row.image_sha256,
+      imageWidthPx: row.image_width_px,
+      imageHeightPx: row.image_height_px,
+      regions: row.regions.map((region) => ({
+        id: region.id,
+        category: region.category,
+        shape: region.shape,
+        points: region.points.map((point) => ({ x: point.x, y: point.y })),
+        normalized: region.normalized.map((point) => ({ x: point.x, y: point.y })),
+      })),
+      resolutions: row.resolutions.map((entry) => ({
+        regionA: entry.regionA,
+        regionB: entry.regionB,
+        winner: entry.winner,
+      })),
+      geometrySha256: row.geometry_sha256,
+      basedOnSetId: row.based_on_set_id,
+      createdBy: decidedBy(row.created_by_member_id),
+      createdAt: row.created_at,
+      editedBy: decidedBy(row.edited_by_member_id),
+      editedAt: row.edited_at,
+      reviewedBy: toResearcherCode(row.reviewed_by_member_id),
+      reviewedAt: row.reviewed_at,
+      approvedBy: toResearcherCode(row.approved_by_member_id),
+      approvedAt: row.approved_at,
+      supersededBySetId: row.superseded_by_set_id,
+      supersededAt: row.superseded_at,
+      archivedOn: row.archived_at,
+    }));
+
   const memberIdsByCode = new Map<string, string>();
   for (const member of memberRows) {
     if (member.researcher_code !== null) memberIdsByCode.set(member.researcher_code, member.id);
@@ -1325,6 +1426,7 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       analysisSectionReviews,
       analysisSessionChoices,
       analysisExports,
+      aoiSets,
     },
     versions,
     researcherCodes: memberRows

@@ -478,6 +478,36 @@ describe('the native Pupil Cloud export on the "הכנה לניתוח" page', ()
     expect(screen.getByRole('region', { name: 'תוויות ה-AOI של הייצוא' })).toHaveTextContent('Page number');
   });
 
+  it('compares the Pupil Cloud AOI with the approved local AOI version, for comparison only (Phase 16)', async () => {
+    const demo = generateDemoDataset({ referenceDate: '2026-12-18' });
+    const approved = demo.aoiSets.find((set) => set.status === 'approved');
+    const image = demo.referenceImages.find((entry) => entry.id === approved?.referenceImageId);
+    const edition = demo.stimulusEditions.find((entry) => entry.id === image?.editionId);
+    if (approved === undefined || image === undefined || edition === undefined) throw new Error('demo without an approved AOI set');
+    const view = renderApp({ route: '/analysis', dataset: demo });
+    await screen.findByRole('heading', { level: 2, name: 'ייצוא Pupil Cloud מקורי' });
+    await view.user.click(screen.getByRole('button', { name: 'טעינת ייצוא סינתטי להדגמה' }));
+    await screen.findByRole('region', { name: 'דוח הייבוא' });
+    await assignNativeLabel(view, 'Text', 'טקסט');
+    await assignNativeLabel(view, 'Illustration', 'איור');
+    await assignNativeLabel(view, 'Page number', 'טקסט מודפס אחר');
+
+    const card = screen.getByRole('region', { name: 'השוואת AOI: Pupil Cloud מול הגדרה מקומית' });
+    expect(card).toHaveTextContent('השיוך של תיקיית ההעשרה לגרסת תמונה בספרייה טרם אושר.');
+    expect(within(card).queryByRole('table')).not.toBeInTheDocument();
+
+    await confirmFolder(view, `demo_reference_image_mapper_${String(edition.storyId)}_${edition.editionCode}`, image.id);
+    const tables = await within(card).findAllByRole('table');
+    expect(tables).toHaveLength(2);
+    // קיבוע ש-Pupil שייך לאיור נמצא על ה"שלט": בסיווג המקומי – טקסט בתוך איור.
+    const matrix = within(card).getByRole('table', { name: /לפי השיוך של Pupil Cloud והסיווג המקומי/ });
+    expect(within(matrix).getByRole('columnheader', { name: 'טקסט בתוך איור' })).toBeInTheDocument();
+    expect(within(matrix).getByRole('rowheader', { name: 'מחוץ לספר' })).toBeInTheDocument();
+    expect(card).toHaveTextContent(`גרסה 1${approved.geometrySha256.slice(0, 12)}`);
+    // הסיווג המקומי אינו נשמר ואינו משנה את מה שנספר.
+    expect(JSON.stringify(await view.repository.getDataset())).toBe(JSON.stringify(demo));
+  });
+
   it('lets a database viewer read an export, without demo files, confirmations or approvals', async () => {
     const auth = new FakeAuthRepository();
     auth.memberships = [membershipIn(STUDY_A, { role: 'viewer' })];

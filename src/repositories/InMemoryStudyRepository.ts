@@ -15,6 +15,7 @@ import type {
   WriteEntity,
   WriteOperation,
 } from '../models';
+import { aoiSetUniquenessViolation, checkAoiSetWrite } from './aoiSetRules';
 import { applyDatasetChanges } from './applyChanges';
 import type {
   LocalStudyRepository,
@@ -43,6 +44,7 @@ const LIST_OF = {
   analysisSectionReview: 'analysisSectionReviews',
   analysisSessionChoice: 'analysisSessionChoices',
   analysisExport: 'analysisExports',
+  aoiSet: 'aoiSets',
 } as const satisfies Record<WriteEntity, keyof DatasetChanges & keyof StudyDataset>;
 
 /** רשומות שנוצרות בלבד, כמו במסד הנתונים (מיגרציה 0012). */
@@ -84,6 +86,7 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.analysisSectionReviews,
     ...dataset.analysisSessionChoices,
     ...dataset.analysisExports,
+    ...dataset.aoiSets,
   ].map((record) => record.id);
 }
 
@@ -191,6 +194,18 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
           return Promise.reject(new WriteError('conflict', id));
         }
       }
+      // גרסאות AOI: אותם כללים כמו במסד הנתונים (מיגרציה 0013).
+      if (operation.kind !== 'archive' && operation.entity === 'aoiSet') {
+        const record = operation.record;
+        const siblings = dataset.aoiSets.filter((set) => set.referenceImageId === record.referenceImageId);
+        const violation = checkAoiSetWrite(
+          dataset.aoiSets.find((set) => set.id === record.id),
+          record,
+          dataset.referenceImages.find((image) => image.id === record.referenceImageId),
+          siblings,
+        );
+        if (violation !== null) return Promise.reject(new WriteError(violation, record.id));
+      }
       if (operation.kind === 'archive') {
         changes.removedRecordingIds?.push(operation.id);
       } else {
@@ -200,7 +215,10 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
       }
     }
 
-    this.dataset = applyDatasetChanges(dataset, changes);
+    const next = applyDatasetChanges(dataset, changes);
+    const conflictingImage = aoiSetUniquenessViolation(next.aoiSets);
+    if (conflictingImage !== null) return Promise.reject(new WriteError('invalid', conflictingImage));
+    this.dataset = next;
     this.recordHistory(dataset, operations);
     for (const operation of operations) {
       if (operation.kind === 'archive') {
