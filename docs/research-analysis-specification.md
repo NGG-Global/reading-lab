@@ -13,7 +13,11 @@ print-attention ratios, H1 and H2 eligibility, and the files
 `H1_Paired_T_Test.csv`, `H2_Multiple_Regression.csv`,
 `Daniel_Test_Master.csv`, `Exclusions.csv` (all three hypotheses) and
 `Data_Dictionary.csv`, previewed on the analysis page and downloadable in the
-demo workspace only (sections 2, 3 and 6). **Everything else in this document
+demo workspace only (sections 2, 3 and 6); the import of native Pupil Cloud
+enrichment exports by their documented headers, with exact nanosecond times,
+a verified join of AOI assignments, seven gaze categories and approvals that
+lapse when their interpretation changes (Phase 13B, section 5; not yet tested
+on a genuine export). **Everything else in this document
 is not implemented**, including `Recording_Metrics.csv`, `Spread_Metrics.csv`
 and `Fixations.csv`. It is binding for the
 design of every later phase that touches fixations, annotations, derived
@@ -91,6 +95,14 @@ segments (1000, 9000) and (1000, 39000) and English (3000, 47000), in
 milliseconds of print and illustration, give `pa_he` 0.04, `pa_en` 0.06,
 `pa_mean` 0.05 and `pa_he_minus_en` −0.02 (`printAttention.test.ts`). Averaging
 the two Hebrew segments' ratios would have given 0.0625.
+
+**Native export check (Phase 13B, synthetic data only).** Synthetic files in
+the documented Reference Image Mapper and AOI formats with Hebrew print
+1,500 ms and illustration 8,500 ms (two sections) and English print 800 ms and
+illustration 9,200 ms give `pa_he` 0.15, `pa_en` 0.08, `pa_mean` 0.115 and
+`pa_he_minus_en` 0.07, while the page-number, off-page, off-book, unmapped and
+two-label fixations of the same files are kept out (`pupilExport.test.ts`, and
+on screen in `analysisPage.test.tsx`).
 
 ## 3. H2 – Language development and print attention
 
@@ -260,6 +272,26 @@ makes this section concrete:
   the book outside both AOIs are kept apart. A mapped section counts only after
   an explicit approval that names its reference image revision and AOI version.
   Details: `docs/data-model.md`, "Gaze import (Phase 13)".
+- **Native export as built (Phase 13B).** Enrichment exports (single files,
+  files selected together, ZIP archives, folders with several enrichments) are
+  recognised by the documented Pupil Labs headers only
+  (`docs/pupil-cloud-export-formats.md`); the generic mapping stays available
+  as a fallback. Timestamps are exact integers in nanoseconds (`bigint`).
+  Durations come from `fixations.csv`; `aoi_fixations.csv` is joined on
+  recording, section and fixation ID within one enrichment folder and decides
+  the category of gaze on the reference image through an explicit assignment
+  of every AOI label; `aoi_metrics.csv`, which has no section column, is
+  compared per recording and label and never added. Seven categories are kept
+  apart: print, illustration, other print, other page, off book, mapping
+  missing and unknown; an unlabelled fixation is never an illustration, and
+  absence from an export is never off-book gaze. Ambiguous assignments,
+  inconsistent durations, duplicates, unverified joins and inconsistent
+  identifiers are quarantined. The reference image of an enrichment folder is
+  suggested by content hash and counts only after an explicit confirmation.
+  Every approval records the interpretation it was given on and lapses when
+  that interpretation changes (`docs/data-model.md`, "Review integrity").
+  Compatibility with the pilot's genuine exports is **not** established until
+  the local acceptance test (`docs/acceptance-phase13b.md`) has been passed.
 - **Coding provenance:** coder ID, coding version and time for every human
   annotation; a second coding is a new record, not an overwrite.
 
@@ -331,7 +363,8 @@ times, media, file names or reviewer codes. No statistical test is run.
 
 1. Fixation import from Pupil Cloud, with AOI and reference image versions.
    Phase 13 builds a local, in-memory import of exported files with an explicit
-   mapping; a server-side import and storage are not built.
+   mapping; Phase 13B adds the native enrichment export by its documented
+   headers; a server-side import and storage are not built.
 2. Spread segmentation and approval per recording. The library of versioned
    reference images and the manual segmentation are done in Phase 12;
    approval, the timebase mapping and any use in metrics are not.
@@ -402,7 +435,10 @@ This order is a recommendation, not a decision.
     mapping and off-book gaze are recorded in them, whether repeated runs can
     carry a new enrichment identifier, and whether gaze files, mappings and
     section approvals should be stored in the database rather than held in
-    memory. See `docs/data-model.md`, open question 32.
+    memory. See `docs/data-model.md`, open question 32. Phase 13B reads the
+    documented headers natively; its remaining uncertainties (the
+    `sections.csv` columns, empty coordinates as missing mapping, tolerances,
+    repeated section IDs, the archive layout) are open question 34 there.
 15. **Session selection and provenance (Phase 13)**: the rule for choosing a
     session when a child has gaze data from more than one (today an explicit
     choice on the page, held in memory), whether the master file should carry

@@ -1,4 +1,4 @@
-import type { FixationQuarantineReason } from '../../models';
+import type { FixationQuarantineReason, GazeSectionConflict } from '../../models';
 import { listQuarantinedFixations, type GazeAnalysis } from '../../services/gazeImport';
 import { formatNumber } from '../../utils/format';
 import { FIXATION_QUARANTINE_LABELS } from '../../utils/labels';
@@ -19,15 +19,27 @@ export function GazeFindingsCard({ analysis }: { analysis: GazeAnalysis }) {
   for (const row of quarantined) {
     if (row.quarantine !== null) byReason.set(row.quarantine, (byReason.get(row.quarantine) ?? 0) + 1);
   }
-  const fileNames = new Map(analysis.files.map((file) => [file.sha256, file.displayName]));
+  const fileNames = new Map<string, string>(analysis.files.map((file) => [file.sha256, file.displayName]));
+  for (const report of analysis.pupilGroups) {
+    for (const file of report.group.files) {
+      if (file.sha256 !== null && !fileNames.has(file.sha256)) fileNames.set(file.sha256, file.path);
+    }
+  }
   const sections = analysis.sections;
+  const withConflict = (conflict: GazeSectionConflict) =>
+    sections.filter((section) => section.conflicts.includes(conflict)).length;
   const summary: [string, number][] = [
     ['שורות קיבוע שנקראו', analysis.fixations.length],
     ['שורות בהסגר', quarantined.length],
     ['מקטעים', sections.length],
     ['מקטעים שנספרים', sections.filter((section) => section.counted).length],
-    ['מקטעים בהסגר (הרצה חוזרת או חפיפה)', sections.filter((section) => section.conflicts.length > 0).length],
+    ['מקטעים בהסגר (התנגשות כלשהי)', sections.filter((section) => section.conflicts.length > 0).length],
+    ['מקטעים בהסגר: הרצה חוזרת', withConflict('repeated_run')],
+    ['מקטעים בהסגר: חפיפה', withConflict('overlapping_sections')],
+    ['מקטעים בהסגר: צירוף שלא אומת', withConflict('unverified_join')],
+    ['מקטעים בהסגר: מזהים לא עקביים', withConflict('inconsistent_identifiers')],
     ['מקטעים שממתינים לסקירה', sections.filter((section) => section.review.status === 'pending').length],
+    ['אישורים שפגו (נדרשת סקירה חוזרת)', sections.filter((section) => section.approvalOutdated).length],
     ['מקטעים שנדחו', sections.filter((section) => section.review.status === 'rejected').length],
     ['מקטעים בקובץ הסיכומים בלבד', analysis.metricsOnlySectionCount],
     ['שורות לא תקינות בקובץ הסיכומים', analysis.invalidMetricsRowCount],
@@ -91,7 +103,7 @@ export function GazeFindingsCard({ analysis }: { analysis: GazeAnalysis }) {
                 {quarantined.slice(0, SHOWN_ROWS).map((row) => (
                   <tr key={`${row.fileSha}-${String(row.line)}`}>
                     <td className="px-3 py-2">
-                      <LtrText>{fileNames.get(row.fileSha) ?? ''}</LtrText>
+                      <LtrText className="whitespace-normal break-all">{fileNames.get(row.fileSha) ?? ''}</LtrText>
                     </td>
                     <td className="px-3 py-2 tabular-nums">{formatNumber(row.line)}</td>
                     <td className="px-3 py-2">

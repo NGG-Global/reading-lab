@@ -1,6 +1,7 @@
 import { createContext } from 'react';
-import type { GazeImportSettings, GazeSectionReview } from '../models';
+import type { GazeImportSettings, GazeSectionReview, PupilReferenceConfirmation } from '../models';
 import type { AddGazeFileOutcome, GazeSourceFile } from '../services/gazeImport';
+import type { AddPupilGroupOutcome, PupilExportGroup } from '../services/pupilExport';
 
 /**
  * קובצי המבט שנבחרו במכשיר, המיפוי והסקירות – בזיכרון בלבד. דבר מכל אלה אינו נשמר
@@ -15,6 +16,16 @@ export interface GazeImportValue {
   addFile: (file: GazeSourceFile) => AddGazeFileOutcome;
   /** מסיר קובץ לפי הגיבוב, עם הסקירות של המקטעים שלו. */
   removeFile: (sha256: string) => void;
+  /** תיקיות ההעשרה של ייצוא Pupil Cloud מקורי שנקראו (שלב 13B). */
+  pupilGroups: readonly PupilExportGroup[];
+  /** מוסיף תיקיות שנקראו. תיקייה שקובץ הקיבועים שלה כבר נבחר אינה נוספת. */
+  addPupilGroups: (candidates: readonly PupilExportGroup[]) => AddPupilGroupOutcome[];
+  /** מסיר תיקייה, עם השיוך שלה לתמונת ייחוס והסקירות של המקטעים שלה. */
+  removePupilGroup: (groupId: string) => void;
+  /** השיוך המאושר של כל תיקייה לגרסת תמונת ייחוס, לפי מזהה התיקייה. */
+  referenceConfirmations: Readonly<Record<string, PupilReferenceConfirmation>>;
+  /** מאשר שיוך של תיקייה לתמונת ייחוס; `null` מבטל את האישור. */
+  confirmReference: (groupId: string, confirmation: PupilReferenceConfirmation | null) => void;
   updateSettings: (update: (current: GazeImportSettings) => GazeImportSettings) => void;
   setReviews: (update: (current: Readonly<Record<string, GazeSectionReview>>) => Record<string, GazeSectionReview>) => void;
   /** המפגש שנבחר במפורש לחישוב ה-PA של כל ילד/ה (לפי מזהה הילד/ה). */

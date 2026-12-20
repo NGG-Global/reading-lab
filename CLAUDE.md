@@ -125,6 +125,25 @@ been validated against a real export. Read `docs/data-model.md` ("Gaze
 import" and "Print attention, eligibility and analysis exports") and sections
 2, 3, 5 and 6 of `docs/research-analysis-specification.md` before changing it.
 
+Phase 13B adds native import of Pupil Cloud enrichment exports on the same
+page: a "ייצוא Pupil Cloud מקורי" card that reads single CSV files, several
+files together, ZIP archives and folders with several enrichment folders,
+recognises the documented files (`fixations.csv`, `aoi_fixations.csv`,
+`aoi_metrics.csv`, `sections.csv`, the reference image) by their full
+documented headers, and shows a Hebrew import report per folder. Timestamps
+are exact nanoseconds (`bigint`), fixations are joined to AOI rows within
+recording, section and folder, gaze has seven categories, the reference image
+of a folder is confirmed explicitly (its content hash is a suggestion only),
+and every section approval carries a fingerprint of its interpretation, so a
+changed mapping, unit, label, file, reference or AOI version outdates it until
+it is approved again. The generic mapping stays as the fallback. Everything is
+in memory; no migration, no change to export permissions. The formats were
+verified against the official Pupil Labs documentation
+(`docs/pupil-cloud-export-formats.md`), **not against a genuine export of the
+pilot**; the local acceptance guide is `docs/acceptance-phase13b.md`. Read
+`docs/data-model.md` ("Native Pupil Cloud import" and "Review integrity")
+before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -203,10 +222,13 @@ src/
                     the adjudication workspace and the decision dialog.
     stimuli/        Stimulus library (editions, image-set picker, reselection,
                     revisions) and the spread timeline panel and segment form.
-    analysis/       Preparation for analysis: gaze files, column and value
-                    mapping, section review, findings, print attention and
-                    eligibility, and the JASP file preview and downloads.
-    GazeImportProvider.tsx  Gaze files, mapping, section reviews, session choices
+    analysis/       Preparation for analysis: the native Pupil Cloud export
+                    card and import report, generic gaze files, column, value
+                    and AOI label mapping, section review, findings, print
+                    attention and eligibility, and the JASP file preview and
+                    downloads.
+    GazeImportProvider.tsx  Gaze files, native export folders and reference
+                    confirmations, mapping, section reviews, session choices
                     and the CDI-III confirmation, in memory only.
     ReferenceImageStoreProvider.tsx  Reference images of the visit, in memory only.
     integrations/   Pupil Cloud card, counters and the onboarding wizard
@@ -214,7 +236,8 @@ src/
     importExport/   Import wizard, CSV export and JSON backup cards.
     tasks/          Task form dialog.
   pages/          One component per route.
-  utils/          Small pure helpers (dates, formatting, labels, seeded random).
+  utils/          Small pure helpers (dates, formatting, labels, seeded random,
+                  exact nanosecond time, fingerprints).
   tests/          All tests and test helpers (`fixtures.ts` builds test records).
 scripts/          Node scripts run in CI (build validation, setup.sql and Edge
                   Function bundle generators) and their tests;
@@ -232,6 +255,7 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `supabase-setup.md`, `authentication.md`, `shared-data.md`,
                   `acceptance-phase8.md`, `acceptance-phase10b1.md`,
                   `acceptance-phase10c.md`, `acceptance-phase12.md`,
+                  `acceptance-phase13b.md`, `pupil-cloud-export-formats.md`,
                   `pupil-cloud-integration.md`,
                   `pupil-cloud-api.md`, `pupil-connection-test.md`,
                   `pupil-edge-functions-setup.md`, `pupil-recording-sync-setup.md`,
@@ -354,8 +378,9 @@ The rules below are binding.
   section in two files (`repeated_run`) and two sections of one recording that
   map the same gaze on the book (`overlapping_sections`) are quarantined until
   one is rejected; a fixation in more than one row of a section is
-  quarantined. Missing mapping, off-book and unclassified gaze are separate
-  categories; only print and illustration enter a ratio. A section counts only
+  quarantined. Gaze has seven categories (Phase 13B): `print`,
+  `illustration`, `other_print`, `other_page`, `off_book`, `mapping_missing`,
+  `unknown`; only print and illustration enter a ratio. A section counts only
   after an explicit approval with a matching reference image revision and an
   AOI version; nothing is excluded by a quality cutoff. Raw rows stay
   unchanged with their quarantine reason. The reference image of a section is
@@ -374,6 +399,40 @@ The rules below are binding.
   from completion, never residualise. H3: `assessH3` unchanged. Eligibility is
   independent per hypothesis; withdrawn children are excluded from all three
   (provisional).
+- **Native Pupil Cloud import (Phase 13B)** (`services/pupilExport.ts`,
+  `services/gazeRecords.ts`, `utils/exactTime.ts`, in memory only). A file is
+  recognised only on every documented column of one structure (BOM, Unicode
+  white space and letter case folded); a partial match is reported with its
+  missing columns and not read; `recording name`, `gaze.csv` and media are
+  never read. Timestamps are `bigint` read from the text, never `Number`;
+  durations become integer nanoseconds exactly. The fixation file is the one
+  source of durations; `aoi_fixations.csv` is joined on recording, section
+  and fixation ID within the same folder, never globally; an identical
+  repeated AOI row is one membership. The mapping column decides first:
+  `false` with coordinates is `off_book`, `false` without coordinates is
+  `mapping_missing` (inferred); **an unlabelled fixation is never an
+  illustration and absence from an export is never off-book gaze**. Every AOI
+  label is assigned explicitly (`PupilLabelAssignment`, including
+  `not_used`); labels of different categories, an unassigned label,
+  inconsistent durations, a duplicated fixation row and an AOI row off the
+  reference image are quarantined; `repeated_run`, `overlapping_sections`,
+  `unverified_join` and `inconsistent_identifiers` quarantine the section.
+  `aoi_metrics.csv` (no section column) is compared per recording and label
+  only, marked as such, and never added. A folder counts only after a
+  reviewer confirms its reference image revision
+  (`reference_association_missing` until then); a hash match is a suggestion,
+  a differing hash a flag. The demo export (`services/demoPupilExport.ts`)
+  follows the documented headers and is offered in the demo only.
+- **Review integrity (Phase 13B).** Every section carries a fingerprint of its
+  interpretation (`utils/fingerprint.ts`): recording, session, condition,
+  language and child; reference revision and hash; AOI version; units,
+  column mapping and value assignments (generic) or folder, file hashes and
+  label assignments (native); and each fixation's category, quarantine,
+  duration and times. An approval stores the fingerprint it was given on
+  (`approvedFingerprint`); a difference makes it `approvalOutdated`, which
+  never counts until an explicit re-approval. Never count an approval without
+  comparing fingerprints, and never refresh a stored fingerprint
+  automatically.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -545,10 +604,14 @@ The rules below are binding.
   is shown on screen only. Approving and rejecting sections follow `canEdit`;
   the synthetic demo files (`services/demoGaze.ts`, the application's own
   field names, not the Pupil Cloud format) are offered in the demo only.
+  Native export folders (Phase 13B) and their reference confirmations are
+  held the same way; a reference image in an export is hashed and its bytes
+  discarded. Confirming a reference follows `canEdit`; the synthetic native
+  export is offered in the demo only.
 - The file inputs are on the import/export page (CSV and JSON backup), the
   video picker of the classification queue, the image-set picker of the
-  stimulus library and the gaze-file pickers of the analysis page; all of
-  them read the files in the browser.
+  stimulus library and the gaze-file and native-export pickers (files, ZIP,
+  folder) of the analysis page; all of them read the files in the browser.
 - No calculated questionnaire scores, percentiles or norms. **Revised for
   Phase 13 at the project owner's request:** the analysis page (`#/analysis`)
   shows fixation sums per gaze category and section, the print-attention
@@ -982,7 +1045,10 @@ documented it; Phase 11 implemented the raw H3 page-turn coding and the on-scree
 derivation of `hebrew_consistent`; Phase 10C the H3 observation, adjudication,
 eligibility and the demo-only `H3_Binomial_Test.csv` and `Exclusions.csv`;
 Phase 12 the versioned reference images and the manual spread timeline
-(`scene_video_ms`, no gaze join). Nothing else of it is implemented. The
+(`scene_video_ms`, no gaze join); Phase 13 the gaze import, the
+print-attention ratios, H1 and H2 eligibility and the six analysis files;
+Phase 13B the native Pupil Cloud export import. Nothing else of it is
+implemented. The
 points below are binding for
 every phase that touches fixations, annotations, derived metrics, eligibility
 or analysis exports.
@@ -1176,6 +1242,21 @@ or analysis exports.
   dictionary and text identifiers in `printAttention.test.ts`; the table, the
   CDI-III confirmation, the preview and downloads in the demo versus none in
   the database in `analysisPage.test.tsx`.
+- Native Pupil Cloud import (Phase 13B): exact time, header recognition
+  (documented headers, BOM, Unicode white space, quoted fields, CRLF, partial
+  and duplicate headers, `recording name` never read), files together,
+  folders, ZIP archives with several enrichments, ignored and unread files,
+  duplicates, the join scope, the seven categories, every quarantine reason,
+  section conflicts (including a 1 ns overlap above 2^53), recording-level
+  reconciliation, reference suggestion and confirmation, the hand-calculated
+  case (HE 1,500 / 8,500 → 0.15, EN 800 / 9,200 → 0.08, mean 0.115,
+  HE − EN 0.07), zero denominator and zero print, and approval invalidation by
+  every interpretation change in `pupilExport.test.ts`, on files built from
+  the documented headers in `pupilFixtures.ts`; the card, the import report,
+  label assignment, reference confirmation, outdated and renewed approvals,
+  the demo export and the database viewer in `analysisPage.test.tsx`.
+  `gazeFixtures.ts` stamps approvals with their fingerprint
+  (`stampApprovals`, `analyzeApproved`).
 
 ### Developing without real data
 
@@ -1231,6 +1312,7 @@ branch for review. Nothing is merged automatically.
 | 10C   | H3 observation in the queue, adjudication, synthetic JASP export, migration 0010, backup version 6 | In review |
 | 12    | Stimulus library and spread timeline, migration 0011, backup version 7 | In review |
 | 13    | Gaze import and checks (in memory), print-attention ratios, H1/H2 eligibility, JASP exports | In review |
+| 13B   | Native Pupil Cloud export import, exact nanosecond time, seven gaze categories, approval fingerprints | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1274,8 +1356,10 @@ run. On 20 December 2026 the project owner reported running 0011 on the
 Supabase project and instructed merging Phases 12 and 13 into `main`; the
 results of the verification query and of `rls-tests.sql` on the project were
 not reported, and the manual acceptance checklist has not been completed.
-Phase 13 added no migration. The current `rls-tests.sql` assumes all eleven
-migrations.
+Phase 13 added no migration. Phase 13B added no migration either; it was built
+on synthetic files that follow the documented Pupil Cloud headers, and has not
+been tested on a genuine export (`docs/acceptance-phase13b.md`). The current
+`rls-tests.sql` assumes all eleven migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1394,6 +1478,14 @@ These were decided provisionally in Phase 1 and should be confirmed:
   than one, the exclusion of withdrawn children, the provenance columns, the
   12-decimal rounding of ratios, and JASP's handling of the byte order mark
   and text identifiers (see `docs/data-model.md`, open question 33).
+- Native Pupil Cloud import (Phase 13B): compatibility with the pilot's
+  exports (not tested), the columns of `sections.csv`, whether `false` with
+  empty coordinates means no mapping, the duration tolerances, AOI rows of a
+  fixation in two AOIs with one label, repeated section IDs between
+  enrichments, the archive layout, the default reading of page-number and
+  whole-page AOIs, `other_page` only when a section has AOI rows, reviving an
+  approval when an earlier interpretation is restored, and the file limits
+  (see `docs/data-model.md`, open question 34).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

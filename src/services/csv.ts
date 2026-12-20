@@ -31,9 +31,13 @@ export type CsvParseResult =
  * התאים אינם מומרים לטיפוס אחר: קוד נבדק כמו `007` נשאר מחרוזת, ותא ריק נשאר
  * מחרוזת ריקה ולא הופך לאפס. סימן BOM בתחילת הקובץ מוסר, מירכאות ופסיקים בתוך
  * ערך במירכאות נתמכים, ושורות ריקות לגמרי מדולגות. `maxRows` מחליף את מגבלת השורות
- * (ברירת המחדל: `MAX_IMPORT_ROWS`), למשל בקובצי מבטים.
+ * (ברירת המחדל: `MAX_IMPORT_ROWS`), למשל בקובצי מבטים. `allowNoDataRows` מקבל קובץ שיש
+ * בו שורת כותרות בלבד (למשל קובץ AOI ריק של ייצוא Pupil Cloud).
  */
-export function parseCsv(text: string, options: { maxRows?: number } = {}): CsvParseResult {
+export function parseCsv(
+  text: string,
+  options: { maxRows?: number; allowNoDataRows?: boolean } = {},
+): CsvParseResult {
   const maxRows = options.maxRows ?? MAX_IMPORT_ROWS;
   const content = text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text;
   if (content.trim() === '') return { ok: false, error: 'empty' };
@@ -46,7 +50,7 @@ export function parseCsv(text: string, options: { maxRows?: number } = {}): CsvP
 
   const [headerRow, ...dataRows] = result.data;
   if (!headerRow) return { ok: false, error: 'empty' };
-  if (dataRows.length === 0) return { ok: false, error: 'no_data_rows' };
+  if (dataRows.length === 0 && options.allowNoDataRows !== true) return { ok: false, error: 'no_data_rows' };
   if (dataRows.length > maxRows) return { ok: false, error: 'too_many_rows' };
 
   const width = headerRow.length;

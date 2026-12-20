@@ -598,14 +598,18 @@ Pupil Cloud export.
 - **Identity.** A fixation ID is not assumed to be globally unique: a fixation
   is identified by its recording, enrichment, section and ID. A section is
   identified by its file, recording, enrichment and section ID.
-- **Gaze categories** (`GazeCategory`): `print`, `illustration`,
-  `unclassified` (on the book, outside both AOIs), `off_book` (mapped, not on
-  the reference image) and `mapping_missing` (no mapping result). When the
-  "on the reference image" column is mapped, it decides `off_book` and
-  `mapping_missing`, and the label decides only for gaze on the book; a print
-  or illustration label on gaze that is not on the reference image is a
-  contradiction and the fixation is quarantined. Only `print` and
-  `illustration` enter the ratios; the other three are counted separately.
+- **Gaze categories** (`GazeCategory`, seven since Phase 13B): `print`,
+  `illustration`, `other_print` (printed text that is neither the story text
+  nor an illustration, such as a page number), `other_page` (on the book,
+  outside every classifying AOI), `off_book` (mapped, not on the reference
+  image), `mapping_missing` (no mapping result) and `unknown` (on the
+  reference image, but no AOI result to say where). Phase 13 had five; its
+  `unclassified` is now `other_page`. When the "on the reference image" column
+  is mapped, it decides `off_book` and `mapping_missing`, and the label
+  decides only for gaze on the book; a print, illustration or other-print
+  label on gaze that is not on the reference image is a contradiction and the
+  fixation is quarantined. Only `print` and `illustration` enter the ratios;
+  the other five are counted separately.
 - **Quarantine, never double counting.** A row is quarantined, with its reason
   (`FixationQuarantineReason`), when it is malformed, lacks a key, has an
   invalid duration or start, carries a value that was not assigned, contradicts
@@ -640,6 +644,120 @@ Pupil Cloud export.
   and assigning are offered to researchers and administrators (`canEdit`) and
   are not saved. The synthetic demo files (`services/demoGaze.ts`) are offered
   in the demo workspace only.
+
+### Native Pupil Cloud import (Phase 13B)
+
+`services/pupilExport.ts` (reading and joining), `services/gazeRecords.ts`
+(the fixation record shared with the generic mapping), `utils/exactTime.ts`
+(exact nanoseconds), `services/demoPupilExport.ts` (synthetic demo export) and
+the card "ייצוא Pupil Cloud מקורי" on the analysis page. The formats, sources
+and the line between documented, inferred and unknown behaviour are in
+`docs/pupil-cloud-export-formats.md`. **Not yet tested on a genuine export of
+the pilot**; the local acceptance guide is `docs/acceptance-phase13b.md`.
+
+- **Selection.** Single CSV files, several files selected together (one
+  enrichment folder), ZIP archives and folders with several enrichment
+  folders. Each folder of the selection is one group (`PupilExportGroup`),
+  identified by the SHA-256 of its file contents; a folder without an
+  enrichment file (for example a raw recording folder) is reported and not
+  added. Hidden and system entries (`.DS_Store`, `__MACOSX`) are skipped.
+  `gaze.csv`, raw recording files, `info.json` and media are listed as "not
+  used" and never opened. Limits (provisional): 32 MiB and 200,000 rows per
+  CSV, 50 MiB per reference image, 1,000 entries per selection, 40 folders.
+- **Recognition.** A file is recognised only when every documented column of
+  one documented structure is present (headers compared without a byte order
+  mark, with Unicode white space and zero-width characters folded and letter
+  case ignored). A file that matches part of a structure is reported with its
+  missing columns and not read; a duplicated or ambiguous header rejects it.
+  `sections.csv` is recognised by name, and only its `section id` and
+  `recording id` columns are read. `recording name` is never read.
+- **Duplicates.** A folder whose fixation file was already selected (in
+  another folder or in the generic mapping), or whose content is identical to
+  a selected folder, is not added. Identical empty AOI files are not
+  duplicates. A generic file whose content is already in a native folder is
+  refused as well.
+- **Exact time.** Timestamps (`start timestamp [ns]`, `end timestamp [ns]`)
+  are read as `bigint` from the text; a value with a decimal point or an
+  exponent is invalid. Durations in ms are converted to integer nanoseconds
+  exactly (`decimalToNs`). Overlap checks and the consistency of duration and
+  timestamps are computed on the integers; only small differences are
+  converted to `number`. Phase 13B also made the generic start time exact.
+- **Join.** The fixation file is the one source of durations. `aoi_fixations.csv`
+  is joined to it on (`recording id`, `section id`, `fixation id`) within the
+  same folder; a fixation ID is never treated as global. A fixation appearing
+  in more than one row of the fixation file is quarantined
+  (`duplicate_fixation_row`), all its rows. An identical repeated AOI row
+  counts as one membership; the same label with two different durations is
+  `inconsistent_duration`.
+- **Categories.** The mapping column of the enrichment decides first: RIM and
+  AIM `fixation detected in reference image`, Marker Mapper
+  `fixation detected on surface`, Manual Mapper `fixation status`
+  (True / False / Not mapped). `true` with coordinates → on the reference
+  image; `false` with coordinates → `off_book`; `false` without coordinates →
+  `mapping_missing` (inferred, see the formats document); any other value →
+  `unrecognized_mapping_value`; `true` without coordinates or one coordinate
+  only → `inconsistent_mapping`. For a fixation on the reference image, every
+  AOI label (by `label id`) is assigned explicitly on the page
+  (`PupilLabelAssignment`: print, illustration, other print, other page,
+  unknown, or "not classifying" for an AOI such as a whole page). An
+  unassigned label quarantines the fixation (`label_not_assigned`); labels of
+  different categories quarantine it (`ambiguous_assignment`); no classifying
+  label → `other_page` when the section has AOI rows, `unknown` when it has
+  none or the AOI file is missing or empty. **An unlabelled fixation is never
+  an illustration, and absence from an export is never off-book gaze.**
+- **Other quarantine reasons.** Invalid or reversed timestamps
+  (`invalid_timestamps`), `|end − start − duration|` above 1 ms
+  (`duration_inconsistent_with_timestamps`), an AOI duration more than
+  0.001 ms from the fixation duration (`inconsistent_duration`), and an AOI
+  row for a fixation that is not on the reference image
+  (`aoi_conflicts_with_mapping`).
+- **Section conflicts** (quarantine the whole section until resolved): the
+  same `recording id` + `section id` in two folders (`repeated_run`); two
+  sections of one recording with the same fixation ID or overlapping
+  fixation times on the book (`overlapping_sections`); an AOI row of the
+  section without a fixation in it (`unverified_join`); a section ID seen with
+  more than one recording ID, or missing from a readable `sections.csv`
+  (`inconsistent_identifiers`). AOI rows of sections that are not in the
+  fixation file at all are counted in the report.
+- **`aoi_metrics.csv`** has no section column. It is compared, per recording
+  and label within the folder, with the deduplicated AOI memberships (total
+  duration and number of fixations); the comparison is marked "at recording
+  level" on screen and is never added to any sum.
+- **Reference image.** The SHA-256 of the folder's reference image is compared
+  with the stimulus library; a match is a suggestion. The folder counts only
+  after a researcher confirms one revision explicitly
+  (`PupilReferenceConfirmation`: image, basis `hash_match` or `manual`,
+  reviewer), in memory. Until then every section of the folder has the
+  blocker `reference_association_missing`. A confirmed revision of another
+  book or language is `reference_image_not_matching`; a confirmed revision
+  whose content differs from the exported image is the flag
+  `reference_hash_differs`. The image bytes are hashed and discarded.
+- **Review and counting** are as in Phase 13: an AOI version per section and
+  an explicit approval; a section counts only without blockers and conflicts.
+  The import report per folder lists recognised and unrecognised files,
+  missing columns, the mapper and units, recording matches, the reference
+  association and every unresolved problem.
+
+### Review integrity (Phase 13B)
+
+An inspection of the Phase 13 code found that an approval stayed active when
+the column mapping, a time unit, a label or mapping-value assignment, the
+reference image or AOI version of the section, or the classification of its
+recording changed; removing a file already removed its reviews. Since Phase
+13B every section carries a **fingerprint** of its interpretation
+(`GazeSectionSummary.fingerprint`, `utils/fingerprint.ts`): the recording,
+session, condition, printed language and child it resolves to; the reference
+image revision and its content hash; the AOI version; for the generic mapping
+the units, the column mapping and the assignment of the values present in the
+section; for a native folder the group, the source file hashes and the
+assignment of the labels present in the section; and for every fixation its
+line, ID, category, quarantine reason, duration and exact times. An approval
+stores the fingerprint it was given on (`GazeSectionReview.approvedFingerprint`).
+When they differ the approval is **outdated** (`approvalOutdated`): the section
+does not count, the screen says so, and it counts again only after an explicit
+re-approval (or when the earlier interpretation is restored exactly). A change
+that does not touch the section (for example a label that does not occur in
+it) does not invalidate it. Rejected sections stay rejected.
 
 ### Print attention, eligibility and analysis exports (Phase 13)
 
@@ -1178,6 +1296,21 @@ These points were decided provisionally and should be confirmed:
     (today it does not); the provenance columns of the master file; the
     12-decimal rounding of ratios; whether JASP reads the byte order mark and
     keeps participant codes with leading zeros as text (not verified).
+34. **Native Pupil Cloud import (Phase 13B).** Compatibility with the pilot's
+    genuine exports (not tested; see `docs/acceptance-phase13b.md`); the
+    column names of `sections.csv` (not documented); whether `fixation
+    detected in reference image` false with empty coordinates means no mapping
+    (inferred) rather than off-book gaze; the text of the Boolean columns; the
+    1 ms tolerance between duration and timestamps and the 0.001 ms tolerance
+    between the AOI and fixation files; whether a fixation in two AOIs with
+    the same label appears once or twice in `aoi_fixations.csv`; whether a
+    section ID can repeat between enrichments (treated as a repeated run);
+    the archive and folder layout (not documented); whether a page-number AOI
+    should be `other_print` and a whole-page AOI "not classifying" (the team
+    assigns every label explicitly); whether `other_page` should be inferred
+    for gaze outside the AOIs only when the section has AOI rows; whether
+    restoring an earlier interpretation should revive an approval (today it
+    does); and the provisional file limits.
 
 ## מילון נתונים
 

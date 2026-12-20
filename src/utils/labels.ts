@@ -1,4 +1,9 @@
 import type {
+  PupilFileIssue,
+  PupilFileKind,
+  PupilGroupIssue,
+  PupilLabelAssignment,
+  PupilMapperVariant,
   H1ExclusionReason,
   H2ExclusionReason,
   PaRatioStatus,
@@ -1102,9 +1107,11 @@ export const AOI_METRICS_FIELD_LABELS: Record<AoiMetricsField, string> = {
 export const GAZE_CATEGORY_LABELS: Record<GazeCategory, string> = {
   print: 'טקסט',
   illustration: 'איור',
-  unclassified: 'על הספר, מחוץ ל-AOI',
+  other_print: 'טקסט מודפס אחר',
+  other_page: 'בעמוד, מחוץ ל-AOI מסווג',
   off_book: 'מחוץ לספר',
   mapping_missing: 'ללא מיפוי',
+  unknown: 'לא ידוע',
 };
 
 export const GAZE_LABEL_ASSIGNMENT_LABELS: Record<GazeLabelAssignment, string> = {
@@ -1134,11 +1141,20 @@ export const FIXATION_QUARANTINE_LABELS: Record<FixationQuarantineReason, string
   label_conflicts_with_mapping: 'התווית סותרת את תוצאת המיפוי',
   multiple_labels: 'כמה תוויות לאותו קיבוע',
   duplicate_fixation_row: 'שורה כפולה של אותו קיבוע',
+  invalid_timestamps: 'חותמות זמן לא תקינות',
+  duration_inconsistent_with_timestamps: 'המשך אינו תואם את זמני ההתחלה והסיום',
+  unrecognized_mapping_value: 'ערך מיפוי שאינו מתועד',
+  inconsistent_mapping: 'תוצאת מיפוי לא עקבית',
+  aoi_conflicts_with_mapping: 'תווית AOI לקיבוע שאינו על תמונת הייחוס',
+  ambiguous_assignment: 'תוויות AOI מקטגוריות שונות',
+  inconsistent_duration: 'משך שונה בקובץ ה-AOI',
 };
 
 export const GAZE_SECTION_CONFLICT_LABELS: Record<GazeSectionConflict, string> = {
   repeated_run: 'אותו מקטע מופיע ביותר מקובץ אחד (הרצה חוזרת)',
   overlapping_sections: 'חופף למקטע אחר של אותה הקלטה',
+  unverified_join: 'שורות AOI ללא קיבוע תואם (צירוף לא מאומת)',
+  inconsistent_identifiers: 'מזהי המקטע וההקלטה אינם עקביים בין הקבצים',
 };
 
 export const GAZE_SECTION_BLOCKER_LABELS: Record<GazeSectionBlocker, string> = {
@@ -1150,6 +1166,7 @@ export const GAZE_SECTION_BLOCKER_LABELS: Record<GazeSectionBlocker, string> = {
   reference_image_missing: 'לא נבחרה תמונת ייחוס',
   reference_image_not_matching: 'תמונת הייחוס אינה של הספר והשפה של ההקלטה',
   aoi_version_missing: 'חסרה גרסת AOI תקינה',
+  reference_association_missing: 'שיוך ההעשרה לתמונת ייחוס טרם אושר',
 };
 
 export const GAZE_SECTION_FLAG_LABELS: Record<GazeSectionFlag, string> = {
@@ -1160,6 +1177,8 @@ export const GAZE_SECTION_FLAG_LABELS: Record<GazeSectionFlag, string> = {
   rows_quarantined: 'יש שורות בהסגר',
   reconciliation_mismatch: 'הסכום שונה מקובץ הסיכומים',
   reconciliation_incomplete: 'ההשוואה לקובץ הסיכומים לא הושלמה',
+  unknown_gaze: 'יש קיבועים שקטגוריית המבט שלהם אינה ידועה',
+  reference_hash_differs: 'התמונה שאושרה אינה זהה בתוכנה לתמונה שבייצוא',
 };
 
 export const GAZE_RECONCILIATION_LABELS: Record<GazeReconciliationStatus, string> = {
@@ -1189,6 +1208,58 @@ export const GAZE_READ_ISSUE_LABELS: Record<
   empty: 'הקובץ ריק',
   no_data_rows: 'אין שורות נתונים',
   too_many_rows: 'יותר מדי שורות',
+};
+
+/* ---------- ייצוא Pupil Cloud מקורי (שלב 13B) ---------- */
+
+export const PUPIL_FILE_KIND_LABELS: Record<PupilFileKind, string> = {
+  fixations: 'קיבועים ממופים (fixations.csv)',
+  aoi_fixations: 'קיבועים לפי AOI (aoi_fixations.csv)',
+  aoi_metrics: 'סיכומי AOI (aoi_metrics.csv)',
+  sections: 'מקטעים (sections.csv)',
+  reference_image: 'תמונת הייחוס',
+  raw_fixations: 'קיבועים גולמיים של ההקלטה – אינם ממופים ואינם בשימוש',
+  gaze: 'נתוני מבט (gaze.csv) – אינם בשימוש ואינם נקראים',
+  not_used: 'אינו בשימוש ואינו נקרא',
+  unrecognized: 'לא זוהה',
+};
+
+export const PUPIL_MAPPER_VARIANT_LABELS: Record<PupilMapperVariant, string> = {
+  reference_image: 'Reference Image Mapper / Auto Image Mapper',
+  surface: 'Marker Mapper',
+  manual: 'Manual Mapper',
+};
+
+export const PUPIL_FILE_ISSUE_LABELS: Record<PupilFileIssue, string> = {
+  empty: 'הקובץ ריק',
+  too_large: 'הקובץ גדול מהמותר',
+  not_utf8: 'הקידוד אינו UTF-8',
+  read_failed: 'לא ניתן לקרוא את הקובץ',
+  too_many_rows: 'יותר מדי שורות',
+  missing_columns: 'חסרות עמודות מתועדות',
+  duplicate_columns: 'עמודה מתועדת מופיעה פעמיים',
+  ambiguous_headers: 'הכותרות מתאימות ליותר ממבנה אחד',
+  duplicate_file: 'תוכן זהה לקובץ שכבר נבחר – אינו בשימוש',
+};
+
+export const PUPIL_GROUP_ISSUE_LABELS: Record<PupilGroupIssue, string> = {
+  no_fixations_file: 'אין קובץ קיבועים ממופים: התיקייה אינה נספרת.',
+  several_files_of_one_kind: 'יש בתיקייה יותר מקובץ אחד מאותו סוג: היקף הצירוף אינו חד-משמעי, והתיקייה אינה נספרת.',
+  aoi_fixations_missing: 'אין קובץ AOI: לא ניתן להבחין בין טקסט לאיור, וכל קיבוע שעל הספר מסווג "לא ידוע".',
+  aoi_fixations_empty: 'קובץ ה-AOI ריק (לפי התיעוד – לא הוגדרו AOI): כל קיבוע שעל הספר מסווג "לא ידוע".',
+  aoi_metrics_missing: 'אין קובץ סיכומי AOI: ההשוואה לא תתבצע.',
+  sections_missing: 'אין קובץ מקטעים: מזהי המקטעים לא נבדקו מולו.',
+  sections_unverified: 'מבנה קובץ המקטעים אינו מתועד ולא נמצאו בו העמודות section id ו-recording id: המזהים לא נבדקו מולו.',
+  reference_image_missing: 'אין תמונת ייחוס בתיקייה: את השיוך יש לבחור ידנית.',
+};
+
+export const PUPIL_LABEL_ASSIGNMENT_LABELS: Record<PupilLabelAssignment, string> = {
+  print: 'טקסט',
+  illustration: 'איור',
+  other_print: 'טקסט מודפס אחר',
+  other_page: 'בעמוד, מחוץ ל-AOI מסווג',
+  unknown: 'לא ידוע',
+  not_used: 'אינה קובעת קטגוריה',
 };
 
 export const PA_RATIO_STATUS_LABELS: Record<PaRatioStatus, string> = {

@@ -45,6 +45,8 @@ function messageOf(name: string, outcome: AddGazeFileOutcome): FileMessage {
         text: `תוכן זהה לקובץ שכבר נבחר (${outcome.duplicateOf.displayName}). הקובץ לא נוסף שוב.`,
         tone: 'warning',
       };
+    case 'duplicate_of_export':
+      return { name, text: 'תוכן זהה לקובץ של ייצוא מקורי שכבר נבחר. הקובץ לא נוסף שוב.', tone: 'warning' };
     case 'unreadable':
       return { name, text: `לא נקרא: ${GAZE_READ_ISSUE_LABELS[outcome.issue]}.`, tone: 'danger' };
     case 'too_many_files':
@@ -112,13 +114,13 @@ export function GazeFilesCard({ dataset, analysis }: GazeFilesCardProps) {
 
   return (
     <Card
-      title="קובצי מבט"
+      title="קובצי מבט במיפוי כללי"
       headingId="gaze-files-heading"
       description={`קובצי CSV בקידוד UTF-8, עד ${formatNumber(MAX_GAZE_FILE_BYTES / (1024 * 1024))}MB ועד ${formatNumber(MAX_GAZE_ROWS)} שורות לקובץ. הקבצים נקראים בזיכרון הדפדפן בלבד, אינם מועלים ואינם נשמרים; בכל ביקור חדש יש לבחור אותם שוב.`}
     >
       <div className="space-y-4">
         <p className="text-sm leading-relaxed text-ink-2">
-          קובץ הקיבועים הוא מקור הזמנים היחיד. קובץ סיכומי ה-AOI משמש רק להשוואת הסכומים, ולעולם אינו
+          חלופה לייצוא המקורי: קובץ בכל מבנה, שכל עמודה בו ממופה במפורש. קובץ הקיבועים הוא מקור הזמנים היחיד. קובץ סיכומי ה-AOI משמש רק להשוואת הסכומים, ולעולם אינו
           מתווסף אליהם. קובץ שתוכנו זהה לקובץ שכבר נבחר מזוהה לפי גיבוב התוכן ואינו נוסף שוב.
         </p>
         <div className="flex flex-wrap gap-2">
@@ -166,7 +168,7 @@ export function GazeFilesCard({ dataset, analysis }: GazeFilesCardProps) {
                 <li key={file.sha256} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5">
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-medium break-all text-ink">
-                      <LtrText>{file.displayName}</LtrText>
+                      <LtrText className="whitespace-normal break-all">{file.displayName}</LtrText>
                     </p>
                     <p className="text-xs text-ink-2">
                       {GAZE_FILE_KIND_LABELS[file.kind]} · {formatCount(file.rowCount, 'שורה אחת', 'שורות')} ·

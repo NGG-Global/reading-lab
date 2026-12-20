@@ -292,8 +292,9 @@ export function buildMasterRows(
       reasonOf(analysis.h2),
       h3.outcome.status === 'eligible' ? 1 : 0,
       h3.outcome.status === 'eligible' ? null : h3.outcome.reason,
-      joined(sections.map((section) => section.fileSha)),
-      joined(sections.flatMap((section) => referenceCode(dataset, section.review.referenceImageId) ?? [])),
+      joined(sections.flatMap((section) => section.sourceFileShas)),
+      // במיפוי הכללי – מהסקירה של המקטע; בייצוא מקורי – מהשיוך המאושר של התיקייה.
+      joined(sections.flatMap((section) => referenceCode(dataset, section.referenceImageId) ?? [])),
       joined(sections.map((section) => section.review.aoiVersion)),
     ];
   });
@@ -560,8 +561,8 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
   {
     variable: 'gaze_source_sha256',
     files: [MASTER],
-    label: 'SHA-256 of the fixation files the counted sections come from',
-    labelHe: 'גיבוב SHA-256 של קובצי הקיבועים שמהם הגיעו המקטעים שנספרו',
+    label: 'SHA-256 of the source files of the counted sections (the fixation file; for a native Pupil Cloud export also the AOI file)',
+    labelHe: 'גיבוב SHA-256 של קובצי המקור של המקטעים שנספרו (קובץ הקיבועים; בייצוא Pupil Cloud מקורי גם קובץ ה-AOI)',
     unit: null,
     type: 'text',
     allowedValues: 'Semicolon-separated hexadecimal hashes',
@@ -577,7 +578,7 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
     type: 'text',
     allowedValues: 'edition_code/sequence/revision, semicolon-separated',
     missing: 'No counted section',
-    source: 'Section review on the analysis page',
+    source: 'Section review (generic mapping) or the confirmed folder association (native export) on the analysis page',
   },
   {
     variable: 'aoi_versions',

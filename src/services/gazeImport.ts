@@ -17,16 +17,36 @@ import type {
   GazeTimeUnit,
   OnReferenceAssignment,
   PrintedLanguage,
+  PupilLabelAssignment,
+  PupilReferenceConfirmation,
   Recording,
+  ReferenceImage,
   Session,
   StudyDataset,
 } from '../models';
+import { decimalToNs, msToNs } from '../utils/exactTime';
 import { readFileBytes } from '../utils/files';
+import { createFingerprint } from '../utils/fingerprint';
 import { sha256Hex } from '../utils/sha256';
 import { excludeArchived } from './archive';
 import { parseCsv, type CsvTable } from './csv';
+import {
+  mappedLogicalKey,
+  ON_BOOK_CATEGORIES,
+  sectionKeyOf,
+  type FixationRecord,
+} from './gazeRecords';
 import { compareKnownFirst, instantOf } from './pageTurnCoding';
 import { isChild } from './participants';
+import {
+  analyzePupilGroup,
+  listPupilLabels,
+  recordingLabelKey,
+  type PupilExportGroup,
+  type PupilGroupAnalysis,
+  type PupilLabelSummary,
+  type PupilSectionInfo,
+} from './pupilExport';
 import {
   editionMatchesRecording,
   editionsForRecording,
@@ -35,6 +55,8 @@ import {
   listEditionSlots,
   type EditionSlot,
 } from './stimulusLibrary';
+
+export { sectionKeyOf, type FixationRecord } from './gazeRecords';
 
 /*
  * ייבוא נתוני מבט מקבצים מקומיים ובדיקתם (שלב 13). הכול בזיכרון הדפדפן: דבר אינו
@@ -50,6 +72,10 @@ import {
  * - התנגשויות (קובץ כפול, הרצה חוזרת, מקטעים חופפים, כמה תוויות לקיבוע) מוכנסות להסגר
  *   ואינן נספרות. השורות המקוריות נשמרות כפי שהן, עם סיבת ההסגר.
  * - אין צירוף לציר הכפולות של שלב 12: שיוך מקטע לתמונת ייחוס נעשה במפורש בסקירה.
+ * - שלב 13B: ייצוא Pupil Cloud מקורי (`pupilExport.ts`) נכנס לאותו מסלול של מקטעים,
+ *   התנגשויות, חסמים וסקירה. המיפוי הכללי נשאר כחלופה.
+ * - אישור של מקטע נשען על טביעת הפרשנות שלו: כל שינוי במיפוי, ביחידות, בשיוך התוויות,
+ *   בקבצים, בתמונת הייחוס, בגרסת ה-AOI או בשיוך ההקלטה מבטל את תוקף האישור.
  */
 
 /** גודל מרבי של קובץ מבטים או סיכומים, בבתים. מגבלה זמנית (שאלה פתוחה). */
@@ -98,9 +124,11 @@ export const GAZE_TIME_UNITS = ['ms', 'us', 'ns', 's'] as const satisfies readon
 export const GAZE_CATEGORIES = [
   'print',
   'illustration',
-  'unclassified',
+  'other_print',
+  'other_page',
   'off_book',
   'mapping_missing',
+  'unknown',
 ] as const satisfies readonly GazeCategory[];
 
 export const GAZE_LABEL_ASSIGNMENTS = [
@@ -108,10 +136,20 @@ export const GAZE_LABEL_ASSIGNMENTS = [
   'multiple',
 ] as const satisfies readonly GazeLabelAssignment[];
 
+/** שיוכים אפשריים לתווית AOI של ייצוא מקורי. */
+export const PUPIL_LABEL_ASSIGNMENTS = [
+  'print',
+  'illustration',
+  'other_print',
+  'other_page',
+  'unknown',
+  'not_used',
+] as const satisfies readonly PupilLabelAssignment[];
+
 export const ON_REFERENCE_ASSIGNMENTS = ['yes', 'no', 'missing'] as const satisfies readonly OnReferenceAssignment[];
 
-/** קטגוריות "על הספר": מופו לתמונת הייחוס. */
-const ON_BOOK: ReadonlySet<GazeCategory> = new Set(['print', 'illustration', 'unclassified']);
+/** תוויות שמסמנות AOI: אינן יכולות להופיע בקיבוע שאינו על תמונת הייחוס. */
+const AOI_CATEGORIES: ReadonlySet<GazeLabelAssignment> = new Set(['print', 'illustration', 'other_print']);
 
 /** קוד גרסת הגדרת ה-AOI: תווי מזהה בלבד. */
 export const AOI_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
@@ -125,11 +163,12 @@ export function createGazeSettings(): GazeImportSettings {
     metricsUnit: null,
     labelAssignments: {},
     onReferenceAssignments: {},
+    pupilLabelAssignments: {},
   };
 }
 
 export function createSectionReview(): GazeSectionReview {
-  return { status: 'pending', referenceImageId: null, aoiVersion: '', reviewerCode: null };
+  return { status: 'pending', referenceImageId: null, aoiVersion: '', reviewerCode: null, approvedFingerprint: null };
 }
 
 /* ---------- קבצים ---------- */
@@ -199,6 +238,7 @@ export async function readGazeFile(kind: GazeFileKind, file: File): Promise<Gaze
 export type AddGazeFileOutcome =
   | { status: 'added'; files: GazeSourceFile[] }
   | { status: 'duplicate_file'; duplicateOf: GazeSourceFile }
+  | { status: 'duplicate_of_export' }
   | { status: 'unreadable'; issue: GazeReadIssue }
   | { status: 'too_many_files' };
 
@@ -209,12 +249,15 @@ export type AddGazeFileOutcome =
 export function addGazeFile(
   files: readonly GazeSourceFile[],
   candidate: GazeSourceFile,
+  exportShas: ReadonlySet<string> = new Set(),
 ): AddGazeFileOutcome {
   if (candidate.readIssue !== null || candidate.table === null) {
     return { status: 'unreadable', issue: candidate.readIssue ?? 'read_failed' };
   }
   const duplicate = files.find((file) => file.sha256 === candidate.sha256);
   if (duplicate !== undefined) return { status: 'duplicate_file', duplicateOf: duplicate };
+  // אותו תוכן כבר נקרא כקובץ של ייצוא מקורי.
+  if (exportShas.has(candidate.sha256)) return { status: 'duplicate_of_export' };
   if (files.length >= MAX_GAZE_FILES) return { status: 'too_many_files' };
   return { status: 'added', files: [...files, candidate] };
 }
@@ -379,28 +422,6 @@ function uniqueIndex(headers: readonly string[], header: string | undefined): nu
 
 /* ---------- שורות ---------- */
 
-/** שורה אחת של קובץ המבטים לאחר המיפוי. התאים המקוריים נשארים בטבלה כפי שהם. */
-export interface FixationRecord {
-  fileSha: string;
-  /** מספר השורה בקובץ (החל מ-1, כולל שורת הכותרות). */
-  line: number;
-  /** מזהה המקטע בקובץ. `null` – חסר מפתח (ההקלטה, המקטע או מזהה הקיבוע). */
-  sectionKey: string | null;
-  recordingRef: string;
-  enrichmentId: string | null;
-  sectionId: string;
-  fixationId: string;
-  startMs: number | null;
-  durationMs: number | null;
-  labelValue: string;
-  onReferenceValue: string | null;
-  /** השיוך של התווית לבדה, להשוואה לקובץ הסיכומים. `null` – הערך לא שויך. */
-  labelAssignment: GazeLabelAssignment | null;
-  /** קטגוריית המבט. `null` – לא נקבעה (ראו `quarantine`). */
-  category: GazeCategory | null;
-  quarantine: FixationQuarantineReason | null;
-}
-
 interface MetricsRecord {
   fileSha: string;
   line: number;
@@ -408,21 +429,6 @@ interface MetricsRecord {
   labelValue: string;
   totalMs: number | null;
   invalid: boolean;
-}
-
-/** מפתח של מקטע בקובץ מסוים. */
-export function sectionKeyOf(
-  fileSha: string,
-  recordingRef: string,
-  enrichmentId: string | null,
-  sectionId: string,
-): string {
-  return JSON.stringify([fileSha, recordingRef, enrichmentId, sectionId]);
-}
-
-/** מפתח של מקטע ללא הקובץ: אותו מקטע בשני קבצים הוא הרצה חוזרת. */
-function logicalKeyOf(recordingRef: string, enrichmentId: string | null, sectionId: string): string {
-  return JSON.stringify([recordingRef, enrichmentId, sectionId]);
 }
 
 function cellAt(row: readonly string[], index: number | undefined): string | null {
@@ -433,7 +439,8 @@ function cellAt(row: readonly string[], index: number | undefined): string | nul
 /**
  * הקטגוריה של קיבוע לפי שיוך התווית ושיוך עמודת "על תמונת הייחוס" (אם מופתה). כשהעמודה
  * מופתה היא קובעת אם הקיבוע לא מופה או מחוץ לספר, והתווית קובעת רק בקיבוע שעל הספר.
- * תווית של טקסט או איור בקיבוע שאינו על תמונת הייחוס היא סתירה.
+ * תווית של AOI (טקסט, איור, טקסט אחר) בקיבוע שאינו על תמונת הייחוס, ותווית "מחוץ לספר"
+ * או "ללא מיפוי" בקיבוע שעל תמונת הייחוס – סתירה.
  */
 export function categorizeFixation(
   label: GazeLabelAssignment,
@@ -441,14 +448,15 @@ export function categorizeFixation(
 ): { category: GazeCategory } | { quarantine: FixationQuarantineReason } {
   if (label === 'multiple') return { quarantine: 'multiple_labels' };
   if (onReference === null) return { category: label };
-  const labelsAoi = label === 'print' || label === 'illustration';
   switch (onReference) {
     case 'yes':
-      return ON_BOOK.has(label) ? { category: label } : { quarantine: 'label_conflicts_with_mapping' };
+      return label === 'off_book' || label === 'mapping_missing'
+        ? { quarantine: 'label_conflicts_with_mapping' }
+        : { category: label };
     case 'no':
-      return labelsAoi ? { quarantine: 'label_conflicts_with_mapping' } : { category: 'off_book' };
+      return AOI_CATEGORIES.has(label) ? { quarantine: 'label_conflicts_with_mapping' } : { category: 'off_book' };
     case 'missing':
-      return labelsAoi ? { quarantine: 'label_conflicts_with_mapping' } : { category: 'mapping_missing' };
+      return AOI_CATEGORIES.has(label) ? { quarantine: 'label_conflicts_with_mapping' } : { category: 'mapping_missing' };
   }
 }
 
@@ -468,7 +476,9 @@ function readFixationRows(
     const enrichmentId = enrichmentCell === null || enrichmentCell === '' ? null : enrichmentCell;
     const durationValue = parseGazeNumber(cellAt(row, indices.duration) ?? '');
     const startCell = cellAt(row, indices.start_time);
-    const startValue = startCell === null ? null : parseGazeNumber(startCell);
+    // זמן ההתחלה נקרא במדויק לננושניות, בלי לעבור דרך `number`.
+    const startValue =
+      startCell === null || settings.startUnit === null ? null : decimalToNs(startCell, settings.startUnit);
     const labelValue = cellAt(row, indices.aoi_label) ?? '';
     const onReferenceValue = cellAt(row, indices.on_reference);
     const labelAssignment = settings.labelAssignments[labelValue] ?? null;
@@ -494,21 +504,26 @@ function readFixationRows(
 
     const durationMs =
       durationValue === null || durationValue < 0 ? null : toMilliseconds(durationValue, durationUnit);
-    const startMs =
-      startValue === null || settings.startUnit === null ? null : toMilliseconds(startValue, settings.startUnit);
+    const endNs = startValue === null || durationMs === null ? null : startValue + msToNs(durationMs);
     return {
+      origin: 'mapped' as const,
+      groupId: null,
       fileSha: file.sha256,
       line: table.lineNumbers[position] ?? position + 2,
       sectionKey: hasKey ? sectionKeyOf(file.sha256, recordingRef, enrichmentId, sectionId) : null,
+      logicalKey: hasKey ? mappedLogicalKey(recordingRef, enrichmentId, sectionId) : null,
       recordingRef,
       enrichmentId,
       sectionId,
       fixationId,
-      startMs,
+      startNs: startValue,
+      endNs,
       durationMs,
       labelValue,
+      labelIds: [],
       onReferenceValue,
       labelAssignment,
+      onBook: category !== null && ON_BOOK_CATEGORIES.has(category),
       category,
       quarantine,
     };
@@ -536,6 +551,7 @@ function quarantineRepeatedFixations(records: FixationRecord[]): void {
       if (record.quarantine === null || record.quarantine === 'label_not_assigned') {
         record.quarantine = reason;
         record.category = null;
+        record.onBook = false;
       }
     }
   }
@@ -560,7 +576,7 @@ function readMetricsRows(
     return {
       fileSha: file.sha256,
       line: table.lineNumbers[position] ?? position + 2,
-      logicalKey: hasKey ? logicalKeyOf(recordingRef, enrichmentId, sectionId) : null,
+      logicalKey: hasKey ? mappedLogicalKey(recordingRef, enrichmentId, sectionId) : null,
       labelValue: cellAt(row, indices.aoi_label) ?? '',
       totalMs: invalid || total === null ? null : toMilliseconds(total, unit),
       invalid,
@@ -578,7 +594,15 @@ export interface GazeCategoryTotal {
 
 export interface GazeReconciliation {
   status: GazeReconciliationStatus;
-  /** סכום המשכים בקובץ המבטים לקטגוריה (כל השורות שמשכן תקין), במילישניות. */
+  /**
+   * רמת ההשוואה: `section` – מקטע (מיפוי כללי); `recording` – הקלטה × תווית בתוך תיקיית
+   * ההעשרה (ייצוא מקורי, כי בקובץ `aoi_metrics.csv` אין עמודת מקטע).
+   */
+  level: 'section' | 'recording';
+  /**
+   * הסכום בצד הנבדק, במילישניות: במיפוי הכללי – קובץ המבטים (כל השורות שמשכן תקין);
+   * בייצוא מקורי – קובץ ה-AOI (`aoi_fixations.csv`) של ההקלטה.
+   */
   fixationMs: number;
   /** הסכום בקובץ הסיכומים. `null` – אין ערך להשוואה. */
   metricsMs: number | null;
@@ -587,8 +611,17 @@ export interface GazeReconciliation {
 export interface GazeSectionSummary {
   key: string;
   logicalKey: string;
+  origin: 'mapped' | 'pupil';
+  /** תיקיית ההעשרה של ייצוא מקורי. */
+  groupId: string | null;
+  groupFolder: string | null;
   fileSha: string;
   fileName: string;
+  /**
+   * גיבובי קובצי המקור שהמקטע נשען עליהם, לעקיבות: קובץ המבטים במיפוי הכללי; קובץ
+   * הקיבועים ו(אם יש) קובץ ה-AOI בייצוא מקורי.
+   */
+  sourceFileShas: string[];
   recordingRef: string;
   enrichmentId: string | null;
   sectionId: string;
@@ -607,7 +640,18 @@ export interface GazeSectionSummary {
   blockers: GazeSectionBlocker[];
   flags: GazeSectionFlag[];
   review: GazeSectionReview;
-  /** המקטע נספר: אושר, אין בו התנגשות ואין חסם. */
+  /**
+   * תמונת הייחוס שהמקטע נשען עליה: במיפוי הכללי – מהסקירה של המקטע; בייצוא מקורי –
+   * מהשיוך המאושר של תיקיית ההעשרה.
+   */
+  referenceImageId: string | null;
+  /** שורות AOI של המקטע שאין להן קיבוע תואם (ייצוא מקורי). */
+  orphanAoiRowCount: number;
+  /** טביעת הפרשנות הנוכחית של המקטע. */
+  fingerprint: string;
+  /** המקטע אושר, אך הפרשנות השתנתה מאז: האישור אינו תקף עד לאישור מחדש. */
+  approvalOutdated: boolean;
+  /** המקטע נספר: אושר על הפרשנות הנוכחית, אין בו התנגשות ואין חסם. */
   counted: boolean;
 }
 
@@ -622,6 +666,40 @@ export interface GazeFileSummary {
   issueField: string | null;
 }
 
+/** התאמת הקלטה של ייצוא מקורי להקלטה במחקר. */
+export interface PupilRecordingMatch {
+  recordingRef: string;
+  status: 'matched' | 'not_found' | 'ambiguous';
+  child: ChildParticipant | null;
+  session: Session | null;
+  printedLanguage: PrintedLanguage | null;
+  sectionCount: number;
+}
+
+/** דוח הייבוא של תיקיית העשרה אחת. */
+export interface PupilGroupReport {
+  group: PupilExportGroup;
+  analysis: PupilGroupAnalysis;
+  recordings: PupilRecordingMatch[];
+  /** גרסאות תמונת הייחוס בספרייה שתוכנן זהה לתמונה שבייצוא (הצעה בלבד). */
+  referenceMatches: GazeReferenceChoice[];
+  confirmation: PupilReferenceConfirmation | null;
+  /** הגרסה שאושרה, כפי שהיא בספרייה. `null` – לא אושרה, או שאינה קיימת עוד. */
+  confirmedChoice: GazeReferenceChoice | null;
+  /** שורות הקיבוע בהסגר לפי סיבה. */
+  quarantineCounts: { reason: FixationQuarantineReason; count: number }[];
+  sectionCount: number;
+  countedSectionCount: number;
+}
+
+/** ייבוא מקורי שבזיכרון: התיקיות והשיוך המאושר של כל אחת לתמונת ייחוס. */
+export interface PupilImportState {
+  groups: readonly PupilExportGroup[];
+  confirmations: Readonly<Record<string, PupilReferenceConfirmation>>;
+}
+
+export const EMPTY_PUPIL_IMPORT: PupilImportState = { groups: [], confirmations: {} };
+
 export interface GazeAnalysis {
   files: GazeFileSummary[];
   gaps: GazeSettingsGap[];
@@ -634,44 +712,44 @@ export interface GazeAnalysis {
   sections: GazeSectionSummary[];
   /** מקטעים שמופיעים בקובץ הסיכומים בלבד. */
   metricsOnlySectionCount: number;
-  /** שורות של קובץ הסיכומים שאינן תקינות. */
+  /** שורות לא תקינות של קובץ הסיכומים. */
   invalidMetricsRowCount: number;
+  /** דוח הייבוא של כל תיקיית העשרה של ייצוא מקורי. */
+  pupilGroups: PupilGroupReport[];
+  /** תוויות ה-AOI של הייצוא המקורי, לשיוך מפורש. */
+  pupilLabels: PupilLabelSummary[];
 }
 
 function emptyTotals(): Record<GazeCategory, GazeCategoryTotal> {
   return {
     print: { count: 0, ms: 0 },
     illustration: { count: 0, ms: 0 },
-    unclassified: { count: 0, ms: 0 },
+    other_print: { count: 0, ms: 0 },
+    other_page: { count: 0, ms: 0 },
     off_book: { count: 0, ms: 0 },
     mapping_missing: { count: 0, ms: 0 },
+    unknown: { count: 0, ms: 0 },
   };
 }
 
 /**
  * מקטעים חופפים: מקטעים שונים של אותה הקלטה שמיפו לספר אותו מבט – אותו מזהה קיבוע, או
- * קיבועים שחופפים בזמן. מקטעים שנדחו אינם נבדקים, וכך דחיית אחד מהם פותרת את החפיפה.
- * שני מקטעים בעלי אותו מפתח בקבצים שונים מסומנים כהרצה חוזרת ולא נבדקים כאן.
+ * קיבועים שחופפים בזמן (בננושניות מדויקות). מקטעים שנדחו אינם נבדקים, וכך דחיית אחד
+ * מהם פותרת את החפיפה. שני מקטעים בעלי אותו מפתח לוגי בקבצים שונים מסומנים כהרצה חוזרת
+ * ולא נבדקים כאן.
  */
-function findOverlaps(
-  records: readonly FixationRecord[],
-  activeSections: ReadonlySet<string>,
-  logicalKeyOfSection: ReadonlyMap<string, string>,
-): Set<string> {
+function findOverlaps(records: readonly FixationRecord[], activeSections: ReadonlySet<string>): Set<string> {
   const overlapping = new Set<string>();
   const byRecording = new Map<string, FixationRecord[]>();
   for (const record of records) {
     if (record.sectionKey === null || !activeSections.has(record.sectionKey)) continue;
-    if (record.quarantine !== null || record.category === null || !ON_BOOK.has(record.category)) continue;
+    if (record.quarantine !== null || !record.onBook) continue;
     const list = byRecording.get(record.recordingRef) ?? [];
     list.push(record);
     byRecording.set(record.recordingRef, list);
   }
   const differentSections = (a: FixationRecord, b: FixationRecord): boolean =>
-    a.sectionKey !== null &&
-    b.sectionKey !== null &&
-    a.sectionKey !== b.sectionKey &&
-    logicalKeyOfSection.get(a.sectionKey) !== logicalKeyOfSection.get(b.sectionKey);
+    a.sectionKey !== null && b.sectionKey !== null && a.sectionKey !== b.sectionKey && a.logicalKey !== b.logicalKey;
   const mark = (a: FixationRecord, b: FixationRecord) => {
     if (a.sectionKey !== null) overlapping.add(a.sectionKey);
     if (b.sectionKey !== null) overlapping.add(b.sectionKey);
@@ -694,12 +772,16 @@ function findOverlaps(
       }
     }
     const timed = list
-      .filter((record) => record.startMs !== null && record.durationMs !== null)
-      .sort((a, b) => (a.startMs ?? 0) - (b.startMs ?? 0));
+      .filter((record) => record.startNs !== null && record.endNs !== null)
+      .sort((a, b) => {
+        const left = a.startNs ?? 0n;
+        const right = b.startNs ?? 0n;
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
     let open: FixationRecord[] = [];
     for (const record of timed) {
-      const start = record.startMs ?? 0;
-      open = open.filter((other) => (other.startMs ?? 0) + (other.durationMs ?? 0) > start);
+      const start = record.startNs ?? 0n;
+      open = open.filter((other) => (other.endNs ?? 0n) > start);
       for (const other of open) {
         if (differentSections(record, other)) mark(record, other);
       }
@@ -736,7 +818,9 @@ function resolveRecording(dataset: StudyDataset, recordingRef: string): Recordin
 function sectionBlockers(
   dataset: StudyDataset,
   context: RecordingContext,
-  review: GazeSectionReview,
+  referenceImageId: string | null,
+  aoiVersion: string,
+  origin: 'mapped' | 'pupil',
 ): GazeSectionBlocker[] {
   const blockers: GazeSectionBlocker[] = [];
   const { recording, condition } = context;
@@ -753,10 +837,10 @@ function sectionBlockers(
   ) {
     blockers.push('printed_language_deviation');
   }
-  if (review.referenceImageId === null) {
-    blockers.push('reference_image_missing');
+  if (referenceImageId === null) {
+    blockers.push(origin === 'pupil' ? 'reference_association_missing' : 'reference_image_missing');
   } else if (recording !== null) {
-    const image = dataset.referenceImages.find((entry) => entry.id === review.referenceImageId);
+    const image = dataset.referenceImages.find((entry) => entry.id === referenceImageId);
     const edition =
       image === undefined
         ? undefined
@@ -765,14 +849,14 @@ function sectionBlockers(
       blockers.push('reference_image_not_matching');
     }
   }
-  if (!AOI_VERSION_PATTERN.test(review.aoiVersion)) blockers.push('aoi_version_missing');
+  if (!AOI_VERSION_PATTERN.test(aoiVersion)) blockers.push('aoi_version_missing');
   return blockers;
 }
 
 function sectionFlags(
   dataset: StudyDataset,
   context: RecordingContext,
-  review: GazeSectionReview,
+  referenceImageId: string | null,
 ): GazeSectionFlag[] {
   const flags: GazeSectionFlag[] = [];
   const { recording, condition } = context;
@@ -783,8 +867,8 @@ function sectionFlags(
   if (condition?.printedLanguage != null && condition.type !== condition.printedLanguage) {
     flags.push('condition_type_differs');
   }
-  if (review.referenceImageId !== null) {
-    const image = dataset.referenceImages.find((entry) => entry.id === review.referenceImageId);
+  if (referenceImageId !== null) {
+    const image = dataset.referenceImages.find((entry) => entry.id === referenceImageId);
     if (image !== undefined && isSupersededImage(dataset, image)) flags.push('superseded_reference');
   }
   return flags;
@@ -806,15 +890,19 @@ function reconcile(
     );
   const build = (category: 'print' | 'illustration'): GazeReconciliation => {
     const fixationMs = fixationSum(category);
-    if (!hasMetricsFiles) return { status: 'not_provided', fixationMs, metricsMs: null };
-    if (metrics === undefined || metrics.length === 0) {
-      return { status: 'missing_in_metrics', fixationMs, metricsMs: null };
-    }
+    const result = (status: GazeReconciliationStatus, metricsMs: number | null = null): GazeReconciliation => ({
+      status,
+      level: 'section',
+      fixationMs,
+      metricsMs,
+    });
+    if (!hasMetricsFiles) return result('not_provided');
+    if (metrics === undefined || metrics.length === 0) return result('missing_in_metrics');
     if (new Set(metrics.map((row) => row.fileSha)).size > 1 || metrics.some((row) => row.invalid)) {
-      return { status: 'ambiguous', fixationMs, metricsMs: null };
+      return result('ambiguous');
     }
     if (metrics.some((row) => settings.labelAssignments[row.labelValue] === undefined)) {
-      return { status: 'label_not_assigned', fixationMs, metricsMs: null };
+      return result('label_not_assigned');
     }
     const metricsMs = roundMs(
       metrics.reduce(
@@ -823,7 +911,56 @@ function reconcile(
         0,
       ),
     );
-    return { status: metricsMs === fixationMs ? 'match' : 'mismatch', fixationMs, metricsMs };
+    return result(metricsMs === fixationMs ? 'match' : 'mismatch', metricsMs);
+  };
+  return { print: build('print'), illustration: build('illustration') };
+}
+
+/**
+ * השוואה של ייצוא מקורי לקובץ הסיכומים, ברמה היחידה שהקובץ מאפשר: הקלטה × תווית בתוך
+ * תיקיית ההעשרה. בכל תווית שמשויכת לקטגוריה מושווים סך המשך ומספר הקיבועים של קובץ
+ * ה-AOI לשורה של קובץ הסיכומים. הסכומים אינם מתווספים זה לזה ואינם משנים את החישוב.
+ */
+function reconcilePupil(
+  recordingRef: string,
+  group: PupilGroupAnalysis,
+  assignments: Readonly<Record<string, PupilLabelAssignment>>,
+): { print: GazeReconciliation; illustration: GazeReconciliation } {
+  const labelIdsOf = (source: Map<string, unknown>) =>
+    [...source.keys()].flatMap((key) => {
+      const [ref = '', labelId = ''] = JSON.parse(key) as string[];
+      return ref === recordingRef ? [labelId] : [];
+    });
+  const aoiLabels = labelIdsOf(group.aoiTotals);
+  const metricsLabels = labelIdsOf(group.metrics);
+  const build = (category: 'print' | 'illustration'): GazeReconciliation => {
+    const labels = [...new Set([...aoiLabels, ...metricsLabels])].filter((labelId) => assignments[labelId] === category);
+    const fixationMs = roundMs(
+      labels.reduce((sum, labelId) => sum + (group.aoiTotals.get(recordingLabelKey(recordingRef, labelId))?.ms ?? 0), 0),
+    );
+    const result = (status: GazeReconciliationStatus, metricsMs: number | null = null): GazeReconciliation => ({
+      status,
+      level: 'recording',
+      fixationMs,
+      metricsMs,
+    });
+    if (!group.hasMetricsFile) return result('not_provided');
+    if (metricsLabels.length === 0) return result('missing_in_metrics');
+    if (metricsLabels.some((labelId) => assignments[labelId] === undefined)) return result('label_not_assigned');
+    const entries = labels.map((labelId) => ({
+      aoi: group.aoiTotals.get(recordingLabelKey(recordingRef, labelId)) ?? { ms: 0, count: 0 },
+      metrics: group.metrics.get(recordingLabelKey(recordingRef, labelId)),
+    }));
+    if (entries.some((entry) => entry.metrics !== undefined && (entry.metrics.rows > 1 || entry.metrics.invalid))) {
+      return result('ambiguous');
+    }
+    if (entries.some((entry) => entry.metrics === undefined && entry.aoi.count > 0)) return result('missing_in_metrics');
+    const metricsMs = roundMs(entries.reduce((sum, entry) => sum + (entry.metrics?.ms ?? 0), 0));
+    const matches = entries.every(
+      (entry) =>
+        roundMs(entry.aoi.ms) === roundMs(entry.metrics?.ms ?? 0) && entry.aoi.count === (entry.metrics?.count ?? 0),
+    );
+    return result(matches ? 'match' : 'mismatch', metricsMs);
   };
   return { print: build('print'), illustration: build('illustration') };
 }
@@ -840,19 +977,90 @@ function compareSections(a: GazeSectionSummary, b: GazeSectionSummary): number {
   );
   if (instant !== 0) return instant;
   if (a.recordingRef !== b.recordingRef) return a.recordingRef < b.recordingRef ? -1 : 1;
-  return 0;
+  if (a.sectionId !== b.sectionId) return a.sectionId < b.sectionId ? -1 : 1;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
+/** רשומות לפי סדר, כטקסט יציב לטביעה. */
+function fingerprintRecords(add: (part: string) => void, records: readonly FixationRecord[]) {
+  for (const record of [...records].sort((a, b) => a.line - b.line)) {
+    add(
+      [
+        String(record.line),
+        record.fixationId,
+        record.category ?? '',
+        record.quarantine ?? '',
+        record.durationMs === null ? '' : String(record.durationMs),
+        record.startNs === null ? '' : record.startNs.toString(),
+        record.endNs === null ? '' : record.endNs.toString(),
+        record.labelValue,
+        record.labelIds.join(','),
+        record.onReferenceValue ?? '',
+      ].join('|'),
+    );
+  }
+}
+
+/**
+ * טביעת הפרשנות של מקטע: מה שקובע איך הוא נספר. כוללת את שיוך ההקלטה במחקר (ילד/ה, מפגש,
+ * תנאי ושפה), תמונת הייחוס ותוכנה, גרסת ה-AOI, המיפוי והיחידות (במיפוי הכללי), שיוך
+ * התוויות, הקבצים, ולכל קיבוע – הקטגוריה, סיבת ההסגר, המשך והזמנים.
+ */
+function sectionFingerprint(
+  dataset: StudyDataset,
+  key: string,
+  origin: 'mapped' | 'pupil',
+  context: RecordingContext,
+  referenceImageId: string | null,
+  aoiVersion: string,
+  settings: GazeImportSettings,
+  records: readonly FixationRecord[],
+  pupilInfo: PupilSectionInfo | undefined,
+): string {
+  const print = createFingerprint();
+  const add = (part: string) => {
+    print.add(part);
+  };
+  add('gaze-section-fingerprint-1');
+  add(origin);
+  add(key);
+  add(context.recording?.id ?? '');
+  add(context.session?.id ?? '');
+  add(context.condition?.id ?? '');
+  add(context.condition?.printedLanguage ?? '');
+  add(context.child?.id ?? '');
+  add(referenceImageId ?? '');
+  add(dataset.referenceImages.find((image) => image.id === referenceImageId)?.sha256 ?? '');
+  add(aoiVersion);
+  if (origin === 'mapped') {
+    add(settings.durationUnit ?? '');
+    add(settings.startUnit ?? '');
+    add(JSON.stringify(Object.entries(settings.fixationColumns).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+    const labels = [...new Set(records.map((record) => record.labelValue))].sort();
+    add(JSON.stringify(labels.map((label) => [label, settings.labelAssignments[label] ?? null])));
+    const references = [...new Set(records.map((record) => record.onReferenceValue ?? ''))].sort();
+    add(JSON.stringify(references.map((value) => [value, settings.onReferenceAssignments[value] ?? null])));
+  } else {
+    add(pupilInfo?.groupId ?? '');
+    add((pupilInfo?.fileShas ?? []).join(','));
+    const labelIds = [...new Set(records.flatMap((record) => record.labelIds))].sort();
+    add(JSON.stringify(labelIds.map((labelId) => [labelId, settings.pupilLabelAssignments[labelId] ?? null])));
+  }
+  fingerprintRecords(add, records);
+  return print.digest();
 }
 
 /**
  * מנתח את הקבצים שנבחרו לפי המיפוי והסקירות. פונקציה טהורה: אינה משנה את הקבצים,
- * את מערך הנתונים או את הסקירות. מקטע נספר רק כשאושר במפורש, אין בו התנגשות ואין
- * חסם; כל השאר מוצג עם הסיבה.
+ * את מערך הנתונים או את הסקירות. מקטע נספר רק כשאושר במפורש על הפרשנות הנוכחית, אין
+ * בו התנגשות ואין חסם; כל השאר מוצג עם הסיבה.
  */
 export function analyzeGazeImport(
   source: StudyDataset,
   files: readonly GazeSourceFile[],
   settings: GazeImportSettings,
   reviews: Readonly<Record<string, GazeSectionReview>>,
+  pupil: PupilImportState = EMPTY_PUPIL_IMPORT,
 ): GazeAnalysis {
   const dataset = excludeArchived(source);
   const gaps = findSettingsGaps(files, settings);
@@ -899,6 +1107,17 @@ export function analyzeGazeImport(
 
   quarantineRepeatedFixations(fixations);
 
+  // ייצוא מקורי: כל תיקיית העשרה מנותחת בנפרד, והשורות מצטרפות לאותו מסלול.
+  const pupilAnalyses = pupil.groups.map((group) => analyzePupilGroup(group, settings.pupilLabelAssignments));
+  const pupilSectionInfo = new Map<string, PupilSectionInfo>();
+  const pupilAnalysisById = new Map<string, PupilGroupAnalysis>();
+  for (const analysis of pupilAnalyses) {
+    pupilAnalysisById.set(analysis.groupId, analysis);
+    fixations.push(...analysis.records);
+    for (const [key, info] of analysis.sections) pupilSectionInfo.set(key, info);
+  }
+  const groupById = new Map(pupil.groups.map((group) => [group.id, group]));
+
   // מקטעים לפי סדר ההופעה בקבצים.
   const sectionRecords = new Map<string, FixationRecord[]>();
   for (const record of fixations) {
@@ -908,23 +1127,23 @@ export function analyzeGazeImport(
     sectionRecords.set(record.sectionKey, list);
   }
   const fileNames = new Map(files.map((file) => [file.sha256, file.displayName]));
+  for (const group of pupil.groups) {
+    for (const file of group.files) if (file.sha256 !== null) fileNames.set(file.sha256, file.path);
+  }
   const reviewOf = (key: string) => reviews[key] ?? createSectionReview();
 
-  const logicalKeyOfSection = new Map<string, string>();
   const activeSections = new Set<string>();
   const activeByLogicalKey = new Map<string, Set<string>>();
   for (const [key, records] of sectionRecords) {
     const [first] = records;
-    if (first === undefined) continue;
-    const logicalKey = logicalKeyOf(first.recordingRef, first.enrichmentId, first.sectionId);
-    logicalKeyOfSection.set(key, logicalKey);
+    if (first?.logicalKey == null) continue;
     if (reviewOf(key).status === 'rejected') continue;
     activeSections.add(key);
-    const shas = activeByLogicalKey.get(logicalKey) ?? new Set<string>();
+    const shas = activeByLogicalKey.get(first.logicalKey) ?? new Set<string>();
     shas.add(first.fileSha);
-    activeByLogicalKey.set(logicalKey, shas);
+    activeByLogicalKey.set(first.logicalKey, shas);
   }
-  const overlapping = findOverlaps(fixations, activeSections, logicalKeyOfSection);
+  const overlapping = findOverlaps(fixations, activeSections);
 
   const metricsByKey = new Map<string, MetricsRecord[]>();
   let invalidMetricsRowCount = 0;
@@ -938,17 +1157,28 @@ export function analyzeGazeImport(
   const hasMetricsFiles = fileSummaries.some((file) => file.kind === 'aoi_metrics' && file.issue === null);
 
   const contexts = new Map<string, RecordingContext>();
+  const contextOf = (recordingRef: string) => {
+    let context = contexts.get(recordingRef);
+    if (context === undefined) {
+      context = resolveRecording(dataset, recordingRef);
+      contexts.set(recordingRef, context);
+    }
+    return context;
+  };
   const sections: GazeSectionSummary[] = [];
   for (const [key, records] of sectionRecords) {
     const [first] = records;
     if (first === undefined) continue;
-    const logicalKey = logicalKeyOfSection.get(key) ?? key;
-    let context = contexts.get(first.recordingRef);
-    if (context === undefined) {
-      context = resolveRecording(dataset, first.recordingRef);
-      contexts.set(first.recordingRef, context);
-    }
+    const logicalKey = first.logicalKey ?? key;
+    const context = contextOf(first.recordingRef);
     const review = reviewOf(key);
+    const pupilInfo = first.origin === 'pupil' ? pupilSectionInfo.get(key) : undefined;
+    const groupId = pupilInfo?.groupId ?? null;
+    const group = groupId === null ? undefined : groupById.get(groupId);
+    const confirmation = groupId === null ? undefined : pupil.confirmations[groupId];
+    const referenceImageId =
+      first.origin === 'pupil' ? (confirmation?.imageId ?? null) : review.referenceImageId;
+
     const totals = emptyTotals();
     let quarantinedRowCount = 0;
     for (const record of records) {
@@ -965,22 +1195,49 @@ export function analyzeGazeImport(
     if (review.status !== 'rejected') {
       if ((activeByLogicalKey.get(logicalKey)?.size ?? 0) > 1) conflicts.push('repeated_run');
       if (overlapping.has(key)) conflicts.push('overlapping_sections');
+      if ((pupilInfo?.orphanAoiRowCount ?? 0) > 0) conflicts.push('unverified_join');
+      if (pupilInfo?.inconsistentIdentifiers === true) conflicts.push('inconsistent_identifiers');
     }
-    const blockers = sectionBlockers(dataset, context, review);
-    const flags = sectionFlags(dataset, context, review);
+    const blockers = sectionBlockers(dataset, context, referenceImageId, review.aoiVersion, first.origin);
+    const flags = sectionFlags(dataset, context, referenceImageId);
     if (quarantinedRowCount > 0) flags.push('rows_quarantined');
-    const reconciliation = reconcile(records, metricsByKey.get(logicalKey), hasMetricsFiles, settings);
+    if (totals.unknown.count > 0) flags.push('unknown_gaze');
+    if (first.origin === 'pupil' && referenceImageId !== null && group?.referenceImage != null) {
+      const image: ReferenceImage | undefined = dataset.referenceImages.find((entry) => entry.id === referenceImageId);
+      if (image !== undefined && image.sha256 !== group.referenceImage.sha256) flags.push('reference_hash_differs');
+    }
+    const pupilAnalysis = groupId === null ? undefined : pupilAnalysisById.get(groupId);
+    const reconciliation =
+      pupilAnalysis === undefined
+        ? reconcile(records, metricsByKey.get(logicalKey), hasMetricsFiles, settings)
+        : reconcilePupil(first.recordingRef, pupilAnalysis, settings.pupilLabelAssignments);
     const statuses = [reconciliation.print.status, reconciliation.illustration.status];
     if (statuses.includes('mismatch')) flags.push('reconciliation_mismatch');
     if (statuses.some((status) => status === 'missing_in_metrics' || status === 'ambiguous' || status === 'label_not_assigned')) {
       flags.push('reconciliation_incomplete');
     }
 
+    const fingerprint = sectionFingerprint(
+      dataset,
+      key,
+      first.origin,
+      context,
+      referenceImageId,
+      review.aoiVersion,
+      settings,
+      records,
+      pupilInfo,
+    );
+    const approvalOutdated = review.status === 'approved' && review.approvedFingerprint !== fingerprint;
     sections.push({
       key,
       logicalKey,
+      origin: first.origin,
+      groupId,
+      groupFolder: group?.folder ?? null,
       fileSha: first.fileSha,
       fileName: fileNames.get(first.fileSha) ?? '',
+      sourceFileShas: pupilInfo?.fileShas ?? [first.fileSha],
       recordingRef: first.recordingRef,
       enrichmentId: first.enrichmentId,
       sectionId: first.sectionId,
@@ -997,11 +1254,56 @@ export function analyzeGazeImport(
       blockers,
       flags,
       review,
-      counted: review.status === 'approved' && conflicts.length === 0 && blockers.length === 0,
+      referenceImageId,
+      orphanAoiRowCount: pupilInfo?.orphanAoiRowCount ?? 0,
+      fingerprint,
+      approvalOutdated,
+      counted:
+        review.status === 'approved' && !approvalOutdated && conflicts.length === 0 && blockers.length === 0,
     });
   }
+  sections.sort(compareSections);
 
-  const fixationLogicalKeys = new Set(logicalKeyOfSection.values());
+  const pupilGroups: PupilGroupReport[] = pupil.groups.flatMap((group) => {
+    const analysis = pupilAnalysisById.get(group.id);
+    if (analysis === undefined) return [];
+    const groupSections = sections.filter((section) => section.groupId === group.id);
+    const refs = [...new Set(analysis.records.map((record) => record.recordingRef).filter((ref) => ref !== ''))];
+    const recordings = refs.map((recordingRef): PupilRecordingMatch => {
+      const context = contextOf(recordingRef);
+      return {
+        recordingRef,
+        status: context.recording !== null ? 'matched' : context.ambiguous ? 'ambiguous' : 'not_found',
+        child: context.child,
+        session: context.session,
+        printedLanguage: context.condition?.printedLanguage ?? null,
+        sectionCount: groupSections.filter((section) => section.recordingRef === recordingRef).length,
+      };
+    });
+    const counts = new Map<FixationQuarantineReason, number>();
+    for (const record of analysis.records) {
+      if (record.quarantine !== null) counts.set(record.quarantine, (counts.get(record.quarantine) ?? 0) + 1);
+    }
+    const confirmation = pupil.confirmations[group.id] ?? null;
+    const choices = listAllReferenceChoices(dataset);
+    return [
+      {
+        group,
+        analysis,
+        recordings,
+        referenceMatches:
+          group.referenceImage === null ? [] : findReferenceMatches(dataset, group.referenceImage.sha256),
+        confirmation,
+        confirmedChoice:
+          confirmation === null ? null : (choices.find((choice) => choice.imageId === confirmation.imageId) ?? null),
+        quarantineCounts: [...counts.entries()].map(([reason, count]) => ({ reason, count })),
+        sectionCount: groupSections.length,
+        countedSectionCount: groupSections.filter((section) => section.counted).length,
+      },
+    ];
+  });
+
+  const fixationLogicalKeys = new Set(sections.map((section) => section.logicalKey));
   const { labelValues, onReferenceValues } = collectGazeValues(files, settings);
   return {
     files: fileSummaries,
@@ -1009,9 +1311,11 @@ export function analyzeGazeImport(
     labelValues,
     onReferenceValues,
     fixations,
-    sections: sections.sort(compareSections),
+    sections,
     metricsOnlySectionCount: [...metricsByKey.keys()].filter((key) => !fixationLogicalKeys.has(key)).length,
     invalidMetricsRowCount,
+    pupilGroups,
+    pupilLabels: listPupilLabels(pupilAnalyses),
   };
 }
 
@@ -1054,4 +1358,28 @@ export function listReferenceChoices(dataset: StudyDataset, recording: Recording
       })),
     ),
   );
+}
+
+/** כל גרסאות תמונות הייחוס של המהדורות הפעילות (לבחירה ידנית של שיוך תיקיית העשרה). */
+export function listAllReferenceChoices(dataset: StudyDataset): GazeReferenceChoice[] {
+  return listActiveEditions(dataset).flatMap((edition) =>
+    listEditionSlots(dataset, edition.id).flatMap((slot) =>
+      slot.revisions.map((image) => ({
+        imageId: image.id,
+        editionCode: edition.editionCode,
+        slot,
+        revision: image.revision,
+        current: image.id === slot.current.id,
+      })),
+    ),
+  );
+}
+
+/**
+ * גרסאות תמונת הייחוס בספרייה שתוכנן זהה (גיבוב SHA-256) לתמונה שבייצוא. התאמה היא הצעה
+ * בלבד ודורשת אישור מפורש; היעדר התאמה אינו מוכיח דבר, כי Pupil Cloud עשוי לקודד מחדש.
+ */
+export function findReferenceMatches(dataset: StudyDataset, sha256: string): GazeReferenceChoice[] {
+  const ids = new Set(dataset.referenceImages.filter((image) => image.sha256 === sha256).map((image) => image.id));
+  return listAllReferenceChoices(dataset).filter((choice) => ids.has(choice.imageId));
 }

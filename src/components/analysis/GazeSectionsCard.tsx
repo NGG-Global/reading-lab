@@ -2,10 +2,11 @@ import { CheckCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useGazeImport } from '../../hooks/useGazeImport';
 import { useCapabilities, useReviewerCode } from '../../hooks/useWorkspace';
-import type { GazeSectionReview, GazeSectionReviewStatus, StudyDataset } from '../../models';
+import type { GazeSectionReview, StudyDataset } from '../../models';
 import {
   AOI_VERSION_PATTERN,
   createSectionReview,
+  listAllReferenceChoices,
   listReferenceChoices,
   type GazeAnalysis,
   type GazeSectionSummary,
@@ -33,7 +34,7 @@ type SectionFilter = 'all' | 'pending' | 'counted' | 'not_counted';
 
 const FILTER_OPTIONS: { value: SectionFilter; label: string }[] = [
   { value: 'all', label: 'כל המקטעים' },
-  { value: 'pending', label: 'ממתינים לסקירה' },
+  { value: 'pending', label: 'ממתינים לסקירה (כולל אישור שפג)' },
   { value: 'counted', label: 'נספרים בחישוב' },
   { value: 'not_counted', label: 'אינם נספרים' },
 ];
@@ -45,7 +46,7 @@ function matchesFilter(section: GazeSectionSummary, filter: SectionFilter): bool
     case 'all':
       return true;
     case 'pending':
-      return section.review.status === 'pending';
+      return section.review.status === 'pending' || section.approvalOutdated;
     case 'counted':
       return section.counted;
     case 'not_counted':
@@ -55,6 +56,32 @@ function matchesFilter(section: GazeSectionSummary, filter: SectionFilter): bool
 
 function ms(value: number): string {
   return formatNumber(value);
+}
+
+/** מקטע שמוכן לאישור: ממתין לסקירה או שאישורו פג, ואין בו חסם או התנגשות. */
+function isReady(section: GazeSectionSummary): boolean {
+  return (
+    (section.review.status === 'pending' || section.approvalOutdated) &&
+    section.blockers.length === 0 &&
+    section.conflicts.length === 0
+  );
+}
+
+const OTHER_CATEGORIES = ['other_print', 'other_page', 'unknown', 'off_book', 'mapping_missing'] as const;
+
+function ReferenceSummary({ dataset, section }: { dataset: StudyDataset; section: GazeSectionSummary }) {
+  if (section.referenceImageId === null) {
+    return <span className="block text-xs text-warning-ink">טרם אושר שיוך תמונת ייחוס לתיקייה</span>;
+  }
+  const choice = listAllReferenceChoices(dataset).find((entry) => entry.imageId === section.referenceImageId);
+  if (choice === undefined) return <span className="block text-xs text-warning-ink">תמונת הייחוס אינה בספרייה</span>;
+  return (
+    <span className="block text-xs text-ink-2">
+      <LtrText mono>{choice.editionCode}</LtrText> · {formatSlotLabel(choice.slot)} · גרסה {String(choice.revision)}
+      {choice.current ? '' : ' (קודמת)'}
+      <span className="block text-ink-3">נקבע בשיוך התיקייה</span>
+    </span>
+  );
 }
 
 function SectionRow({
@@ -77,10 +104,9 @@ function SectionRow({
     })),
   ];
   const canApprove = section.blockers.length === 0 && section.conflicts.length === 0;
-  const others = (['unclassified', 'off_book', 'mapping_missing'] as const).filter(
-    (category) => section.totals[category].count > 0,
-  );
+  const others = OTHER_CATEGORIES.filter((category) => section.totals[category].count > 0);
   const reconciliation = section.reconciliation;
+  const native = section.origin === 'pupil';
 
   return (
     <tr className="align-top">
@@ -110,10 +136,13 @@ function SectionRow({
           מקטע <LtrText mono>{section.sectionId}</LtrText>
         </span>
         <span className="block text-xs text-ink-3">
-          <LtrText>{section.fileName}</LtrText>
+          <LtrText className="whitespace-normal break-all">
+            {native && section.groupFolder !== null ? section.groupFolder : section.fileName}
+          </LtrText>
         </span>
+        {native ? <span className="block text-xs text-ink-3">ייצוא מקורי</span> : null}
       </td>
-      <td className="px-3 py-2.5 tabular-nums">
+      <td className="min-w-44 px-3 py-2.5 tabular-nums">
         <span className="block">
           {GAZE_CATEGORY_LABELS.print}: {ms(section.totals.print.ms)}
         </span>
@@ -130,8 +159,16 @@ function SectionRow({
             {formatCount(section.quarantinedRowCount, 'שורה אחת בהסגר', 'שורות בהסגר')}
           </span>
         ) : null}
+        {section.orphanAoiRowCount > 0 ? (
+          <span className="block text-xs text-warning-ink">
+            {formatCount(section.orphanAoiRowCount, 'שורת AOI אחת ללא קיבוע', 'שורות AOI ללא קיבוע')}
+          </span>
+        ) : null}
       </td>
-      <td className="px-3 py-2.5 text-xs">
+      <td className="min-w-36 px-3 py-2.5 text-xs">
+        {reconciliation.print.level === 'recording' ? (
+          <span className="block text-ink-3">ברמת ההקלטה (לכל מקטעיה), להשוואה בלבד</span>
+        ) : null}
         <span className="block">
           {GAZE_CATEGORY_LABELS.print}: {GAZE_RECONCILIATION_LABELS[reconciliation.print.status]}
           {reconciliation.print.status === 'mismatch' && reconciliation.print.metricsMs !== null
@@ -166,15 +203,19 @@ function SectionRow({
       </td>
       <td className="px-3 py-2.5">
         <div className="w-56 space-y-2">
-          <SelectInput
-            aria-label={`תמונת ייחוס למקטע ${section.sectionId}`}
-            value={section.review.referenceImageId ?? NO_IMAGE}
-            options={imageOptions}
-            disabled={!canEdit || choices.length === 0}
-            onChange={(value) => {
-              onChange({ referenceImageId: value === NO_IMAGE ? null : value });
-            }}
-          />
+          {native ? (
+            <ReferenceSummary dataset={dataset} section={section} />
+          ) : (
+            <SelectInput
+              aria-label={`תמונת ייחוס למקטע ${section.sectionId}`}
+              value={section.review.referenceImageId ?? NO_IMAGE}
+              options={imageOptions}
+              disabled={!canEdit || choices.length === 0}
+              onChange={(value) => {
+                onChange({ referenceImageId: value === NO_IMAGE ? null : value });
+              }}
+            />
+          )}
           <input
             aria-label={`גרסת AOI למקטע ${section.sectionId}`}
             dir="ltr"
@@ -190,29 +231,34 @@ function SectionRow({
       </td>
       <td className="px-3 py-2.5">
         <div className="flex flex-col items-start gap-1.5">
-          <Badge tone={section.counted ? 'success' : section.review.status === 'rejected' ? 'neutral' : 'pending'}>
-            {section.counted ? 'נספר' : GAZE_SECTION_REVIEW_LABELS[section.review.status]}
-            {section.review.status === 'approved' && !section.counted ? ' – אינו נספר' : ''}
-          </Badge>
+          {section.approvalOutdated ? (
+            <Badge tone="warning">האישור פג – הפרשנות השתנתה, נדרשת סקירה חוזרת</Badge>
+          ) : (
+            <Badge tone={section.counted ? 'success' : section.review.status === 'rejected' ? 'neutral' : 'pending'}>
+              {section.counted ? 'נספר' : GAZE_SECTION_REVIEW_LABELS[section.review.status]}
+              {section.review.status === 'approved' && !section.counted ? ' – אינו נספר' : ''}
+            </Badge>
+          )}
           {canEdit ? (
             <div className="flex flex-wrap gap-1">
               <Button
                 size="sm"
-                variant={section.review.status === 'approved' ? 'primary' : 'secondary'}
-                aria-pressed={section.review.status === 'approved'}
+                variant={section.review.status === 'approved' && !section.approvalOutdated ? 'primary' : 'secondary'}
+                aria-pressed={section.review.status === 'approved' && !section.approvalOutdated}
+                aria-label={section.approvalOutdated ? `אישור מחדש של המקטע ${section.sectionId}` : undefined}
                 disabled={!canApprove}
                 onClick={() => {
-                  onChange({ status: 'approved' });
+                  onChange({ status: 'approved', approvedFingerprint: section.fingerprint });
                 }}
               >
-                אישור
+                {section.approvalOutdated ? 'אישור מחדש' : 'אישור'}
               </Button>
               <Button
                 size="sm"
                 variant={section.review.status === 'rejected' ? 'primary' : 'ghost'}
                 aria-pressed={section.review.status === 'rejected'}
                 onClick={() => {
-                  onChange({ status: 'rejected' });
+                  onChange({ status: 'rejected', approvedFingerprint: null });
                 }}
               >
                 דחייה
@@ -222,7 +268,7 @@ function SectionRow({
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    onChange({ status: 'pending' });
+                    onChange({ status: 'pending', approvedFingerprint: null });
                   }}
                 >
                   החזרה לסקירה
@@ -258,9 +304,9 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
     }));
   };
 
-  const ready = analysis.sections.filter(
-    (section) => section.review.status === 'pending' && section.blockers.length === 0 && section.conflicts.length === 0,
-  );
+  const ready = analysis.sections.filter(isReady);
+  const reapprovals = ready.filter((section) => section.approvalOutdated).length;
+  const outdated = analysis.sections.filter((section) => section.approvalOutdated).length;
   const withoutVersion = analysis.sections.filter(
     (section) => section.review.status !== 'rejected' && !AOI_VERSION_PATTERN.test(section.review.aoiVersion),
   );
@@ -268,10 +314,18 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
   const counted = analysis.sections.filter((section) => section.counted).length;
   const bulkValid = AOI_VERSION_PATTERN.test(bulkVersion);
 
-  const setStatusAll = (keys: readonly string[], status: GazeSectionReviewStatus) => {
+  /** אישור קבוצתי: כל מקטע מאושר על טביעת הפרשנות שהוצגה לסוקר. */
+  const approveAll = (sections: readonly GazeSectionSummary[]) => {
     setReviews((current) => {
       const next = { ...current };
-      for (const key of keys) next[key] = { ...(current[key] ?? createSectionReview()), status, reviewerCode };
+      for (const section of sections) {
+        next[section.key] = {
+          ...(current[section.key] ?? createSectionReview()),
+          status: 'approved',
+          approvedFingerprint: section.fingerprint,
+          reviewerCode,
+        };
+      }
       return next;
     });
   };
@@ -280,9 +334,16 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
     <Card
       title="סקירת מקטעי המיפוי"
       headingId="gaze-sections-heading"
-      description={`${formatCount(analysis.sections.length, 'מקטע אחד', 'מקטעים')}, מהם ${formatCount(counted, 'אחד נספר', 'נספרים')} בחישוב. הסכומים במילישניות. השיוך לתמונת ייחוס נבחר כאן במפורש ואינו נגזר מציר הכפולות.`}
+      description={`${formatCount(analysis.sections.length, 'מקטע אחד', 'מקטעים')}, מהם ${formatCount(counted, 'אחד נספר', 'נספרים')} בחישוב. הסכומים במילישניות. השיוך לתמונת ייחוס נבחר במפורש – כאן במיפוי הכללי, ובשיוך התיקייה בייצוא מקורי – ואינו נגזר מציר הכפולות. שינוי בפרשנות של מקטע מאושר מבטל את תוקף האישור עד לאישור מחדש.`}
     >
       <div className="space-y-4">
+        {outdated > 0 ? (
+          <p role="status" className="text-sm text-warning-ink">
+            {outdated === 1
+              ? 'האישור של מקטע אחד פג כי הפרשנות שלו השתנתה (מיפוי, יחידות, שיוך תוויות, קבצים, תמונת ייחוס, גרסת AOI או סיווג ההקלטה). הוא אינו נספר עד לאישור מחדש.'
+              : `האישור של ${formatNumber(outdated)} מקטעים פג כי הפרשנות שלהם השתנתה (מיפוי, יחידות, שיוך תוויות, קבצים, תמונת ייחוס, גרסת AOI או סיווג ההקלטה). הם אינם נספרים עד לאישור מחדש.`}
+          </p>
+        ) : null}
         {canEdit ? (
           <div className="flex flex-wrap items-end gap-3">
             <Field
@@ -381,10 +442,7 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
             setConfirmApprove(false);
           }}
           onConfirm={() => {
-            setStatusAll(
-              ready.map((section) => section.key),
-              'approved',
-            );
+            approveAll(ready);
             setConfirmApprove(false);
           }}
         >
@@ -392,6 +450,11 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
             {ready.length === 1
               ? 'מקטע אחד ממתין לסקירה, ויש לו תמונת ייחוס, גרסת AOI וללא התנגשות או חסם.'
               : `${formatNumber(ready.length)} מקטעים ממתינים לסקירה, ולכל אחד מהם תמונת ייחוס, גרסת AOI וללא התנגשות או חסם.`}{' '}
+            {reapprovals > 0
+              ? reapprovals === 1
+                ? 'אחד מהם אושר בעבר על פרשנות קודמת, והאישור יחול על הפרשנות הנוכחית. '
+                : `${formatNumber(reapprovals)} מהם אושרו בעבר על פרשנות קודמת, והאישור יחול על הפרשנות הנוכחית. `
+              : null}
             האישור יירשם על שמך, בזיכרון בלבד. מקטע עם דגל (למשל סיווג שטרם אומת או אי-התאמה לקובץ הסיכומים) מאושר
             גם הוא – כדאי לעבור על הדגלים לפני האישור.
           </p>

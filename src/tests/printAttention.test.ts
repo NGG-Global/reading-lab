@@ -19,7 +19,6 @@ import {
 import { formatCsvNumber, parseCsv } from '../services/csv';
 import {
   addGazeFile,
-  analyzeGazeImport,
   listQuarantinedFixations,
   sectionKeyOf,
   type GazeSourceFile,
@@ -42,6 +41,7 @@ import {
   verifiedAs,
 } from './fixtures';
 import {
+  analyzeApproved,
   approvedReview,
   canonicalSettings,
   fixationCsv,
@@ -170,7 +170,7 @@ function buildStudy(): { dataset: StudyDataset; children: GazeChildFixture[]; ro
 const study = buildStudy();
 const imageOf = imageResolver(study.children);
 const fixationFile = gazeFile('fixations', 'fixations.csv', fixationCsv(study.rows));
-const gaze = analyzeGazeImport(
+const gaze = analyzeApproved(
   study.dataset,
   [fixationFile],
   canonicalSettings(),
@@ -338,7 +338,7 @@ describe('print attention per child', () => {
   });
 
   it('does not count sections that are not approved', () => {
-    const pending = analyzeGazeImport(study.dataset, [fixationFile], canonicalSettings(), {});
+    const pending = analyzeApproved(study.dataset, [fixationFile], canonicalSettings(), {});
     const result = assessAnalysis(study.dataset, pending.sections, VERIFIED);
     expect(result.every((entry) => entry.pa.session === null && !entry.h1.eligible)).toBe(true);
   });
@@ -359,7 +359,7 @@ describe('duplicate files and repeated runs', () => {
     expect(firstFile.sha256).not.toBe(secondFile.sha256);
     const reviews = approveAll([firstFile, secondFile], own, imageOf);
 
-    const both = analyzeGazeImport(study.dataset, [firstFile, secondFile], canonicalSettings(), reviews);
+    const both = analyzeApproved(study.dataset, [firstFile, secondFile], canonicalSettings(), reviews);
     expect(both.sections.every((section) => section.conflicts.includes('repeated_run') && !section.counted)).toBe(true);
     const blocked = analysisOf(assessAnalysis(study.dataset, both.sections, VERIFIED), '001');
     expect(blocked.pa.session).toBeNull();
@@ -372,7 +372,7 @@ describe('duplicate files and repeated runs', () => {
         key.includes(secondFile.sha256) ? { ...review, status: 'rejected' as const } : review,
       ]),
     );
-    const resolved = analyzeGazeImport(study.dataset, [firstFile, secondFile], canonicalSettings(), rejected);
+    const resolved = analyzeApproved(study.dataset, [firstFile, secondFile], canonicalSettings(), rejected);
     const entry = analysisOf(assessAnalysis(study.dataset, resolved.sections, VERIFIED), '001');
     expect(entry.pa.hebrew).toMatchObject({ printMs: 2000, illustrationMs: 48000, ratio: 0.04 });
     expect(entry.pa.english).toMatchObject({ printMs: 3000, illustrationMs: 47000, ratio: 0.06 });
@@ -404,7 +404,7 @@ describe('session selection', () => {
       ...segmentRows(`${c1.englishRef}-s2`, 'spread-1', 1000, 3000, 0),
     ];
     const file = gazeFile('fixations', 'two-sessions.csv', fixationCsv(rows));
-    const sections = analyzeGazeImport(dataset, [file], canonicalSettings(), approveAll([file], rows, imageOf)).sections;
+    const sections = analyzeApproved(dataset, [file], canonicalSettings(), approveAll([file], rows, imageOf)).sections;
     return { dataset, sections, c1, second };
   }
 
@@ -573,7 +573,7 @@ describe('analysis exports', () => {
       ...segmentRows(entry.englishRef, 'spread-1', 1000, 1000, 0),
     ];
     const file = gazeFile('fixations', 'twin.csv', fixationCsv(rows));
-    const sections = analyzeGazeImport(
+    const sections = analyzeApproved(
       base.dataset,
       [file],
       canonicalSettings(),

@@ -1,11 +1,13 @@
 /*
- * ייבוא נתוני מבט מקבצים מקומיים (שלב 13). כל הטיפוסים כאן מתארים מצב בזיכרון הדפדפן
- * בלבד: הקבצים, המיפוי והאישורים אינם נשמרים במחקר, בגיבוי או באחסון הדפדפן, ונמחקים
- * בטעינה מחדש ובהתנתקות.
+ * ייבוא נתוני מבט מקבצים מקומיים (שלבים 13 ו-13B). כל הטיפוסים כאן מתארים מצב בזיכרון
+ * הדפדפן בלבד: הקבצים, המיפוי והאישורים אינם נשמרים במחקר, בגיבוי או באחסון הדפדפן,
+ * ונמחקים בטעינה מחדש ובהתנתקות.
  *
- * מבנה הקבצים של ייצוא Pupil Cloud לא אומת מול קבצי הפיילוט. לכן שמות העמודות אינם
- * מונחים: כל שדה ממופה במפורש לעמודה בקובץ, וכל ערך של תווית AOI משויך במפורש לקטגוריה.
- * שמות השדות שלהלן הם שמות היישום, לא שמות של Pupil Cloud.
+ * שתי דרכי ייבוא:
+ * - מיפוי כללי (שלב 13): כל שדה ממופה במפורש לעמודה בקובץ, וכל ערך של תווית AOI משויך
+ *   במפורש לקטגוריה. שמות השדות כאן הם שמות היישום.
+ * - ייצוא Pupil Cloud מקורי (שלב 13B): קבצים שזוהו לפי הכותרות המתועדות
+ *   (`docs/pupil-cloud-export-formats.md`). התאמה לייצוא הפיילוט טרם נבדקה.
  */
 
 /** סוג קובץ: קובץ המבטים (מקור הזמנים היחיד) או קובץ סיכומי AOI (להשוואה בלבד). */
@@ -34,13 +36,23 @@ export type AoiMetricsField =
   | 'total_duration';
 
 /**
- * קטגוריית המבט של קיבוע:
- * `print` / `illustration` – על הספר, בתוך AOI של טקסט / איור;
- * `unclassified` – על הספר (בתמונת הייחוס) אך מחוץ לשני ה-AOI;
- * `off_book` – המיפוי בוצע והקיבוע אינו על תמונת הייחוס;
- * `mapping_missing` – אין תוצאת מיפוי לקיבוע.
+ * קטגוריית המבט של קיבוע. רק `print` ו-`illustration` נכנסים ליחס הקשב לטקסט.
+ * `print` / `illustration` – על הספר, בתוך AOI של הטקסט / האיור;
+ * `other_print` – על הספר, בתוך AOI של טקסט מודפס אחר (למשל מספר עמוד);
+ * `other_page` – על הספר (בתמונת הייחוס), מחוץ לכל AOI מסווג;
+ * `off_book` – המיפוי בוצע והקיבוע מחוץ לתמונת הייחוס;
+ * `mapping_missing` – אין תוצאת מיפוי לקיבוע;
+ * `unknown` – לא ניתן לקבוע (למשל אין קובץ AOI, או תווית ששויכה ל"לא ידוע").
+ * קיבוע ללא תווית אינו איור, וקיבוע שאינו בייצוא אינו "מחוץ לספר".
  */
-export type GazeCategory = 'print' | 'illustration' | 'unclassified' | 'off_book' | 'mapping_missing';
+export type GazeCategory =
+  | 'print'
+  | 'illustration'
+  | 'other_print'
+  | 'other_page'
+  | 'off_book'
+  | 'mapping_missing'
+  | 'unknown';
 
 /** שיוך ערך של תווית AOI: קטגוריה, או "כמה תוויות" (הקיבוע מוסגר). */
 export type GazeLabelAssignment = GazeCategory | 'multiple';
@@ -66,6 +78,8 @@ export interface GazeImportSettings {
   labelAssignments: Readonly<Record<string, GazeLabelAssignment>>;
   /** שיוך כל ערך של עמודת "על תמונת הייחוס". */
   onReferenceAssignments: Readonly<Record<string, OnReferenceAssignment>>;
+  /** שיוך כל תווית AOI של ייצוא Pupil Cloud, לפי `label id`, לקטגוריה (שלב 13B). */
+  pupilLabelAssignments: Readonly<Record<string, PupilLabelAssignment>>;
 }
 
 /** סקירה של מקטע מיפוי אחד (בזיכרון בלבד). */
@@ -77,6 +91,12 @@ export interface GazeSectionReview {
   aoiVersion: string;
   /** קוד החוקר/ת שקבע/ה את מצב הסקירה. */
   reviewerCode: string | null;
+  /**
+   * טביעת הפרשנות של המקטע ברגע האישור (`GazeSectionSummary.fingerprint`). כשהפרשנות
+   * משתנה – מיפוי עמודות, יחידות, שיוך תוויות, קבצים, תמונת ייחוס, גרסת AOI או שיוך
+   * ההקלטה – האישור אינו תקף עוד, והמקטע אינו נספר עד לאישור מחדש.
+   */
+  approvedFingerprint: string | null;
 }
 
 /** סיבה להסגר של שורת קיבוע. השורה המקורית נשמרת כפי שהיא. */
@@ -89,10 +109,24 @@ export type FixationQuarantineReason =
   | 'on_reference_not_assigned'
   | 'label_conflicts_with_mapping'
   | 'multiple_labels'
-  | 'duplicate_fixation_row';
+  | 'duplicate_fixation_row'
+  // ייצוא Pupil Cloud מקורי (שלב 13B):
+  | 'invalid_timestamps'
+  | 'duration_inconsistent_with_timestamps'
+  | 'unrecognized_mapping_value'
+  | 'inconsistent_mapping'
+  | 'aoi_conflicts_with_mapping'
+  | 'ambiguous_assignment'
+  | 'inconsistent_duration';
 
 /** התנגשות שמכניסה מקטע שלם להסגר. נפתרת רק בדחיית אחד המקטעים או בהסרת קובץ. */
-export type GazeSectionConflict = 'repeated_run' | 'overlapping_sections';
+export type GazeSectionConflict =
+  | 'repeated_run'
+  | 'overlapping_sections'
+  /** שורת AOI שאין לה קיבוע תואם באותו היקף (העשרה, הקלטה, מקטע). */
+  | 'unverified_join'
+  /** מזהי מקטע והקלטה שאינם עקביים בין קובצי ההעשרה. */
+  | 'inconsistent_identifiers';
 
 /** סיבה שבגללה מקטע אינו יכול להיספר גם אם אושר. */
 export type GazeSectionBlocker =
@@ -103,7 +137,9 @@ export type GazeSectionBlocker =
   | 'printed_language_deviation'
   | 'reference_image_missing'
   | 'reference_image_not_matching'
-  | 'aoi_version_missing';
+  | 'aoi_version_missing'
+  /** ייצוא מקורי: השיוך של ההעשרה לתמונת ייחוס טרם אושר במפורש. */
+  | 'reference_association_missing';
 
 /** ממצא שמוצג לסוקר/ת ואינו מונע ספירה. */
 export type GazeSectionFlag =
@@ -113,7 +149,11 @@ export type GazeSectionFlag =
   | 'superseded_reference'
   | 'rows_quarantined'
   | 'reconciliation_mismatch'
-  | 'reconciliation_incomplete';
+  | 'reconciliation_incomplete'
+  /** יש במקטע קיבועים שקטגוריית המבט שלהם אינה ידועה. */
+  | 'unknown_gaze'
+  /** תמונת הייחוס שאושרה אינה זהה בתוכנה לתמונה שבייצוא. */
+  | 'reference_hash_differs';
 
 /** תוצאת ההשוואה לקובץ סיכומי ה-AOI, לכל קטגוריה של טקסט ואיור. */
 export type GazeReconciliationStatus =
@@ -131,3 +171,58 @@ export type GazeFileIssue =
   | 'empty'
   | 'no_data_rows'
   | 'too_many_rows';
+
+/* ---------- ייצוא Pupil Cloud מקורי (שלב 13B) ---------- */
+
+/** שיוך תווית AOI (לפי `label id`) לקטגוריה. `not_used` – התווית אינה קובעת קטגוריה. */
+export type PupilLabelAssignment = 'print' | 'illustration' | 'other_print' | 'other_page' | 'unknown' | 'not_used';
+
+/**
+ * סוג קובץ בייצוא. `fixations` – קיבועים שמופו להעשרה; `raw_fixations` – קיבועים גולמיים
+ * של ההקלטה (לא ממופים, אינם בשימוש); `gaze` ו-`not_used` – קבצים מוכרים שאינם נקראים.
+ */
+export type PupilFileKind =
+  | 'fixations'
+  | 'aoi_fixations'
+  | 'aoi_metrics'
+  | 'sections'
+  | 'reference_image'
+  | 'raw_fixations'
+  | 'gaze'
+  | 'not_used'
+  | 'unrecognized';
+
+/** העמודה שקובעת אם הקיבוע מופה: Reference/Auto Image Mapper, Marker Mapper או Manual Mapper. */
+export type PupilMapperVariant = 'reference_image' | 'surface' | 'manual';
+
+/** בעיה בקובץ של הייצוא. קובץ עם בעיה אינו נקרא לחישוב. */
+export type PupilFileIssue =
+  | 'empty'
+  | 'too_large'
+  | 'not_utf8'
+  | 'read_failed'
+  | 'too_many_rows'
+  | 'missing_columns'
+  | 'duplicate_columns'
+  | 'ambiguous_headers'
+  | 'duplicate_file';
+
+/** ממצא ברמת תיקיית ההעשרה. */
+export type PupilGroupIssue =
+  | 'no_fixations_file'
+  | 'several_files_of_one_kind'
+  | 'aoi_fixations_missing'
+  | 'aoi_fixations_empty'
+  | 'aoi_metrics_missing'
+  | 'sections_missing'
+  | 'sections_unverified'
+  | 'reference_image_missing';
+
+/** שיוך מאושר של תיקיית העשרה לגרסת תמונת ייחוס (בזיכרון בלבד). */
+export interface PupilReferenceConfirmation {
+  /** `ReferenceImage.id` של הגרסה. */
+  imageId: string;
+  /** לפי התאמת גיבוב התוכן, או בחירה ידנית. בשני המקרים – באישור מפורש. */
+  basis: 'hash_match' | 'manual';
+  confirmedBy: string | null;
+}

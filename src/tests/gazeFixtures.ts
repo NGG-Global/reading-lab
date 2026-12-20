@@ -11,7 +11,14 @@ import type {
   StudyDataset,
 } from '../models';
 import { toCsv, type CsvCell } from '../services/csv';
-import { parseGazeTable, type GazeSourceFile } from '../services/gazeImport';
+import {
+  analyzeGazeImport,
+  EMPTY_PUPIL_IMPORT,
+  parseGazeTable,
+  type GazeAnalysis,
+  type GazeSourceFile,
+  type PupilImportState,
+} from '../services/gazeImport';
 import { sha256HexSync } from '../utils/sha256';
 import {
   at,
@@ -103,17 +110,53 @@ export function canonicalSettings(overrides: Partial<GazeImportSettings> = {}): 
     labelAssignments: {
       PRINT: 'print',
       ILLUSTRATION: 'illustration',
-      OTHER: 'unclassified',
-      '': 'unclassified',
+      OTHER: 'other_page',
+      '': 'other_page',
       'PRINT;ILLUSTRATION': 'multiple',
     },
     onReferenceAssignments: { yes: 'yes', no: 'no', '': 'missing' },
+    pupilLabelAssignments: {},
     ...overrides,
   };
 }
 
+/**
+ * סקירה מאושרת. `approvedFingerprint: null` – טרם הוטבעה; `analyzeApproved` מטביע אותה
+ * בפרשנות הנוכחית, כמו לחיצה על "אישור" במסך. בדיקות של ביטול האישור קוראות ל-
+ * `analyzeGazeImport` ישירות.
+ */
 export function approvedReview(referenceImageId: string, aoiVersion = 'AOI-1'): GazeSectionReview {
-  return { status: 'approved', referenceImageId, aoiVersion, reviewerCode: 'RA-01' };
+  return { status: 'approved', referenceImageId, aoiVersion, reviewerCode: 'RA-01', approvedFingerprint: null };
+}
+
+/** מטביע את טביעת הפרשנות הנוכחית בכל סקירה מאושרת שטרם הוטבעה, כמו אישור במסך. */
+export function stampApprovals(
+  source: StudyDataset,
+  files: readonly GazeSourceFile[],
+  settings: GazeImportSettings,
+  reviews: Readonly<Record<string, GazeSectionReview>>,
+  pupil: PupilImportState = EMPTY_PUPIL_IMPORT,
+): Record<string, GazeSectionReview> {
+  const first = analyzeGazeImport(source, files, settings, reviews, pupil);
+  const stamped: Record<string, GazeSectionReview> = { ...reviews };
+  for (const section of first.sections) {
+    const review = reviews[section.key];
+    if (review?.status === 'approved' && review.approvedFingerprint === null) {
+      stamped[section.key] = { ...review, approvedFingerprint: section.fingerprint };
+    }
+  }
+  return stamped;
+}
+
+/** ניתוח שבו כל סקירה מאושרת שטרם הוטבעה מאושרת על הפרשנות הנוכחית. */
+export function analyzeApproved(
+  source: StudyDataset,
+  files: readonly GazeSourceFile[],
+  settings: GazeImportSettings,
+  reviews: Readonly<Record<string, GazeSectionReview>>,
+  pupil: PupilImportState = EMPTY_PUPIL_IMPORT,
+): GazeAnalysis {
+  return analyzeGazeImport(source, files, settings, stampApprovals(source, files, settings, reviews, pupil), pupil);
 }
 
 /**

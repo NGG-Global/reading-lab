@@ -6,8 +6,20 @@ import { generateDemoDataset } from '../services/demoData';
 import { listDemoGazeRecordings } from '../services/demoGaze';
 import { at, questionnaire } from './fixtures';
 import { fixationCsv, gazeDataset, segmentRows, type FixationRowSpec } from './gazeFixtures';
+import {
+  aoiFixationsCsv,
+  BASE_NS,
+  enrichmentFolder,
+  nativeFixations,
+  NS_PER_MS,
+  RECORDING_NAME_SENTINEL,
+  referenceSha,
+  rimFixationsCsv,
+  withImageSha,
+} from './pupilFixtures';
 import { renderApp } from './renderApp';
 import { FakeAuthRepository, membershipIn, renderDatabaseApp, STUDY_A, TEST_EMAIL, TEST_PASSWORD } from './renderDatabaseApp';
+import { buildZip } from './zipFixture';
 
 /*
  * עמוד "הכנה לניתוח" (שלב 13), ייבוא קובצי המבט ובדיקתם. הקבצים נבנים כמחרוזות בבדיקה,
@@ -68,7 +80,7 @@ const analysisDataset: StudyDataset = {
 
 async function openPage() {
   const view = renderApp({ route: '/analysis', dataset });
-  await screen.findByRole('heading', { level: 2, name: 'קובצי מבט' });
+  await screen.findByRole('heading', { level: 2, name: 'קובצי מבט במיפוי כללי' });
   return view;
 }
 
@@ -163,7 +175,7 @@ describe('importing gaze files on the "הכנה לניתוח" page', () => {
     const demo = generateDemoDataset({ referenceDate: '2026-12-18' });
     expect(listDemoGazeRecordings(demo).length).toBeGreaterThan(0);
     const view = renderApp({ route: '/analysis', dataset: demo });
-    await screen.findByRole('heading', { level: 2, name: 'קובצי מבט' });
+    await screen.findByRole('heading', { level: 2, name: 'קובצי מבט במיפוי כללי' });
     await view.user.click(screen.getByRole('button', { name: 'טעינת קבצים סינתטיים להדגמה' }));
     expect((await screen.findAllByText(/demo_fixations\.csv/)).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'הסרה מהזיכרון' })).toHaveLength(2);
@@ -208,7 +220,7 @@ describe('print attention, eligibility and exports on the "הכנה לניתוח
   it('shows the ratios from summed durations, asks for the CDI-III confirmation and downloads the files in the demo', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const view = renderApp({ route: '/analysis', dataset: analysisDataset });
-    await screen.findByRole('heading', { level: 2, name: 'קובצי מבט' });
+    await screen.findByRole('heading', { level: 2, name: 'קובצי מבט במיפוי כללי' });
     expect(screen.getByText('אין עדיין מקטע שאושר ונספר. לאחר אישור מקטעים יוצגו כאן הערכים.')).toBeInTheDocument();
 
     await importAndApprove(view, FIXTURE_ROWS, ['he-1', 'he-2', 'en-1']);
@@ -258,7 +270,7 @@ describe('the "הכנה לניתוח" page in the database workspace', () => {
     await view.user.type(await screen.findByLabelText('דוא״ל'), TEST_EMAIL);
     await view.user.type(screen.getByLabelText('סיסמה'), TEST_PASSWORD);
     await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
-    await screen.findByRole('heading', { level: 2, name: 'קובצי מבט' });
+    await screen.findByRole('heading', { level: 2, name: 'קובצי מבט במיפוי כללי' });
     return view;
   }
 
@@ -298,5 +310,184 @@ describe('the "הכנה לניתוח" page in the database workspace', () => {
     await openAs('viewer');
     expect(screen.queryByRole('checkbox', { name: /צוות המחקר אישר/ })).not.toBeInTheDocument();
     expect(screen.getByText(/ניקוד אוצר המילים ב-CDI-III: טרם אושר\./)).toBeInTheDocument();
+  });
+});
+
+/* ---------- ייצוא Pupil Cloud מקורי (שלב 13B) ---------- */
+
+/** עברית: טקסט 1,500, איור 8,500 (PA 0.15); אנגלית: טקסט 800, איור 9,200 (PA 0.08). */
+function handCalculatedZip(): File {
+  const he = nativeFixations(first.hebrewRef, 'sec-he-1', [
+    ['text', 1000],
+    ['illustration', 4000],
+    ['off', 220],
+    ['both', 150],
+  ]);
+  const he2 = nativeFixations(
+    first.hebrewRef,
+    'sec-he-2',
+    [
+      ['text', 500],
+      ['illustration', 4500],
+      ['page_number', 120],
+    ],
+    BASE_NS + 60_000n * NS_PER_MS,
+    he.length + 1,
+  );
+  const en = nativeFixations(first.englishRef, 'sec-en-1', [
+    ['text', 800],
+    ['illustration', 9200],
+    ['unmapped', 300],
+  ]);
+  const encoder = new TextEncoder();
+  const files = { ...enrichmentFolder('rim_he', [...he, ...he2]), ...enrichmentFolder('rim_en', en) };
+  const zip = buildZip(
+    Object.entries(files).map(([name, content]) => ({
+      name,
+      data: typeof content === 'string' ? encoder.encode(content) : content,
+    })),
+  );
+  return new File([zip.bytes.slice()], 'synthetic_export.zip', { type: 'application/zip' });
+}
+
+/** מערך הנתונים של הבדיקות, כשתמונות הייחוס זהות בתוכנן לתמונות שבייצוא. */
+const nativeDataset: StudyDataset = withImageSha(
+  withImageSha(analysisDataset, first.hebrewImageId, referenceSha('rim_he')),
+  first.englishImageId,
+  referenceSha('rim_en'),
+);
+
+async function confirmFolder(view: { user: UserEvent }, folder: string, imageId: string, basis = /\(לפי תוכן זהה\)/) {
+  await view.user.selectOptions(screen.getByLabelText(`תמונת ייחוס לתיקייה ${folder}`), imageId);
+  const report = screen.getByRole('region', { name: 'דוח הייבוא' });
+  const section = within(report).getByRole('heading', { level: 3, name: folder }).closest('section');
+  if (section === null) throw new Error('folder report missing');
+  await view.user.click(within(section).getByRole('button', { name: 'אישור השיוך' }));
+  await within(section).findByText(basis);
+}
+
+async function assignNativeLabel(view: { user: UserEvent }, name: string, label: string) {
+  await view.user.selectOptions(screen.getByLabelText(`שיוך תווית הייצוא ${name}`), label);
+}
+
+describe('the native Pupil Cloud export on the "הכנה לניתוח" page', () => {
+  it('reads a ZIP with two enrichment folders, needs explicit confirmations and yields the hand-calculated ratios', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const view = renderApp({ route: '/analysis', dataset: nativeDataset });
+    await screen.findByRole('heading', { level: 2, name: 'ייצוא Pupil Cloud מקורי' });
+    await view.user.upload(screen.getByLabelText('בחירת קובצי ZIP'), handCalculatedZip());
+    expect(await screen.findByText('rim_he: נקראה ונוספה.')).toBeInTheDocument();
+    expect(screen.getByText('rim_en: נקראה ונוספה.')).toBeInTheDocument();
+
+    const report = screen.getByRole('region', { name: 'דוח הייבוא' });
+    expect(within(report).getAllByText('השיוך טרם אושר – המקטעים אינם נספרים')).toHaveLength(2);
+    expect(within(report).getAllByText(/תמונה זהה בתוכנה נמצאה בספרייה/)).toHaveLength(2);
+    expect(within(report).getAllByText(/^קיבועים ממופים \(fixations\.csv\)/)).toHaveLength(2);
+    expect(report).not.toHaveTextContent(RECORDING_NAME_SENTINEL);
+
+    // התוויות משויכות במפורש; עד אז קיבוע עם תווית מוכנס להסגר.
+    await assignNativeLabel(view, 'Text', 'טקסט');
+    await assignNativeLabel(view, 'Illustration', 'איור');
+    await assignNativeLabel(view, 'Page number', 'טקסט מודפס אחר');
+
+    await confirmFolder(view, 'rim_he', first.hebrewImageId);
+    await confirmFolder(view, 'rim_en', first.englishImageId);
+
+    const table = await screen.findByRole('region', { name: 'מקטעי המיפוי' });
+    await view.user.type(screen.getByLabelText('גרסת AOI לכל המקטעים שאין להם גרסה'), 'AOI-1');
+    await view.user.click(screen.getByRole('button', { name: 'החלה (3)' }));
+    await view.user.click(screen.getByRole('button', { name: 'אישור המקטעים המוכנים (3)' }));
+    let dialog = await screen.findByRole('dialog', { name: 'אישור המקטעים המוכנים' });
+    await view.user.click(within(dialog).getByRole('button', { name: 'אישור' }));
+    await waitFor(() => {
+      expect(within(table).getAllByText('נספר')).toHaveLength(3);
+    });
+    expect(childRow('001')).toHaveTextContent('0.15');
+    expect(childRow('001')).toHaveTextContent('0.08');
+    expect(childRow('001')).toHaveTextContent('0.115');
+    expect(childRow('001')).toHaveTextContent('0.07');
+
+    // שינוי שיוך של תווית מבטל את האישור של המקטעים שהוא משנה, עד לאישור מחדש.
+    await assignNativeLabel(view, 'Illustration', 'בעמוד, מחוץ ל-AOI מסווג');
+    await waitFor(() => {
+      expect(within(table).getAllByText('האישור פג – הפרשנות השתנתה, נדרשת סקירה חוזרת')).toHaveLength(3);
+    });
+    expect(within(table).queryByText('נספר')).not.toBeInTheDocument();
+    expect(screen.getByText(/האישור של 3 מקטעים פג כי הפרשנות שלהם השתנתה/)).toBeInTheDocument();
+
+    await assignNativeLabel(view, 'Illustration', 'איור');
+    await waitFor(() => {
+      expect(within(table).getAllByText('נספר')).toHaveLength(3);
+    });
+
+    // שינוי שיוך תמונת הייחוס של תיקייה מבטל את האישור של מקטעיה בלבד.
+    const otherRevision = first.hebrewImageId.replace(/1$/, '2');
+    await confirmFolder(view, 'rim_he', otherRevision, /\(בחירה ידנית\)/);
+    await waitFor(() => {
+      expect(within(table).getAllByText('נספר')).toHaveLength(1);
+    });
+    expect(within(table).getAllByRole('button', { name: /^אישור מחדש של המקטע sec-he-/ })).toHaveLength(2);
+    expect(within(table).getAllByText('התמונה שאושרה אינה זהה בתוכנה לתמונה שבייצוא')).toHaveLength(2);
+    await view.user.click(screen.getByRole('button', { name: 'אישור המקטעים המוכנים (2)' }));
+    dialog = await screen.findByRole('dialog', { name: 'אישור המקטעים המוכנים' });
+    expect(dialog).toHaveTextContent('2 מהם אושרו בעבר על פרשנות קודמת');
+    await view.user.click(within(dialog).getByRole('button', { name: 'אישור' }));
+    await waitFor(() => {
+      expect(within(table).getAllByText('נספר')).toHaveLength(3);
+    });
+    expect(childRow('001')).toHaveTextContent('0.15');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('treats files selected together as one folder, reports unrecognised files and refuses a repeated selection', async () => {
+    const view = renderApp({ route: '/analysis', dataset: nativeDataset });
+    await screen.findByRole('heading', { level: 2, name: 'ייצוא Pupil Cloud מקורי' });
+    const rows = nativeFixations(first.hebrewRef, 'sec-1', [
+      ['text', 400],
+      ['illustration', 600],
+    ]);
+    const files = [
+      new File([rimFixationsCsv(rows)], 'fixations.csv', { type: 'text/csv' }),
+      new File([aoiFixationsCsv(rows)], 'aoi_fixations.csv', { type: 'text/csv' }),
+      new File(['label id,aoi label,section id\r\nx,y,z\r\n'], 'aoi_partial.csv', { type: 'text/csv' }),
+    ];
+    const input = screen.getByLabelText('בחירת קובצי ייצוא');
+    await view.user.upload(input, files);
+    expect(await screen.findByText('קבצים שנבחרו יחד: נקראה ונוספה.')).toBeInTheDocument();
+    const report = screen.getByRole('region', { name: 'דוח הייבוא' });
+    expect(report).toHaveTextContent('aoi_partial.csv');
+    expect(report).toHaveTextContent('recording id');
+    expect(within(report).getByText(/התאמת הקלטות למחקר/)).toBeInTheDocument();
+    expect(report).toHaveTextContent('001');
+
+    await view.user.upload(input, files);
+    expect(await screen.findByText('קבצים שנבחרו יחד: קובץ הקיבועים כבר נבחר (תוכן זהה). התיקייה לא נוספה שוב.')).toBeInTheDocument();
+    expect(within(report).getAllByRole('button', { name: 'הסרה מהזיכרון' })).toHaveLength(1);
+  });
+
+  it('loads the synthetic export on request in the demo workspace', async () => {
+    const demo = generateDemoDataset({ referenceDate: '2026-12-18' });
+    const view = renderApp({ route: '/analysis', dataset: demo });
+    await screen.findByRole('heading', { level: 2, name: 'ייצוא Pupil Cloud מקורי' });
+    await view.user.click(screen.getByRole('button', { name: 'טעינת ייצוא סינתטי להדגמה' }));
+    const report = await screen.findByRole('region', { name: 'דוח הייבוא' });
+    expect(within(report).getAllByText(/demo_reference_image_mapper_/).length).toBeGreaterThan(1);
+    expect(screen.getByRole('region', { name: 'תוויות ה-AOI של הייצוא' })).toHaveTextContent('Page number');
+  });
+
+  it('lets a database viewer read an export, without demo files, confirmations or approvals', async () => {
+    const auth = new FakeAuthRepository();
+    auth.memberships = [membershipIn(STUDY_A, { role: 'viewer' })];
+    const view = renderDatabaseApp({ auth, route: '/analysis', dataset: () => nativeDataset });
+    await view.user.type(await screen.findByLabelText('דוא״ל'), TEST_EMAIL);
+    await view.user.type(screen.getByLabelText('סיסמה'), TEST_PASSWORD);
+    await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
+    await screen.findByRole('heading', { level: 2, name: 'ייצוא Pupil Cloud מקורי' });
+    expect(screen.queryByRole('button', { name: 'טעינת ייצוא סינתטי להדגמה' })).not.toBeInTheDocument();
+    await view.user.upload(screen.getByLabelText('בחירת קובצי ZIP'), handCalculatedZip());
+    await screen.findByText('rim_he: נקראה ונוספה.');
+    expect(screen.queryByRole('button', { name: 'אישור השיוך' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('השיוך טרם אושר – המקטעים אינם נספרים')).toHaveLength(2);
+    expect(view.repositories.every((repository) => repository.savedBatches.length === 0)).toBe(true);
   });
 });

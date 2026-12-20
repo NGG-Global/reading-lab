@@ -17,6 +17,7 @@ import {
 } from '../services/gazeImport';
 import { at, recording } from './fixtures';
 import {
+  analyzeApproved,
   approvedReview,
   canonicalSettings,
   fixationCsv,
@@ -64,7 +65,7 @@ function analyze(
   reviews: Record<string, GazeSectionReview>,
   source: StudyDataset = dataset,
 ) {
-  return analyzeGazeImport(source, files, canonicalSettings(), reviews);
+  return analyzeApproved(source, files, canonicalSettings(), reviews);
 }
 
 describe('values and units', () => {
@@ -148,9 +149,13 @@ describe('duplicate files', () => {
 describe('gaze categories', () => {
   it('lets the mapping column decide off-book and missing mapping, and the label only on the book', () => {
     expect(categorizeFixation('print', 'yes')).toEqual({ category: 'print' });
-    expect(categorizeFixation('unclassified', 'yes')).toEqual({ category: 'unclassified' });
-    expect(categorizeFixation('unclassified', 'no')).toEqual({ category: 'off_book' });
-    expect(categorizeFixation('unclassified', 'missing')).toEqual({ category: 'mapping_missing' });
+    expect(categorizeFixation('other_page', 'yes')).toEqual({ category: 'other_page' });
+    expect(categorizeFixation('other_page', 'no')).toEqual({ category: 'off_book' });
+    expect(categorizeFixation('other_page', 'missing')).toEqual({ category: 'mapping_missing' });
+    expect(categorizeFixation('unknown', 'yes')).toEqual({ category: 'unknown' });
+    expect(categorizeFixation('other_print', 'yes')).toEqual({ category: 'other_print' });
+    expect(categorizeFixation('other_print', 'no')).toEqual({ quarantine: 'label_conflicts_with_mapping' });
+    expect(categorizeFixation('mapping_missing', 'yes')).toEqual({ quarantine: 'label_conflicts_with_mapping' });
     expect(categorizeFixation('print', 'no')).toEqual({ quarantine: 'label_conflicts_with_mapping' });
     expect(categorizeFixation('illustration', 'missing')).toEqual({ quarantine: 'label_conflicts_with_mapping' });
     expect(categorizeFixation('off_book', 'yes')).toEqual({ quarantine: 'label_conflicts_with_mapping' });
@@ -158,7 +163,7 @@ describe('gaze categories', () => {
     expect(categorizeFixation('off_book', null)).toEqual({ category: 'off_book' });
   });
 
-  it('keeps missing mapping, off-book and unclassified gaze apart and sums only the rows it can trust', () => {
+  it('keeps missing mapping, off-book and gaze outside the AOIs apart and sums only the rows it can trust', () => {
     const rows: FixationRowSpec[] = [
       { recording: first.hebrewRef, section: 's1', fixation: '1', start: 0, duration: 100, label: 'PRINT' },
       { recording: first.hebrewRef, section: 's1', fixation: '2', start: 100, duration: 200, label: 'ILLUSTRATION' },
@@ -172,9 +177,11 @@ describe('gaze categories', () => {
     expect(result.totals).toEqual({
       print: { count: 1, ms: 100 },
       illustration: { count: 1, ms: 200 },
-      unclassified: { count: 1, ms: 40 },
+      other_print: { count: 0, ms: 0 },
+      other_page: { count: 1, ms: 40 },
       off_book: { count: 1, ms: 50 },
       mapping_missing: { count: 1, ms: 60 },
+      unknown: { count: 0, ms: 0 },
     });
     expect(result.quarantinedRowCount).toBe(1);
     expect(result.flags).toContain('rows_quarantined');
@@ -211,7 +218,7 @@ describe('gaze categories', () => {
       { recording: first.hebrewRef, section: 's1', fixation: '2', start: 2_000_000, duration: 2_250_000, label: 'ILLUSTRATION' },
     ];
     const file = gazeFile('fixations', 'f.csv', fixationCsv(rows));
-    const analysis = analyzeGazeImport(
+    const analysis = analyzeApproved(
       dataset,
       [file],
       canonicalSettings({ durationUnit: 'ns', startUnit: 'ns' }),
@@ -320,7 +327,7 @@ describe('repeated runs and overlapping sections', () => {
       },
       startUnit: null,
     });
-    const analysis = analyzeGazeImport(dataset, [file], settings, approveAll([file], rows, imageOfFirst));
+    const analysis = analyzeApproved(dataset, [file], settings, approveAll([file], rows, imageOfFirst));
     expect(analysis.sections.map((entry) => entry.conflicts)).toEqual([['overlapping_sections'], ['overlapping_sections']]);
   });
 
@@ -449,10 +456,10 @@ describe('reconciliation against the AOI metrics file', () => {
     );
     const analysis = analyze([fixations, metrics], reviews);
     const s1 = section(analysis.sections, first.hebrewRef, 's1');
-    expect(s1.reconciliation.print).toEqual({ status: 'match', fixationMs: 100, metricsMs: 100 });
+    expect(s1.reconciliation.print).toEqual({ status: 'match', level: 'section', fixationMs: 100, metricsMs: 100 });
     expect(s1.totals.print.ms).toBe(100);
     const s2 = section(analysis.sections, first.hebrewRef, 's2');
-    expect(s2.reconciliation.print).toEqual({ status: 'mismatch', fixationMs: 50, metricsMs: 55 });
+    expect(s2.reconciliation.print).toEqual({ status: 'mismatch', level: 'section', fixationMs: 50, metricsMs: 55 });
     expect(s2.flags).toContain('reconciliation_mismatch');
     expect(s2.totals.print.ms).toBe(50);
     expect(s2.counted).toBe(true);
@@ -490,7 +497,7 @@ describe('synthetic demo gaze files', () => {
     const fixations = gazeFile('fixations', 'demo_fixations.csv', files.fixations);
     const metrics = gazeFile('aoi_metrics', 'demo_aoi_metrics.csv', files.aoiMetrics);
     const settings = canonicalSettings({
-      labelAssignments: { PRINT: 'print', ILLUSTRATION: 'illustration', BACKGROUND: 'unclassified', '': 'unclassified' },
+      labelAssignments: { PRINT: 'print', ILLUSTRATION: 'illustration', BACKGROUND: 'other_page', '': 'other_page' },
       onReferenceAssignments: { true: 'yes', false: 'no', '': 'missing' },
     });
     const analysis = analyzeGazeImport(demo, [fixations, metrics], settings, {});
