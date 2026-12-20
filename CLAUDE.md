@@ -106,6 +106,18 @@ mocks only, and migration 0011 has not been run on the Supabase project. Read
 `docs/data-model.md` ("Stimulus library and spread timeline") and section 5 of
 `docs/research-analysis-specification.md` before changing it.
 
+Phase 13 adds the preparation for analysis: a "הכנה לניתוח" page
+(`#/analysis`) that reads gaze files exported from Pupil Cloud and saved on the
+device (a fixation file and, optionally, an AOI metrics file), with an
+explicit mapping of every column, time unit and AOI label value, checks them
+(duplicate files, repeated runs, overlapping sections, several labels on one
+fixation, reconciliation against the metrics file) and lets a researcher
+approve mapped sections. Everything is held in memory; nothing is saved and no
+migration was added. The pilot's export headers were not available, so no
+upstream schema is assumed and nothing has been validated against a real
+export. Read `docs/data-model.md` ("Gaze import") and section 5 of
+`docs/research-analysis-specification.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -184,6 +196,9 @@ src/
                     the adjudication workspace and the decision dialog.
     stimuli/        Stimulus library (editions, image-set picker, reselection,
                     revisions) and the spread timeline panel and segment form.
+    analysis/       Preparation for analysis: gaze files, column and value
+                    mapping, section review and findings.
+    GazeImportProvider.tsx  Gaze files, mapping and section reviews, in memory only.
     ReferenceImageStoreProvider.tsx  Reference images of the visit, in memory only.
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps).
@@ -319,6 +334,23 @@ The rules below are binding.
   uncertain order are flags; invalid times block saving. **Never join segments
   to gaze or fixation data without a verified timebase mapping, and never add
   automatic spread detection or a second mapping engine.**
+- **Gaze import (Phase 13)** (`services/gazeImport.ts`, in memory only). No
+  upstream column name is assumed: every field, time unit and AOI label value
+  is mapped explicitly; the automatic suggestion matches only a header
+  identical to the application's own field name. The fixation file's duration
+  column is the one source of fixation time; the AOI metrics file is only
+  compared (rounded to 0.001 ms) and **never added**. A fixation is identified
+  by recording, enrichment, section and ID (IDs are not global). A file whose
+  SHA-256 was already selected is a duplicate and is not added; the same
+  section in two files (`repeated_run`) and two sections of one recording that
+  map the same gaze on the book (`overlapping_sections`) are quarantined until
+  one is rejected; a fixation in more than one row of a section is
+  quarantined. Missing mapping, off-book and unclassified gaze are separate
+  categories; only print and illustration enter a ratio. A section counts only
+  after an explicit approval with a matching reference image revision and an
+  AOI version; nothing is excluded by a quality cutoff. Raw rows stay
+  unchanged with their quarantine reason. The reference image of a section is
+  chosen by the reviewer, never derived from spread segment times.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -456,7 +488,7 @@ The rules below are binding.
   review status, observed book and language, condition and, in the queue,
   quality flags, in one versioned update). "שמירה ומעבר לבאה" moves on only
   after the repository confirmed the save; skipping saves nothing. Never show
-  eye-tracking measures.
+  eye-tracking measures outside the analysis page (see Phase 13 below).
 - **H3 observation in the queue (10C).** After a clip is classified to the
   fictional-script condition the queue stays on it and shows
   `PageTurnObservationPanel`: the observations of the whole condition (every
@@ -484,10 +516,20 @@ The rules below are binding.
   `ReferenceImageStoreProvider` (keyed by hash, shown as `data:` URLs) and are
   gone on reload; nothing about them except the metadata and hash is saved.
   Never upload, cache or persist them, and never commit book scans.
+- **Gaze files in memory only (Phase 13).** `GazeImportProvider` holds the
+  files, the mapping and the section reviews; nothing about them is saved to
+  the study, the backup or browser storage, and nothing is sent. The file name
+  is shown on screen only. Approving and rejecting sections follow `canEdit`;
+  the synthetic demo files (`services/demoGaze.ts`, the application's own
+  field names, not the Pupil Cloud format) are offered in the demo only.
 - The file inputs are on the import/export page (CSV and JSON backup), the
-  video picker of the classification queue and the image-set picker of the
-  stimulus library; all of them read the files in the browser.
-- No calculated questionnaire scores, percentiles or attention metrics.
+  video picker of the classification queue, the image-set picker of the
+  stimulus library and the gaze-file pickers of the analysis page; all of
+  them read the files in the browser.
+- No calculated questionnaire scores, percentiles or norms. **Revised for
+  Phase 13 at the project owner's request:** the analysis page (`#/analysis`)
+  shows fixation sums per gaze category and section, computed from local files
+  in memory; no other page shows eye-tracking measures or attention metrics.
 
 ### Import, export and backup
 
@@ -708,7 +750,7 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/stimuli`,
-`#/tasks`, `#/import-export`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+`#/tasks`, `#/import-export`, `#/analysis`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
@@ -776,7 +818,8 @@ explicit decision by the research team, not a code change alone.
 6. **No external services.** No analytics, no telemetry, no external AI services,
    no font or script CDNs, no uploading of user files (files chosen for import
    are read in the browser's memory and never leave it; so is a video selected
-   for classification and an image set chosen for the stimulus library). The production build
+   for classification, an image set chosen for the stimulus library and the
+   gaze files chosen on the analysis page). The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
    request to the site's own origin and, in a configured build, the configured
    Supabase project origin. `scripts/validate-dist.mjs` blocks publication of
@@ -940,9 +983,12 @@ or analysis exports.
   UTF-8, decimal points, no percentage symbols, empty cells for missing values,
   participant identifiers as text (leading zeros and twin suffixes kept).
 - Until a phase changes them deliberately, the existing rules stand: no
-  attention metrics or eye-tracking measures on screen, no questionnaire
-  scoring, and no download of gaze or fixation data until a phase introduces it
-  deliberately with an explicit decision of the project owner.
+  questionnaire scoring, and no download of gaze or fixation data from Pupil
+  Cloud by the application until a phase introduces it deliberately with an
+  explicit decision of the project owner. Phase 13 changed the rule on screen
+  deliberately: gaze sums appear on the analysis page only. It downloads
+  nothing from Pupil Cloud; it reads files the team exported and saved on the
+  device.
 
 ## Testing
 
@@ -1075,6 +1121,13 @@ or analysis exports.
   the read and write path in `supabaseRepositories.test.ts` and
   `supabaseWrites.test.ts`; migration 0011 in `rls-tests.sql` (1500–1538).
   Tests and browser checks use synthetic images only.
+- Gaze import (Phase 13): numbers and units, explicit mapping, duplicate
+  files, gaze categories, quarantine reasons, fixation identity across
+  recordings, repeated runs, overlapping sections (by time and by fixation ID),
+  section review, blockers and flags, reconciliation and the demo files in
+  `gazeImport.test.ts` on CSV text built in the test (`gazeFixtures.ts`); the
+  page (in-memory reading, duplicate by content, mapping, approval, quarantine,
+  demo files, database viewer, no network request) in `analysisPage.test.tsx`.
 
 ### Developing without real data
 
@@ -1129,6 +1182,7 @@ branch for review. Nothing is merged automatically.
 | 10B.2 | Remote scene playback from Pupil Cloud (design note only)               | Planned |
 | 10C   | H3 observation in the queue, adjudication, synthetic JASP export, migration 0010, backup version 6 | In review |
 | 12    | Stimulus library and spread timeline, migration 0011, backup version 7 | In review |
+| 13    | Gaze import and checks (in memory), print-attention ratios, H1/H2 eligibility, JASP exports | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1277,6 +1331,11 @@ These were decided provisionally in Phase 1 and should be confirmed:
   who may correct a segment marked by someone else, overlap as a warning, and
   the verified timebase mapping a gaze join will require (see
   `docs/data-model.md`, open question 31).
+- Gaze import (Phase 13): the real headers and values of the Pupil Cloud
+  exports (not verified), how missing mapping and off-book gaze are recorded,
+  the file limits, whether a reconciliation mismatch or an unverified
+  classification should block approval, and whether gaze data should be
+  stored in the database (see `docs/data-model.md`, open question 32).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

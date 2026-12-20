@@ -17,6 +17,7 @@ const NAVIGATION_LABELS = [
   'ספרי הניסוי',
   'משימות',
   'ייבוא וייצוא',
+  'הכנה לניתוח',
   'חיבורי מערכת',
   'הגדרות',
 ];
@@ -39,7 +40,7 @@ describe('application layout', () => {
     await screen.findByText('עדיין אין נתונים להצגה');
   });
 
-  it('lists the seven sections in the main navigation, in order', async () => {
+  it('lists the nine sections in the main navigation, in order', async () => {
     renderApp();
     const navigation = screen.getByRole('navigation', { name: 'ניווט ראשי' });
     const links = within(navigation).getAllByRole('link');

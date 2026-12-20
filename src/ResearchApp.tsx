@@ -4,6 +4,7 @@ import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
+import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
 import { PupilCloudContext } from './hooks/pupilCloudContext';
@@ -27,6 +28,10 @@ const RecordingsPage = lazy(() =>
 // ספרי הניסוי נטענים בנפרד: קריאת ZIP ו-PNG נדרשת רק בעמוד זה.
 const StimuliPage = lazy(() =>
   import('./pages/StimuliPage').then((module) => ({ default: module.StimuliPage })),
+);
+// הכנה לניתוח נטענת בנפרד: קריאת קובצי המבט ובדיקתם נדרשות רק בעמוד זה.
+const AnalysisPage = lazy(() =>
+  import('./pages/AnalysisPage').then((module) => ({ default: module.AnalysisPage })),
 );
 const IntegrationsPage = lazy(() =>
   import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
@@ -55,47 +60,57 @@ export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppPr
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
             <ReferenceImageStoreProvider>
-              <Routes>
-                <Route element={<AppShell />}>
-                  <Route index element={<DashboardPage />} />
-                  <Route path="participants" element={<ParticipantsPage />} />
-                  <Route
-                    path="recordings"
-                    element={
-                      <Suspense fallback={<PageFallback />}>
-                        <RecordingsPage />
-                      </Suspense>
-                    }
-                  />
-                  <Route
-                    path="stimuli"
-                    element={
-                      <Suspense fallback={<PageFallback />}>
-                        <StimuliPage />
-                      </Suspense>
-                    }
-                  />
-                  <Route path="tasks" element={<TasksPage />} />
-                  <Route
-                    path="import-export"
-                    element={
-                      <Suspense fallback={<PageFallback />}>
-                        <ImportExportPage />
-                      </Suspense>
-                    }
-                  />
-                  <Route
-                    path="integrations"
-                    element={
-                      <Suspense fallback={<PageFallback />}>
-                        <IntegrationsPage />
-                      </Suspense>
-                    }
-                  />
-                  <Route path="settings" element={<SettingsPage />} />
-                  <Route path="*" element={<NotFoundPage />} />
-                </Route>
-              </Routes>
+              <GazeImportProvider>
+                <Routes>
+                  <Route element={<AppShell />}>
+                    <Route index element={<DashboardPage />} />
+                    <Route path="participants" element={<ParticipantsPage />} />
+                    <Route
+                      path="recordings"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <RecordingsPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="stimuli"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <StimuliPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route path="tasks" element={<TasksPage />} />
+                    <Route
+                      path="analysis"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <AnalysisPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="import-export"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <ImportExportPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="integrations"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <IntegrationsPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route path="settings" element={<SettingsPage />} />
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+                </Routes>
+              </GazeImportProvider>
             </ReferenceImageStoreProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>

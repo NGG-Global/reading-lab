@@ -6,9 +6,11 @@ coding (Phase 11), the H3 observation in the classification queue, the
 adjudication of one outcome per child, H3 eligibility and the two H3 files
 `H3_Binomial_Test.csv` and `Exclusions.csv` in the demo workspace (Phase 10C,
 section 4); the stimulus library of versioned reference images and the manual
-spread timeline of each recording (Phase 12, section 5). **Everything else in
-this document is not implemented**, including fixations, AOIs, the approval of
-spreads, H1, H2, every other export and the data dictionary. It is binding for the
+spread timeline of each recording (Phase 12, section 5); the in-memory import
+and checking of local gaze files with an explicit column mapping and the
+approval of mapped sections (Phase 13, section 5). **Everything else in this
+document is not implemented**, including H1, H2, every other export and the
+data dictionary. It is binding for the
 design of every later phase that touches fixations, annotations, derived
 metrics, eligibility or analysis exports. Where it needs a decision that has
 not been made, it says so (section 9); those gaps must be closed in writing
@@ -216,6 +218,19 @@ makes this section concrete:
   to gaze or fixation data requires a verified mapping between this timebase
   and the eye tracker's**, recorded with its own version; until it exists no
   such join, metric or export may be built (open question 13).
+- **Gaze import as built (Phase 13).** Gaze files exported from Pupil Cloud
+  are read from the device into memory only, never uploaded or stored, and
+  identified by the SHA-256 of their bytes. Because the pilot's headers were
+  not available, **every column, time unit and AOI label value is mapped
+  explicitly**; no upstream schema is assumed and nothing has been validated
+  against a real export. The fixation file's duration column is the single
+  source of fixation time; the AOI metrics file is used only to reconcile
+  totals and is never added. Duplicate files, repeated runs of a section,
+  overlapping mapped sections and fixations with several labels are
+  quarantined, never counted twice; missing mapping, off-book gaze and gaze on
+  the book outside both AOIs are kept apart. A mapped section counts only after
+  an explicit approval that names its reference image revision and AOI version.
+  Details: `docs/data-model.md`, "Gaze import (Phase 13)".
 - **Coding provenance:** coder ID, coding version and time for every human
   annotation; a second coding is a new record, not an overwrite.
 
@@ -261,9 +276,10 @@ runs no statistical test.
 ## 7. What stays as it is until a phase changes it explicitly
 
 - `CLAUDE.md`: "No calculated questionnaire scores, percentiles or attention
-  metrics" and "Never show eye-tracking measures" remain binding. The phase that
-  introduces print attention changes them deliberately, with tests, not as a
-  side effect.
+  metrics" and "Never show eye-tracking measures" were binding until the phase
+  that introduces print attention. **Phase 13 changed them deliberately**, with
+  tests: gaze sums are shown on the analysis
+  page (`#/analysis`) only; questionnaire scoring is still not implemented.
 - Privacy rule 7: downloading gaze or fixation data from Pupil Cloud is not part
   of Phase 10A; a later phase introduces it deliberately, with an explicit
   decision of the project owner, and never changes or deletes anything in Pupil
@@ -272,8 +288,9 @@ runs no statistical test.
 
 ## 8. Suggested order of later phases
 
-1. Fixation import from Pupil Cloud (server-side, reviewed), with AOI and
-   reference image versions.
+1. Fixation import from Pupil Cloud, with AOI and reference image versions.
+   Phase 13 builds a local, in-memory import of exported files with an explicit
+   mapping; a server-side import and storage are not built.
 2. Spread segmentation and approval per recording. The library of versioned
    reference images and the manual segmentation are done in Phase 12;
    approval, the timebase mapping and any use in metrics are not.
@@ -333,3 +350,9 @@ This order is a recommendation, not a decision.
     (`scene_video_ms`) is to be mapped to the eye tracker's timestamps, who
     verifies the mapping and how its version is recorded. No join of segments
     to gaze or fixation data is built until this is decided and verified.
+14. **Gaze export format and storage (Phase 13)**: the real headers and value
+    vocabulary of the Pupil Cloud exports used in the pilot, how missing
+    mapping and off-book gaze are recorded in them, whether repeated runs can
+    carry a new enrichment identifier, and whether gaze files, mappings and
+    section approvals should be stored in the database rather than held in
+    memory. See `docs/data-model.md`, open question 32.

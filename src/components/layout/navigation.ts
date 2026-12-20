@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   BookImage,
   Cable,
+  FlaskConical,
   LayoutDashboard,
   ListChecks,
   Settings,
@@ -37,6 +38,7 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   { path: '/stimuli', label: 'ספרי הניסוי', icon: BookImage, group: 'research' },
   { path: '/tasks', label: 'משימות', icon: ListChecks, group: 'team' },
   { path: '/import-export', label: 'ייבוא וייצוא', icon: ArrowLeftRight, group: 'data' },
+  { path: '/analysis', label: 'הכנה לניתוח', icon: FlaskConical, group: 'data' },
   { path: '/integrations', label: 'חיבורי מערכת', icon: Cable, group: 'system' },
   { path: '/settings', label: 'הגדרות', icon: Settings, group: 'system' },
 ];

@@ -1,0 +1,25 @@
+import { AnalysisWorkspace } from '../components/analysis/AnalysisWorkspace';
+import { DataOriginNotice } from '../components/DataOriginNotice';
+import { DataStatusGate } from '../components/DataStatusGate';
+import { PageIntro } from '../components/PageIntro';
+
+/** הכנה לניתוח: ייבוא נתוני מבט מקבצים מקומיים, בדיקתם וסקירת המקטעים. */
+export function AnalysisPage() {
+  return (
+    <div className="space-y-5 md:space-y-6">
+      <PageIntro>
+        ייבוא קובצי מבט שיוצאו מ-Pupil Cloud ונשמרו במכשיר, ובדיקתם לקראת ניתוח ב-JASP. הקבצים נקראים בזיכרון
+        הדפדפן בלבד ואינם מועלים או נשמרים. מבנה הייצוא טרם אומת מול קובצי הפיילוט, ולכן כל עמודה וכל ערך ממופים
+        כאן במפורש. כפילויות, הרצות חוזרות, מקטעים חופפים וקיבועים עם כמה תוויות מוכנסים להסגר ואינם נספרים.
+      </PageIntro>
+      <DataStatusGate emptyLead="הכנת הנתונים לניתוח תוצג כאן לאחר טעינת נתונים.">
+        {(dataset) => (
+          <>
+            <DataOriginNotice origin={dataset.origin} />
+            <AnalysisWorkspace dataset={dataset} />
+          </>
+        )}
+      </DataStatusGate>
+    </div>
+  );
+}

@@ -1,4 +1,18 @@
 import type {
+  AoiMetricsField,
+  FixationField,
+  FixationQuarantineReason,
+  GazeCategory,
+  GazeFileIssue,
+  GazeFileKind,
+  GazeLabelAssignment,
+  GazeReconciliationStatus,
+  GazeSectionBlocker,
+  GazeSectionConflict,
+  GazeSectionFlag,
+  GazeSectionReviewStatus,
+  GazeTimeUnit,
+  OnReferenceAssignment,
   ImageSetIssueCode,
   ReferenceImageKind,
   AoiAnnotationStatus,
@@ -1046,4 +1060,129 @@ export const TIMELINE_FLAG_LABELS: Record<'mixed_editions' | 'skipped_spread' | 
   mixed_editions: 'סומנו תמונות מיותר ממהדורה אחת.',
   skipped_spread: 'יש כפולה שלא סומנה בין הכפולה הראשונה לאחרונה שסומנו.',
   order_uncertain: 'לקטע של התנאי אין מועד התחלה ידוע, ולכן סדר הביקורים בין הקטעים אינו ודאי.',
+};
+
+/* ---------- ייבוא נתוני מבט (שלב 13) ---------- */
+
+export const GAZE_FILE_KIND_LABELS: Record<GazeFileKind, string> = {
+  fixations: 'קובץ קיבועים',
+  aoi_metrics: 'קובץ סיכומי AOI',
+};
+
+export const GAZE_TIME_UNIT_LABELS: Record<GazeTimeUnit, string> = {
+  ms: 'מילישניות (ms)',
+  us: 'מיקרושניות (µs)',
+  ns: 'ננושניות (ns)',
+  s: 'שניות (s)',
+};
+
+export const FIXATION_FIELD_LABELS: Record<FixationField, string> = {
+  recording_id: 'מזהה ההקלטה ב-Pupil Cloud',
+  enrichment_id: 'מזהה ההעשרה (רשות)',
+  section_id: 'מזהה המקטע',
+  fixation_id: 'מזהה הקיבוע',
+  start_time: 'זמן תחילת הקיבוע (רשות, לבדיקת חפיפה)',
+  duration: 'משך הקיבוע',
+  aoi_label: 'תווית ה-AOI',
+  on_reference: 'על תמונת הייחוס (רשות)',
+};
+
+export const AOI_METRICS_FIELD_LABELS: Record<AoiMetricsField, string> = {
+  recording_id: 'מזהה ההקלטה ב-Pupil Cloud',
+  enrichment_id: 'מזהה ההעשרה (רשות)',
+  section_id: 'מזהה המקטע',
+  aoi_label: 'תווית ה-AOI',
+  total_duration: 'סך משך הקיבועים',
+};
+
+export const GAZE_CATEGORY_LABELS: Record<GazeCategory, string> = {
+  print: 'טקסט',
+  illustration: 'איור',
+  unclassified: 'על הספר, מחוץ ל-AOI',
+  off_book: 'מחוץ לספר',
+  mapping_missing: 'ללא מיפוי',
+};
+
+export const GAZE_LABEL_ASSIGNMENT_LABELS: Record<GazeLabelAssignment, string> = {
+  ...GAZE_CATEGORY_LABELS,
+  multiple: 'כמה תוויות (להסגר)',
+};
+
+export const ON_REFERENCE_ASSIGNMENT_LABELS: Record<OnReferenceAssignment, string> = {
+  yes: 'על תמונת הייחוס',
+  no: 'לא על תמונת הייחוס',
+  missing: 'אין תוצאת מיפוי',
+};
+
+export const GAZE_SECTION_REVIEW_LABELS: Record<GazeSectionReviewStatus, string> = {
+  pending: 'ממתין לסקירה',
+  approved: 'אושר',
+  rejected: 'נדחה',
+};
+
+export const FIXATION_QUARANTINE_LABELS: Record<FixationQuarantineReason, string> = {
+  malformed_row: 'שורה פגומה',
+  missing_key: 'חסר מזהה (הקלטה, מקטע או קיבוע)',
+  invalid_duration: 'משך לא תקין',
+  invalid_start: 'זמן התחלה לא תקין',
+  label_not_assigned: 'תווית שלא שויכה',
+  on_reference_not_assigned: 'ערך מיפוי שלא שויך',
+  label_conflicts_with_mapping: 'התווית סותרת את תוצאת המיפוי',
+  multiple_labels: 'כמה תוויות לאותו קיבוע',
+  duplicate_fixation_row: 'שורה כפולה של אותו קיבוע',
+};
+
+export const GAZE_SECTION_CONFLICT_LABELS: Record<GazeSectionConflict, string> = {
+  repeated_run: 'אותו מקטע מופיע ביותר מקובץ אחד (הרצה חוזרת)',
+  overlapping_sections: 'חופף למקטע אחר של אותה הקלטה',
+};
+
+export const GAZE_SECTION_BLOCKER_LABELS: Record<GazeSectionBlocker, string> = {
+  recording_not_found: 'ההקלטה אינה במחקר',
+  recording_ambiguous: 'כמה הקלטות במחקר נושאות את המזהה',
+  recording_not_classified: 'ההקלטה לא סווגה לתנאי',
+  printed_language_unknown: 'שפת ההדפסה של התנאי אינה ידועה',
+  printed_language_deviation: 'השפה שנצפתה שונה מהתנאי שתועד',
+  reference_image_missing: 'לא נבחרה תמונת ייחוס',
+  reference_image_not_matching: 'תמונת הייחוס אינה של הספר והשפה של ההקלטה',
+  aoi_version_missing: 'חסרה גרסת AOI תקינה',
+};
+
+export const GAZE_SECTION_FLAG_LABELS: Record<GazeSectionFlag, string> = {
+  classification_not_verified: 'סיווג ההקלטה טרם אומת בצפייה',
+  quality_review_not_approved: 'ההקלטה לא אושרה בבקרת האיכות',
+  condition_type_differs: 'שפת ההדפסה שונה מסוג התנאי',
+  superseded_reference: 'נבחרה גרסה קודמת של תמונת הייחוס',
+  rows_quarantined: 'יש שורות בהסגר',
+  reconciliation_mismatch: 'הסכום שונה מקובץ הסיכומים',
+  reconciliation_incomplete: 'ההשוואה לקובץ הסיכומים לא הושלמה',
+};
+
+export const GAZE_RECONCILIATION_LABELS: Record<GazeReconciliationStatus, string> = {
+  not_provided: 'לא נבחר קובץ סיכומים',
+  match: 'תואם',
+  mismatch: 'לא תואם',
+  missing_in_metrics: 'חסר בקובץ הסיכומים',
+  ambiguous: 'לא חד-משמעי בקובץ הסיכומים',
+  label_not_assigned: 'תווית שלא שויכה בקובץ הסיכומים',
+};
+
+export const GAZE_FILE_ISSUE_LABELS: Record<GazeFileIssue, string> = {
+  missing_column: 'עמודה ממופה חסרה בקובץ',
+  duplicate_column: 'עמודה ממופה מופיעה פעמיים',
+  empty: 'הקובץ ריק',
+  no_data_rows: 'אין שורות נתונים',
+  too_many_rows: 'יותר מדי שורות',
+};
+
+export const GAZE_READ_ISSUE_LABELS: Record<
+  'too_large' | 'not_utf8' | 'read_failed' | 'empty' | 'no_data_rows' | 'too_many_rows',
+  string
+> = {
+  too_large: 'הקובץ גדול מהמותר',
+  not_utf8: 'הקידוד אינו UTF-8',
+  read_failed: 'לא ניתן לקרוא את הקובץ',
+  empty: 'הקובץ ריק',
+  no_data_rows: 'אין שורות נתונים',
+  too_many_rows: 'יותר מדי שורות',
 };

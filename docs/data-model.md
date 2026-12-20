@@ -555,6 +555,92 @@ classification queue.
   segments; administrators archive editions and segments. Archiving an edition
   keeps its images and segments and stops new revisions and segments on it.
 
+### Gaze import (Phase 13)
+
+`services/gazeImport.ts`, models in `models/gaze.ts`, page "הכנה לניתוח"
+(`#/analysis`). Phase 13 reads gaze files that the team exported from Pupil
+Cloud and saved on the device, checks them, and lets a researcher approve the
+mapped sections that may enter the print-attention ratios. **Everything is
+held in memory** (`GazeImportProvider` under `ResearchApp`): the files, the
+column and value mapping and the section reviews are never saved to the
+study, the backup or browser storage, and are gone on reload, sign-out or a
+study switch. No migration was added.
+
+**The export format is not verified.** The pilot's column headers and
+synthetic examples were not available when Phase 13 was built. The application
+therefore assumes no upstream column names: every field is mapped explicitly
+to a column of the file, every time unit is chosen explicitly, and every value
+of the AOI label column is assigned explicitly to a category. The automatic
+suggestion matches only a header identical to the application's own field name
+(`recording_id`, `duration`, ...), which is what the synthetic test and demo
+files use. Nothing in the code or the tests has been validated against a real
+Pupil Cloud export.
+
+- **Files.** A fixation file (required) and, optionally, an AOI metrics file.
+  Each file is read in the browser (UTF-8, at most 32 MiB and 200,000 rows,
+  at most 40 files – provisional limits) and identified by the SHA-256 of its
+  bytes. A file whose content was already selected, under any name or kind, is
+  a **duplicate import**: it is not added and the screen says which file it
+  repeats. A file that lacks a mapped column, or has it twice, is not read.
+  The file name is shown on screen only.
+- **Fields of the fixation file:** recording ID (matched to
+  `Recording.pupilCloudId` exactly, no trimming or case folding), enrichment
+  ID (optional), section ID, fixation ID, start time (optional, used only to
+  detect overlap), duration and AOI label, plus an optional "on the reference
+  image" column. **The duration column is the one authoritative source of
+  fixation time**; it is never computed from timestamps.
+- **Fields of the AOI metrics file:** recording ID, enrichment ID (optional),
+  section ID, AOI label and total duration. Its totals are **compared** with
+  the sums of the fixation file (`reconciliation`: match, mismatch, missing in
+  the metrics file, ambiguous, label not assigned) after both are converted to
+  milliseconds and rounded to 0.001 ms to remove floating-point noise. They are
+  **never added** to the fixation sums. A mismatch is a flag for the reviewer.
+- **Identity.** A fixation ID is not assumed to be globally unique: a fixation
+  is identified by its recording, enrichment, section and ID. A section is
+  identified by its file, recording, enrichment and section ID.
+- **Gaze categories** (`GazeCategory`): `print`, `illustration`,
+  `unclassified` (on the book, outside both AOIs), `off_book` (mapped, not on
+  the reference image) and `mapping_missing` (no mapping result). When the
+  "on the reference image" column is mapped, it decides `off_book` and
+  `mapping_missing`, and the label decides only for gaze on the book; a print
+  or illustration label on gaze that is not on the reference image is a
+  contradiction and the fixation is quarantined. Only `print` and
+  `illustration` enter the ratios; the other three are counted separately.
+- **Quarantine, never double counting.** A row is quarantined, with its reason
+  (`FixationQuarantineReason`), when it is malformed, lacks a key, has an
+  invalid duration or start, carries a value that was not assigned, contradicts
+  the mapping column, or belongs to a fixation that appears in more than one
+  row of a section (`multiple_labels` when the labels differ,
+  `duplicate_fixation_row` when they do not). A whole section is quarantined
+  (`GazeSectionConflict`) when the same section appears in two different files
+  (`repeated_run`) or when two sections of one recording map the same gaze on
+  the book – the same fixation ID or overlapping fixation times
+  (`overlapping_sections`). Rejecting one of the sections, or removing a file,
+  resolves the conflict; nothing is chosen automatically. The original rows
+  stay in the file unchanged; quarantine only keeps them out of the sums.
+- **Section review** (`GazeSectionReview`, in memory): pending, approved or
+  rejected, the reference image revision the section was mapped to (chosen
+  from the active editions that match the recording's book and printed
+  language), the AOI version (an identifier code) and the signed-in reviewer.
+  A section **counts** only when it is approved, has no conflict and no
+  blocker. Blockers (`GazeSectionBlocker`): the recording is not in the study
+  or is ambiguous, it has no condition, the condition's printed language is
+  unknown or differs from what the reviewer observed, no reference image or a
+  reference image of another book or language, no valid AOI version. Flags
+  that do not block (`GazeSectionFlag`): classification not verified, quality
+  review not approved, printed language different from the condition type, a
+  superseded reference revision, quarantined rows, a reconciliation mismatch
+  or an incomplete reconciliation. No quality cutoff is applied: nothing is
+  excluded for its duration, count or quality status.
+- **No join with the spread timeline.** The reference image of a section is
+  chosen explicitly by the reviewer; it is never derived from the Phase 12
+  segment times (`scene_video_ms`), whose mapping to the eye tracker's
+  timebase is not verified.
+- **Roles.** Every role may read files on its own device. Approving, rejecting
+  and assigning are offered to researchers and administrators (`canEdit`) and
+  are not saved. The synthetic demo files (`services/demoGaze.ts`) are offered
+  in the demo workspace only.
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -1003,6 +1089,17 @@ These points were decided provisionally and should be confirmed:
     verified timebase mapping that a join with gaze data will require (see
     [`research-analysis-specification.md`](research-analysis-specification.md),
     section 5).
+32. **Gaze import (Phase 13).** The real column headers and value vocabulary
+    of the Pupil Cloud exports (not verified: the pilot's headers and examples
+    were not available); whether an AOI label column, an "on the reference
+    image" column or both identify missing mapping and off-book gaze; the
+    interpretation of enrichments and sections (a repeated run is detected only
+    for an identical section key); the provisional file limits; the 0.001 ms
+    rounding of the reconciliation; whether a reconciliation mismatch, an
+    unverified classification or an unapproved quality review should block
+    approval rather than flag it; and whether gaze files, mappings and
+    approvals should be stored in the database (today they are held in memory
+    only and must be selected again after every reload).
 
 ## מילון נתונים
 
