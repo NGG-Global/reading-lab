@@ -1082,17 +1082,20 @@ built on synthetic data and mocks only; the project owner reported running
 0008 on the Supabase project on 19 December 2026 (`docs/supabase-setup.md`,
 section 15). A configured build of Phase 11 or later reads `page_turn_codings`
 and cannot load the study without it. Phase 10B.1 added the classification
-queue and migration 0009, built on synthetic data and mocks only; **migration
-0009 has not been run on the Supabase project** (`docs/supabase-setup.md`,
-section 16; acceptance checklist `docs/acceptance-phase10b1.md`). A configured
-build of Phase 10B.1 reads the new recording columns and cannot load the study
-before 0009 has run. Phase 10C added the H3 observation, adjudication and
-migration 0010, built on synthetic data and mocks only; **migration 0010 has
-not been run on the Supabase project** (`docs/supabase-setup.md`, section 17,
-after 0009 and the preflight query; acceptance checklist
-`docs/acceptance-phase10c.md`). A configured build of Phase 10C reads
-`h3_decisions` and the new coding columns and cannot load the study before
-0010 has run. The current `rls-tests.sql` assumes all ten migrations.
+queue and migration 0009, built on synthetic data and mocks only
+(`docs/supabase-setup.md`, section 16; acceptance checklist
+`docs/acceptance-phase10b1.md`). A configured build of Phase 10B.1 reads the
+new recording columns and cannot load the study before 0009 has run. Phase 10C
+added the H3 observation, adjudication and migration 0010, built on synthetic
+data and mocks only (`docs/supabase-setup.md`, section 17, after 0009 and the
+preflight query; acceptance checklist `docs/acceptance-phase10c.md`). A
+configured build of Phase 10C reads `h3_decisions` and the new coding columns
+and cannot load the study before 0010 has run. On 20 December 2026 the project
+owner reported running the migrations on the Supabase project (0009 and 0010)
+and instructed merging Phases 10B.1 and 10C into `main`; the results of the
+verification queries and of `rls-tests.sql` on the project were not reported,
+and the manual acceptance checklists have not been completed. The current
+`rls-tests.sql` assumes all ten migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The

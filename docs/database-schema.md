@@ -45,14 +45,15 @@ the schema implements is described in [`data-model.md`](data-model.md).
   four constraints and one index on `recordings`, and the recording branch of
   `save_study_changes`. No table, policy or grant is added, and every existing
   row reads `pending`. Built and tested on synthetic data and a local
-  PostgreSQL only; **not run on the Supabase project**.
+  PostgreSQL only; the project owner reported running it on the Supabase
+  project (reported on 20 December 2026).
 - **Phase 10C adds H3 observations and decisions** (migration 0010; see
   [below](#h3-observations-and-decisions-migration-0010)): three columns and
   three constraints on `page_turn_codings`, one table (`h3_decisions`) with its
   policies, grants, triggers and audit, and two entity branches in
   `save_study_changes`. No existing row is rewritten. Built and tested on
-  synthetic data and a local PostgreSQL only; **not run on the Supabase
-  project**.
+  synthetic data and a local PostgreSQL only; the project owner reported
+  running it on the Supabase project (reported on 20 December 2026).
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -577,8 +578,9 @@ create unique index recordings_pupil_cloud_recording_unique
   `23514` for an inconsistent classification, `23503` for a story of another
   study.
 - No table, policy or grant is added, and no existing value is rewritten.
-- **Deployment:** not run on the Supabase project. Run 0009 before publishing a
-  Phase 10B.1 frontend in a configured build, which reads the new columns
+- **Deployment:** the project owner reported running 0009 on the Supabase
+  project (reported on 20 December 2026). A configured Phase 10B.1 frontend
+  reads the new columns and needs it
   ([`supabase-setup.md`](supabase-setup.md), section 16).
 - Tests: `rls-tests.sql` 1300–1318.
 
@@ -632,9 +634,10 @@ create unique index recordings_pupil_cloud_recording_unique
   (`22023` otherwise).
 - **Not stored:** `not_reviewed`, `first_turn`, `hebrew_consistent` and H3
   eligibility, which the application derives.
-- **Deployment:** not run on the Supabase project. Run 0010 after 0009 and
-  before publishing a Phase 10C frontend in a configured build, which reads the
-  new columns and table ([`supabase-setup.md`](supabase-setup.md), section 17).
+- **Deployment:** the project owner reported running 0010 on the Supabase
+  project after 0009 (reported on 20 December 2026). A configured Phase 10C
+  frontend reads the new columns and table and needs it
+  ([`supabase-setup.md`](supabase-setup.md), section 17).
 - Tests: `rls-tests.sql` 1400–1432.
 
 ## Mapping to the TypeScript model
