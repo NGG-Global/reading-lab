@@ -1,6 +1,15 @@
-import type { ChildParticipant, PaRatioStatus, PaSessionBasis, Session, StudyDataset } from '../models';
+import type {
+  ChildParticipant,
+  GazeCategory,
+  PaRatioStatus,
+  PaSessionBasis,
+  PrintedLanguage,
+  Recording,
+  Session,
+  StudyDataset,
+} from '../models';
 import { excludeArchived } from './archive';
-import { roundMs, type GazeSectionSummary } from './gazeImport';
+import { roundMs } from './gazeImport';
 import { listChildren } from './participants';
 
 /*
@@ -15,6 +24,24 @@ import { listChildren } from './participants';
  */
 
 export type PaLanguage = 'hebrew' | 'english';
+
+/**
+ * מקטע שיכול להיספר בחישוב: מקטע שנותח מהקבצים שבזיכרון (`CountableSection`), או
+ * החלטה שמורה בריצת ניתוח שהקבצים שלה לא נבחרו מחדש בביקור (שלב 14), עם הסכומים
+ * המאושרים שנשמרו.
+ */
+export interface CountableSection {
+  key: string;
+  counted: boolean;
+  recording: Recording | null;
+  session: Session | null;
+  child: ChildParticipant | null;
+  printedLanguage: PrintedLanguage | null;
+  totals: Readonly<Record<GazeCategory, { ms: number; count: number }>>;
+  sourceFileShas: readonly string[];
+  referenceImageId: string | null;
+  aoiVersion: string;
+}
 
 export const PA_LANGUAGES = ['hebrew', 'english'] as const satisfies readonly PaLanguage[];
 
@@ -65,7 +92,7 @@ export interface PaLanguageResult {
   illustrationMs: number | null;
   ratio: number | null;
   /** המקטעים שנספרו, לצורך עקיבות. */
-  sections: GazeSectionSummary[];
+  sections: CountableSection[];
 }
 
 export interface ChildPrintAttention {
@@ -84,7 +111,7 @@ export interface ChildPrintAttention {
   paDifference: number | null;
 }
 
-function languageResult(sections: readonly GazeSectionSummary[]): PaLanguageResult {
+function languageResult(sections: readonly CountableSection[]): PaLanguageResult {
   if (sections.length === 0) {
     return { status: 'no_approved_sections', printMs: null, illustrationMs: null, ratio: null, sections: [] };
   }
@@ -115,7 +142,7 @@ const NO_DATA: PaLanguageResult = {
  */
 export function computePrintAttention(
   source: StudyDataset,
-  sections: readonly GazeSectionSummary[],
+  sections: readonly CountableSection[],
   selections: Readonly<Record<string, string>>,
 ): ChildPrintAttention[] {
   const dataset = excludeArchived(source);

@@ -93,3 +93,22 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+
+const textEncoder = new TextEncoder();
+const textCache = new Map<string, string>();
+const TEXT_CACHE_LIMIT = 20_000;
+
+/**
+ * SHA-256 של טקסט בקידוד UTF-8. משמש לגיבוב כותרות עמודות, ערכי תוויות ומפתחות מקטעים,
+ * שנשמרים בריצת ניתוח כגיבוב בלבד. ערכים קצרים חוזרים נשמרים במטמון בזיכרון.
+ */
+export function sha256Text(text: string): string {
+  const cached = textCache.get(text);
+  if (cached !== undefined) return cached;
+  const digest = sha256HexSync(textEncoder.encode(text));
+  if (text.length <= 512) {
+    if (textCache.size >= TEXT_CACHE_LIMIT) textCache.clear();
+    textCache.set(text, digest);
+  }
+  return digest;
+}

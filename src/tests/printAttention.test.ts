@@ -441,13 +441,15 @@ describe('session selection', () => {
 });
 
 describe('analysis exports', () => {
-  it('writes the six files in order', () => {
+  it('writes the eight CSV files in order', () => {
     expect(files.map((file) => file.filename)).toEqual([
       H1_EXPORT_FILENAME,
       H2_EXPORT_FILENAME,
       H3_EXPORT_FILENAME,
       MASTER_EXPORT_FILENAME,
       EXCLUSIONS_EXPORT_FILENAME,
+      'Recording_Metrics.csv',
+      'Spread_Metrics.csv',
       DICTIONARY_EXPORT_FILENAME,
     ]);
     expect(H1_EXPORT_FILENAME).toBe('H1_Paired_T_Test.csv');

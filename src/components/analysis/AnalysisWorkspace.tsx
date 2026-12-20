@@ -2,8 +2,11 @@ import { useMemo } from 'react';
 import { useGazeImport } from '../../hooks/useGazeImport';
 import type { StudyDataset } from '../../models';
 import { assessAnalysis, buildAnalysisExportTables } from '../../services/analysisExports';
+import { countableSavedSections, resolveSavedSections } from '../../services/analysisRuns';
 import { analyzeGazeImport } from '../../services/gazeImport';
+import type { CountableSection } from '../../services/printAttention';
 import { AnalysisExportsCard } from './AnalysisExportsCard';
+import { AnalysisRunCard } from './AnalysisRunCard';
 import { GazeFilesCard } from './GazeFilesCard';
 import { GazeFindingsCard } from './GazeFindingsCard';
 import { GazeMappingCard } from './GazeMappingCard';
@@ -14,33 +17,75 @@ import { PupilExportCard } from './PupilExportCard';
 
 /**
  * הכנת הנתונים לניתוח: ייבוא קובצי המבט ובדיקתם, הקשב לטקסט, הזכאות לפי השערה וקובצי
- * הניתוח. הכול מחושב מחדש מהקבצים, מהמיפוי, מהסקירות ומהבחירות שבזיכרון, בפונקציות טהורות.
+ * הניתוח. הכול מחושב מחדש מהקבצים, מהמיפוי, מהסקירות ומהבחירות, בפונקציות טהורות.
+ *
+ * כשריצת ניתוח פתוחה (שלב 14), החישוב נשען על ההחלטות השמורות בלבד: אישור מקומי שטרם
+ * נשמר אינו נספר. כל החלטה שמורה נבדקת מחדש – מול הקבצים כשנבחרו, ואחרת מול ההקשר
+ * וההגדרות השמורים עם הסכומים השמורים.
  */
 export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
-  const { files, settings, reviews, sessionSelections, cdiScoringVerified, pupilGroups, referenceConfirmations } =
-    useGazeImport();
+  const {
+    files,
+    settings,
+    reviews,
+    sessionSelections,
+    cdiScoringVerified,
+    pupilGroups,
+    referenceConfirmations,
+    runRecords,
+    persistedReviews,
+  } = useGazeImport();
   const pupil = useMemo(
     () => ({ groups: pupilGroups, confirmations: referenceConfirmations }),
     [pupilGroups, referenceConfirmations],
   );
   const analysis = useMemo(
-    () => analyzeGazeImport(dataset, files, settings, reviews, pupil),
-    [dataset, files, settings, reviews, pupil],
+    () => analyzeGazeImport(dataset, files, settings, reviews, pupil, persistedReviews),
+    [dataset, files, settings, reviews, pupil, persistedReviews],
+  );
+  const saved = useMemo(
+    () => (runRecords === null ? null : resolveSavedSections(dataset, runRecords, analysis, reviews)),
+    [dataset, runRecords, analysis, reviews],
+  );
+  const savedByKey = useMemo(
+    () =>
+      new Map(
+        (saved ?? []).flatMap((entry) => (entry.loaded === null ? [] : [[entry.loaded.key, entry] as const])),
+      ),
+    [saved],
+  );
+  const sections: readonly CountableSection[] = useMemo(
+    () => (saved === null ? analysis.sections : countableSavedSections(saved)),
+    [saved, analysis.sections],
   );
   const options = useMemo(
     () => ({ sessionSelections, cdiScoringVerified }),
     [sessionSelections, cdiScoringVerified],
   );
-  const analyses = useMemo(
-    () => assessAnalysis(dataset, analysis.sections, options),
-    [dataset, analysis.sections, options],
-  );
+  const analyses = useMemo(() => assessAnalysis(dataset, sections, options), [dataset, sections, options]);
   const tables = useMemo(
-    () => buildAnalysisExportTables(dataset, analyses, options),
-    [dataset, analyses, options],
+    () => buildAnalysisExportTables(dataset, analyses, options, sections),
+    [dataset, analyses, options, sections],
+  );
+  const controlled = useMemo(
+    () =>
+      saved === null
+        ? null
+        : {
+            tables,
+            analyses,
+            sections,
+            sessionSelections,
+            cdiScoringVerified,
+            verifiedSectionCount: saved.filter((entry) => entry.status === 'verified').length,
+            storedSectionCount: saved.filter((entry) => entry.status === 'stored').length,
+            outdatedSectionCount: saved.filter((entry) => entry.status === 'outdated').length,
+          },
+    [saved, tables, analyses, sections, sessionSelections, cdiScoringVerified],
   );
   return (
     <div className="space-y-5 md:space-y-6">
+      <AnalysisRunCard dataset={dataset} analysis={analysis} saved={saved} />
       <PupilExportCard dataset={dataset} analysis={analysis} />
       <GazeFilesCard dataset={dataset} analysis={analysis} />
       <GazeMappingCard gaps={analysis.gaps} />
@@ -49,10 +94,10 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
         onReferenceValues={analysis.onReferenceValues}
         pupilLabels={analysis.pupilLabels}
       />
-      <GazeSectionsCard dataset={dataset} analysis={analysis} />
+      <GazeSectionsCard dataset={dataset} analysis={analysis} saved={savedByKey} />
       <GazeFindingsCard analysis={analysis} />
       <PrintAttentionCard analyses={analyses} />
-      <AnalysisExportsCard tables={tables} />
+      <AnalysisExportsCard dataset={dataset} tables={tables} controlled={controlled} />
     </div>
   );
 }

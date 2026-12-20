@@ -1,12 +1,16 @@
-import { Download } from 'lucide-react';
+import { Download, FileCheck } from 'lucide-react';
 import { useState } from 'react';
-import { useCapabilities } from '../../hooks/useWorkspace';
+import { useGazeImport } from '../../hooks/useGazeImport';
+import { useCapabilities, useWorkspace } from '../../hooks/useWorkspace';
+import type { StudyDataset } from '../../models';
 import {
   DICTIONARY_EXPORT_FILENAME,
   EXCLUSIONS_EXPORT_FILENAME,
   H1_EXPORT_FILENAME,
   H2_EXPORT_FILENAME,
   MASTER_EXPORT_FILENAME,
+  RECORDING_METRICS_FILENAME,
+  SPREAD_METRICS_FILENAME,
   toExportFile,
   type AnalysisExportTable,
 } from '../../services/analysisExports';
@@ -19,6 +23,7 @@ import { Card } from '../ui/Card';
 import { Field } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { ControlledExportDialog, type ControlledExportScope } from './ControlledExportDialog';
 
 /** מספר השורות שמוצגות בתצוגה המקדימה. מספר השורות המלא מוצג תמיד. */
 const PREVIEW_ROWS = 8;
@@ -29,6 +34,10 @@ const FILE_DESCRIPTIONS: Record<string, string> = {
   [H3_EXPORT_FILENAME]: 'מבחן בינומי: כפי שנבנה בשלב 10C, מאותה הכרעה שבלשונית "הכרעת H3".',
   [MASTER_EXPORT_FILENAME]: 'שורה לכל ילד/ה: הסכומים, היחסים, הזכאות לכל השערה, והעקיבות (גיבוב הקבצים, תמונות הייחוס וגרסאות ה-AOI).',
   [EXCLUSIONS_EXPORT_FILENAME]: 'שורה לכל ילד/ה שאינו/ה בקובץ של השערה, עם קוד הסיבה וקודי הפירוט – לכל השערה בנפרד.',
+  [RECORDING_METRICS_FILENAME]:
+    'שורה לכל הקלטה שיש בה מקטע שנספר: הסכומים ומספרי הקיבועים לכל קטגוריית מבט, ללא יחס, עם סימון המפגש שנבחר.',
+  [SPREAD_METRICS_FILENAME]:
+    'שורה לכל הקלטה ותמונת ייחוס (כריכה, שער או כפולה): הסכומים לכל קטגוריית מבט. ללא זמנים.',
   [DICTIONARY_EXPORT_FILENAME]: 'מילון המשתנים: שם, קבצים, תיאור, יחידה, ערכים מותרים ומשמעות של תא ריק.',
 };
 
@@ -42,9 +51,21 @@ function previewText(cell: CsvCell): string {
  * קובצי הניתוח ל-JASP: תצוגה מקדימה תמיד, והורדה במצב ההדגמה בלבד (`canExport`). המערכת
  * אינה מריצה מבחן סטטיסטי. אין בקבצים מזהי הקלטות, זמנים, מדיה או זהות סוקרים.
  */
-export function AnalysisExportsCard({ tables }: { tables: readonly AnalysisExportTable[] }) {
-  const { canExport } = useCapabilities();
+export function AnalysisExportsCard({
+  dataset,
+  tables,
+  controlled,
+}: {
+  dataset: StudyDataset;
+  tables: readonly AnalysisExportTable[];
+  /** היקף הייצוא המבוקר. `null` – לא נפתחה ריצה. */
+  controlled: Omit<ControlledExportScope, 'run'> | null;
+}) {
+  const { canExport, canExportAnalysis } = useCapabilities();
+  const workspace = useWorkspace();
+  const { activeRun, hasRunChanges } = useGazeImport();
   const [selected, setSelected] = useState(H1_EXPORT_FILENAME);
+  const [exporting, setExporting] = useState(false);
   const preview = tables.find((table) => table.filename === selected) ?? tables[0];
 
   return (
@@ -83,10 +104,44 @@ export function AnalysisExportsCard({ tables }: { tables: readonly AnalysisExpor
 
         {canExport ? null : (
           <p className="text-xs text-ink-3">
-            ייצוא נתונים ממסד הנתונים המשותף אינו זמין בשלב זה. הייצוא זמין במצב ההדגמה בלבד; התצוגה המקדימה
-            מוצגת לבדיקה.
+            הורדה ישירה של קבצים ממסד הנתונים המשותף אינה זמינה. התצוגה המקדימה מוצגת לבדיקה.
           </p>
         )}
+
+        <section aria-labelledby="controlled-export-heading" className="space-y-2 rounded-lg border border-line p-3">
+          <h3 id="controlled-export-heading" className="text-sm font-semibold text-ink">
+            ייצוא ניתוח מבוקר
+          </h3>
+          {!canExportAnalysis ? (
+            <p className="text-xs leading-relaxed text-ink-2">
+              {workspace.kind === 'database'
+                ? 'ייצוא ניתוח ממסד הנתונים מותר למנהלי מחקר בלבד, וגם אז רק לאחר שמתג הייצוא של המחקר הופעל ידנית במסד הנתונים (כבוי כברירת מחדל). השרת אוכף זאת ומתעד כל ייצוא.'
+                : 'ייצוא ניתוח אינו זמין בתפקיד זה.'}
+            </p>
+          ) : activeRun === null || controlled === null ? (
+            <p className="text-xs text-ink-2">
+              ייצוא מבוקר נרשם על ריצת ניתוח שמורה. יש לפתוח ריצה או ליצור אחת בכרטיס &quot;ריצת ניתוח שמורה&quot;.
+            </p>
+          ) : (
+            <>
+              <p className="text-xs leading-relaxed text-ink-2">
+                הייצוא נרשם במחקר לפני ההורדה – הריצה, גרסת הניתוח, הקבצים עם גיבוב ומספר שורות, והאזהרות – וכולל את{' '}
+                <LtrText mono>Analysis_Manifest.json</LtrText>.
+                {hasRunChanges ? ' יש בריצה שינויים שטרם נשמרו: יש לשמור או לבטל אותם לפני הייצוא.' : ''}
+              </p>
+              <Button
+                variant="primary"
+                icon={<FileCheck size={16} aria-hidden="true" />}
+                disabled={hasRunChanges}
+                onClick={() => {
+                  setExporting(true);
+                }}
+              >
+                ייצוא מבוקר…
+              </Button>
+            </>
+          )}
+        </section>
 
         <Field label="הקובץ בתצוגה המקדימה">
           {(control) => (
@@ -141,6 +196,15 @@ export function AnalysisExportsCard({ tables }: { tables: readonly AnalysisExpor
           </div>
         ) : null}
       </div>
+      {exporting && activeRun !== null && controlled !== null ? (
+        <ControlledExportDialog
+          dataset={dataset}
+          scope={{ ...controlled, run: activeRun }}
+          onClose={() => {
+            setExporting(false);
+          }}
+        />
+      ) : null}
     </Card>
   );
 }

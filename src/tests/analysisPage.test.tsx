@@ -300,7 +300,10 @@ describe('the "הכנה לניתוח" page in the database workspace', () => {
 
     expect(screen.getByRole('region', { name: 'תצוגה מקדימה של H1_Paired_T_Test.csv' })).toHaveTextContent('0.04');
     expect(screen.queryByRole('button', { name: /^הורדת / })).not.toBeInTheDocument();
-    expect(screen.getByText(/הייצוא זמין במצב ההדגמה בלבד; התצוגה המקדימה מוצגת לבדיקה\./)).toBeInTheDocument();
+    expect(screen.getByText(/הורדה ישירה של קבצים ממסד הנתונים המשותף אינה זמינה\./)).toBeInTheDocument();
+    // ייצוא מבוקר: למנהלי מחקר בלבד, כשהמתג הופעל; לחוקר/ת אין כפתור.
+    expect(screen.getByText(/ייצוא ניתוח ממסד הנתונים מותר למנהלי מחקר בלבד/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ייצוא מבוקר…' })).not.toBeInTheDocument();
     expect(downloads).toHaveLength(0);
     expect(view.repositories.every((repository) => repository.savedBatches.length === 0)).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();

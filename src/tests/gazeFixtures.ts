@@ -126,7 +126,7 @@ export function canonicalSettings(overrides: Partial<GazeImportSettings> = {}): 
  * `analyzeGazeImport` ישירות.
  */
 export function approvedReview(referenceImageId: string, aoiVersion = 'AOI-1'): GazeSectionReview {
-  return { status: 'approved', referenceImageId, aoiVersion, reviewerCode: 'RA-01', approvedFingerprint: null };
+  return { status: 'approved', referenceImageId, aoiVersion, reviewerCode: 'RA-01', approvedFingerprint: null, rejectionReason: null, persisted: null };
 }
 
 /** מטביע את טביעת הפרשנות הנוכחית בכל סקירה מאושרת שטרם הוטבעה, כמו אישור במסך. */

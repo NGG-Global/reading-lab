@@ -1,5 +1,6 @@
 import type {
   AoiMetricsField,
+  ApprovalPart,
   ChildParticipant,
   ExperimentalCondition,
   FixationField,
@@ -27,7 +28,7 @@ import type {
 import { decimalToNs, msToNs } from '../utils/exactTime';
 import { readFileBytes } from '../utils/files';
 import { createFingerprint } from '../utils/fingerprint';
-import { sha256Hex } from '../utils/sha256';
+import { sha256Hex, sha256Text } from '../utils/sha256';
 import { excludeArchived } from './archive';
 import { parseCsv, type CsvTable } from './csv';
 import {
@@ -37,6 +38,14 @@ import {
   type FixationRecord,
 } from './gazeRecords';
 import { compareKnownFirst, instantOf } from './pageTurnCoding';
+import {
+  changedParts,
+  contextDigest,
+  dataDigest,
+  genericConfigurationDigest,
+  pupilConfigurationDigest,
+  sectionLabelSha256s,
+} from './sectionDigests';
 import { isChild } from './participants';
 import {
   analyzePupilGroup,
@@ -168,7 +177,15 @@ export function createGazeSettings(): GazeImportSettings {
 }
 
 export function createSectionReview(): GazeSectionReview {
-  return { status: 'pending', referenceImageId: null, aoiVersion: '', reviewerCode: null, approvedFingerprint: null };
+  return {
+    status: 'pending',
+    referenceImageId: null,
+    aoiVersion: '',
+    reviewerCode: null,
+    approvedFingerprint: null,
+    rejectionReason: null,
+    persisted: null,
+  };
 }
 
 /* ---------- קבצים ---------- */
@@ -647,8 +664,21 @@ export interface GazeSectionSummary {
   referenceImageId: string | null;
   /** שורות AOI של המקטע שאין להן קיבוע תואם (ייצוא מקורי). */
   orphanAoiRowCount: number;
+  /** גרסת הגדרת ה-AOI של הסקירה. */
+  aoiVersion: string;
+  /** סיבות ההסגר של שורות המקטע, ייחודיות וממוינות. */
+  quarantineReasons: FixationQuarantineReason[];
   /** טביעת הפרשנות הנוכחית של המקטע. */
   fingerprint: string;
+  /** גיבובי ערכי התוויות שבמקטע (שלב 14). */
+  labelSha256s: string[];
+  /** טביעות SHA-256 של ההקשר וההגדרות של המקטע (שלב 14). */
+  contextSha256: string;
+  configurationSha256: string;
+  /** טביעת SHA-256 של שורות המקטע כפי שפורשו. `null` – לא חושבה (מקטע ממתין). */
+  dataSha256: string | null;
+  /** אישור שמור: החלקים שהשתנו מאז. ריק – האישור תקף או שאינו שמור. */
+  outdatedParts: ApprovalPart[];
   /** המקטע אושר, אך הפרשנות השתנתה מאז: האישור אינו תקף עד לאישור מחדש. */
   approvalOutdated: boolean;
   /** המקטע נספר: אושר על הפרשנות הנוכחית, אין בו התנגשות ואין חסם. */
@@ -1061,6 +1091,11 @@ export function analyzeGazeImport(
   settings: GazeImportSettings,
   reviews: Readonly<Record<string, GazeSectionReview>>,
   pupil: PupilImportState = EMPTY_PUPIL_IMPORT,
+  /**
+   * ההחלטות השמורות בריצת הניתוח שנבחרה (שלב 14), לפי מפתח המקטע. סקירה מקומית
+   * (`reviews`) גוברת עליהן: היא שינוי שעדיין לא נשמר.
+   */
+  persistedReviews?: (key: string) => GazeSectionReview | undefined,
 ): GazeAnalysis {
   const dataset = excludeArchived(source);
   const gaps = findSettingsGaps(files, settings);
@@ -1130,7 +1165,7 @@ export function analyzeGazeImport(
   for (const group of pupil.groups) {
     for (const file of group.files) if (file.sha256 !== null) fileNames.set(file.sha256, file.path);
   }
-  const reviewOf = (key: string) => reviews[key] ?? createSectionReview();
+  const reviewOf = (key: string) => reviews[key] ?? persistedReviews?.(key) ?? createSectionReview();
 
   const activeSections = new Set<string>();
   const activeByLogicalKey = new Map<string, Set<string>>();
@@ -1165,6 +1200,17 @@ export function analyzeGazeImport(
     }
     return context;
   };
+  // השיוכים לפי גיבוב הערך, לטביעות ההגדרות (שלב 14).
+  const bySha = <V>(source: Readonly<Record<string, V>>) =>
+    new Map(Object.entries(source).map(([value, assignment]) => [sha256Text(value), assignment]));
+  const labelAssignmentBySha = bySha(settings.labelAssignments);
+  const onReferenceAssignmentBySha = bySha(settings.onReferenceAssignments);
+  const pupilAssignmentBySha = bySha(settings.pupilLabelAssignments);
+  const fixationColumnShas = Object.fromEntries(
+    Object.entries(settings.fixationColumns).flatMap(([field, header]) =>
+      header === undefined ? [] : [[field, sha256Text(header)]],
+    ),
+  ) as Partial<Record<FixationField, string>>;
   const sections: GazeSectionSummary[] = [];
   for (const [key, records] of sectionRecords) {
     const [first] = records;
@@ -1228,7 +1274,52 @@ export function analyzeGazeImport(
       records,
       pupilInfo,
     );
-    const approvalOutdated = review.status === 'approved' && review.approvedFingerprint !== fingerprint;
+    const labelSha256s = sectionLabelSha256s(first.origin, records);
+    const referenceImage =
+      referenceImageId === null ? undefined : dataset.referenceImages.find((image) => image.id === referenceImageId);
+    const contextSha256 = contextDigest({
+      origin: first.origin,
+      recordingId: context.recording?.id ?? null,
+      sessionId: context.session?.id ?? null,
+      conditionId: context.condition?.id ?? null,
+      printedLanguage: context.condition?.printedLanguage ?? null,
+      childId: context.child?.id ?? null,
+      classificationStatus: context.recording?.classificationStatus ?? null,
+      observedPrintedLanguage: context.recording?.observedPrintedLanguage ?? null,
+      referenceImageId,
+      referenceImageSha256: referenceImage?.sha256 ?? null,
+      aoiVersion: review.aoiVersion,
+    });
+    const sourceFileShas = pupilInfo?.fileShas ?? [first.fileSha];
+    const configurationSha256 =
+      first.origin === 'pupil'
+        ? pupilConfigurationDigest({
+            groupSha256: groupId ?? '',
+            fileSha256s: sourceFileShas,
+            labelSha256s,
+            assignmentOf: (sha) => pupilAssignmentBySha.get(sha) ?? null,
+          })
+        : genericConfigurationDigest({
+            durationUnit: settings.durationUnit,
+            startUnit: settings.startUnit,
+            fixationColumnShas: fixationColumnShas,
+            labelSha256s,
+            aoiAssignmentOf: (sha) => labelAssignmentBySha.get(sha) ?? null,
+            onReferenceAssignmentOf: (sha) => onReferenceAssignmentBySha.get(sha) ?? null,
+          });
+    const dataSha256 =
+      review.status === 'pending' ? null : dataDigest(first.origin, key, sourceFileShas, records);
+    let outdatedParts: ApprovalPart[] = [];
+    let approvalOutdated: boolean;
+    if (review.status === 'approved' && review.persisted !== null) {
+      outdatedParts = changedParts(review.persisted, { contextSha256, configurationSha256, dataSha256, totals });
+      approvalOutdated = outdatedParts.length > 0;
+    } else {
+      approvalOutdated = review.status === 'approved' && review.approvedFingerprint !== fingerprint;
+    }
+    const quarantineReasons = [
+      ...new Set(records.flatMap((record) => (record.quarantine === null ? [] : [record.quarantine]))),
+    ].sort();
     sections.push({
       key,
       logicalKey,
@@ -1237,7 +1328,7 @@ export function analyzeGazeImport(
       groupFolder: group?.folder ?? null,
       fileSha: first.fileSha,
       fileName: fileNames.get(first.fileSha) ?? '',
-      sourceFileShas: pupilInfo?.fileShas ?? [first.fileSha],
+      sourceFileShas,
       recordingRef: first.recordingRef,
       enrichmentId: first.enrichmentId,
       sectionId: first.sectionId,
@@ -1256,7 +1347,14 @@ export function analyzeGazeImport(
       review,
       referenceImageId,
       orphanAoiRowCount: pupilInfo?.orphanAoiRowCount ?? 0,
+      aoiVersion: review.aoiVersion,
+      quarantineReasons,
       fingerprint,
+      labelSha256s,
+      contextSha256,
+      configurationSha256,
+      dataSha256,
+      outdatedParts,
       approvalOutdated,
       counted:
         review.status === 'approved' && !approvalOutdated && conflicts.length === 0 && blockers.length === 0,

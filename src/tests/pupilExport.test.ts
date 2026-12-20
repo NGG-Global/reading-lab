@@ -88,7 +88,7 @@ function datasetWithReferences(source: StudyDataset = base): StudyDataset {
 
 /** סקירה מאושרת של מקטע מקורי: תמונת הייחוס נקבעת בשיוך התיקייה, לא כאן. */
 function nativeApproval(aoiVersion = 'AOI-1'): GazeSectionReview {
-  return { status: 'approved', referenceImageId: null, aoiVersion, reviewerCode: 'RA-01', approvedFingerprint: null };
+  return { status: 'approved', referenceImageId: null, aoiVersion, reviewerCode: 'RA-01', approvedFingerprint: null, rejectionReason: null, persisted: null };
 }
 
 function approveSections(analysis: GazeAnalysis): Record<string, GazeSectionReview> {

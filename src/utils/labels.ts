@@ -97,6 +97,13 @@ import type {
   SimilarCodeReason,
 } from '../models';
 import type { SupabaseConfigProblem } from './supabaseConfig';
+import type {
+  AnalysisRejectionReason,
+  ApprovalPart,
+  RunCodeIssue,
+  SavedSectionStatus,
+  SectionSaveBlocker,
+} from '../models';
 
 export const PARTICIPANT_ROLE_LABELS: Record<ParticipantRole, string> = {
   child: 'ילד/ה',
@@ -1289,4 +1296,46 @@ export const H2_EXCLUSION_REASON_LABELS: Record<H2ExclusionReason, string> = {
   cdi_not_completed: 'שאלון CDI-III לא הושלם',
   cdi_score_missing: 'לא הוזן ציון אוצר מילים',
   age_missing: 'לא הוזן גיל במפגש',
+};
+
+/* ---------- ריצת ניתוח שמורה (שלב 14) ---------- */
+
+export const ANALYSIS_REJECTION_REASON_LABELS: Record<AnalysisRejectionReason, string> = {
+  repeated_run: 'הרצה חוזרת של אותו מקטע',
+  overlapping_sections: 'חופף למקטע אחר',
+  mapping_quality: 'איכות המיפוי אינה מספקת',
+  wrong_recording: 'שויך להקלטה שגויה',
+  wrong_reference: 'תמונת ייחוס שגויה',
+  protocol_deviation: 'סטייה מהפרוטוקול',
+  not_in_analysis: 'אינו נכלל בניתוח',
+  other: 'אחר',
+};
+
+export const SAVED_SECTION_STATUS_LABELS: Record<SavedSectionStatus, string> = {
+  verified: 'שמור ואומת מול הקבצים',
+  stored: 'שמור – נספר לפי הסכומים השמורים',
+  outdated: 'שמור – האישור אינו תקף',
+  blocked: 'שמור – אינו נספר כעת',
+  rejected: 'נדחה (שמור)',
+  withdrawn: 'האישור בוטל (שמור)',
+};
+
+export const APPROVAL_PART_LABELS: Record<ApprovalPart, string> = {
+  context: 'ההקשר (סיווג ההקלטה, תמונת הייחוס או גרסת ה-AOI)',
+  configuration: 'ההגדרות (יחידות, מיפוי עמודות או שיוך תוויות)',
+  data: 'שורות הקיבוע כפי שפורשו',
+  totals: 'הסכומים',
+};
+
+export const SECTION_SAVE_BLOCKER_LABELS: Record<SectionSaveBlocker, string> = {
+  not_countable: 'המקטע אינו נספר בחישוב הנוכחי',
+  other_approvals_not_loaded: 'יש אישור שמור אחר לאותה הקלטה שהקבצים שלו לא נבחרו – אי אפשר לבדוק חפיפה',
+  logical_approved_elsewhere: 'אותו מקטע כבר אושר בריצה מקובץ אחר שלא נבחר – יש לבטל את האישור הקודם תחילה',
+  rejection_reason_missing: 'נדרש נימוק לדחייה',
+  recording_unresolved: 'ההקלטה אינה מזוהה במחקר',
+};
+
+export const RUN_CODE_ISSUE_LABELS: Record<RunCodeIssue, string> = {
+  run_code_invalid: 'קוד הריצה: אות או ספרה בתחילתו, ואחריהם עד 39 תווים מתוך אותיות לטיניות, ספרות, נקודה, מקף וקו תחתון.',
+  run_code_duplicate: 'כבר קיימת ריצה עם קוד זה במחקר.',
 };

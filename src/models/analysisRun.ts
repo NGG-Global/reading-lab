@@ -214,3 +214,25 @@ export interface AnalysisExportRecord {
   exportedBy: string;
   exportedAt: string;
 }
+
+/** בעיה בקוד ריצה חדשה. */
+export type RunCodeIssue = 'run_code_invalid' | 'run_code_duplicate';
+
+/**
+ * מצב החלטה שמורה על מקטע, כפי שנבדקה בביקור הנוכחי: `verified` – הקבצים נבחרו והכול
+ * זהה; `stored` – הקבצים לא נבחרו, ההקשר וההגדרות זהים, והסכומים השמורים נספרים;
+ * `outdated` – משהו השתנה מאז האישור; `blocked` – הקבצים נבחרו ויש כעת התנגשות או חסם.
+ */
+export type SavedSectionStatus = 'verified' | 'stored' | 'outdated' | 'blocked' | 'rejected' | 'withdrawn';
+
+/** סיבה שבגללה החלטה מקומית על מקטע אינה נכללת בשמירה. */
+export type SectionSaveBlocker =
+  /** המקטע אינו נספר בחישוב המקומי (התנגשות, חסם או אישור שאינו תקף). */
+  | 'not_countable'
+  /** יש בריצה אישור שמור אחר של אותה הקלטה, שהקבצים שלו לא נבחרו: אי אפשר לבדוק חפיפה. */
+  | 'other_approvals_not_loaded'
+  /** אותו מקטע לוגי כבר אושר בריצה מקובץ אחר שלא נבחר. יש לבטל את האישור הקודם תחילה. */
+  | 'logical_approved_elsewhere'
+  | 'rejection_reason_missing'
+  /** ההקלטה אינה מזוהה במחקר: אי אפשר לשמור החלטה עליה. */
+  | 'recording_unresolved';

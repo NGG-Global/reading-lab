@@ -1,8 +1,16 @@
-import type { ChildParticipant, H1ExclusionReason, H2ExclusionReason, StudyDataset } from '../models';
+import type {
+  ChildParticipant,
+  GazeCategory,
+  H1ExclusionReason,
+  H2ExclusionReason,
+  PrintedLanguage,
+  Recording,
+  StudyDataset,
+} from '../models';
 import { excludeArchived } from './archive';
 import { toCsv, type CsvCell } from './csv';
 import { CSV_MIME_TYPE, type ExportFile } from './exportCsv';
-import type { GazeSectionSummary } from './gazeImport';
+import { GAZE_CATEGORIES, roundMs } from './gazeImport';
 import {
   assessH3,
   buildH3ExclusionRows,
@@ -12,7 +20,14 @@ import {
   H3_EXPORT_HEADERS,
   type H3ChildAssessment,
 } from './h3Assessment';
-import { computePrintAttention, type ChildPrintAttention, type PaLanguageResult } from './printAttention';
+import { compareKnownFirst, instantOf } from './pageTurnCoding';
+import {
+  computePrintAttention,
+  type ChildPrintAttention,
+  type CountableSection,
+  type PaLanguageResult,
+} from './printAttention';
+import { listEditionSlots } from './stimulusLibrary';
 
 /*
  * זכאות לכל השערה וקובצי הניתוח ל-JASP (שלב 13).
@@ -108,7 +123,7 @@ function assessH2(
 /** ההערכה המלאה לכל ילד/ה פעיל/ה: PA, גיל, ציון גולמי וזכאות לכל השערה. */
 export function assessAnalysis(
   source: StudyDataset,
-  sections: readonly GazeSectionSummary[],
+  sections: readonly CountableSection[],
   options: AnalysisOptions,
 ): ChildAnalysis[] {
   const dataset = excludeArchived(source);
@@ -143,6 +158,18 @@ export const H2_EXPORT_FILENAME = 'H2_Multiple_Regression.csv';
 export const MASTER_EXPORT_FILENAME = 'Daniel_Test_Master.csv';
 export const EXCLUSIONS_EXPORT_FILENAME = 'Exclusions.csv';
 export const DICTIONARY_EXPORT_FILENAME = 'Data_Dictionary.csv';
+export const RECORDING_METRICS_FILENAME = 'Recording_Metrics.csv';
+export const SPREAD_METRICS_FILENAME = 'Spread_Metrics.csv';
+
+/**
+ * מזהה ניתוח יציב שאינו מספרי: `P_` ואחריו קוד הנבדק/ת כפי שהוא. מונע מתוכנה
+ * סטטיסטית לפרש קוד כמו `007` כמספר. בקובצי ההשערות נשאר `participant_id` בלבד.
+ */
+export function analysisIdOf(code: string): string {
+  return `P_${code}`;
+}
+
+const CATEGORY_COLUMNS = GAZE_CATEGORIES.flatMap((category) => [`${category}_ms`, `${category}_count`]);
 
 export const H1_EXPORT_HEADERS = [
   'participant_id',
@@ -159,6 +186,7 @@ export const H2_EXPORT_HEADERS = ['participant_id', 'pa_mean', 'cdi_expressive_v
 
 export const MASTER_EXPORT_HEADERS = [
   'participant_id',
+  'analysis_id',
   'sex',
   'participant_status',
   'pa_session_number',
@@ -206,7 +234,8 @@ function joined(values: Iterable<string>): string | null {
   return list.length === 0 ? null : list.join(';');
 }
 
-function referenceCode(dataset: StudyDataset, imageId: string | null): string | null {
+/** קוד קריא של גרסת תמונת ייחוס: מהדורה/מקום/גרסה. */
+export function referenceCode(dataset: StudyDataset, imageId: string | null): string | null {
   if (imageId === null) return null;
   const image = dataset.referenceImages.find((entry) => entry.id === imageId);
   if (image === undefined) return null;
@@ -214,7 +243,7 @@ function referenceCode(dataset: StudyDataset, imageId: string | null): string | 
   return `${edition?.editionCode ?? image.editionId}/${String(image.sequence)}/r${String(image.revision)}`;
 }
 
-function countedSections(analysis: ChildAnalysis): GazeSectionSummary[] {
+function countedSections(analysis: ChildAnalysis): CountableSection[] {
   return [...analysis.pa.hebrew.sections, ...analysis.pa.english.sections];
 }
 
@@ -267,6 +296,7 @@ export function buildMasterRows(
     const sections = countedSections(analysis);
     return [
       analysis.child.code,
+      analysisIdOf(analysis.child.code),
       analysis.child.sex,
       analysis.child.status,
       pa.session?.sequence ?? null,
@@ -295,8 +325,202 @@ export function buildMasterRows(
       joined(sections.flatMap((section) => section.sourceFileShas)),
       // במיפוי הכללי – מהסקירה של המקטע; בייצוא מקורי – מהשיוך המאושר של התיקייה.
       joined(sections.flatMap((section) => referenceCode(dataset, section.referenceImageId) ?? [])),
-      joined(sections.map((section) => section.review.aoiVersion)),
+      joined(sections.map((section) => section.aoiVersion)),
     ];
+  });
+}
+
+export const RECORDING_METRICS_HEADERS: readonly string[] = [
+  'participant_id',
+  'analysis_id',
+  'session_number',
+  'printed_language',
+  'recording_key',
+  'clip_index',
+  'recording_duration_s',
+  'classification_status',
+  'quality_review',
+  'section_count',
+  ...CATEGORY_COLUMNS,
+  'in_selected_session',
+  'reference_images',
+  'aoi_versions',
+  'gaze_source_sha256',
+];
+
+export const SPREAD_METRICS_HEADERS: readonly string[] = [
+  'participant_id',
+  'analysis_id',
+  'recording_key',
+  'session_number',
+  'printed_language',
+  'edition_code',
+  'image_kind',
+  'sequence_position',
+  'spread_number',
+  'image_revision',
+  'section_count',
+  ...CATEGORY_COLUMNS,
+  'in_selected_session',
+  'aoi_versions',
+  'gaze_source_sha256',
+];
+
+const LANGUAGE_CODES: Record<PrintedLanguage, string> = { hebrew: 'HE', english: 'EN', fictional_script: 'FS' };
+const LANGUAGE_ORDER: Record<PrintedLanguage, number> = { hebrew: 0, english: 1, fictional_script: 2 };
+
+/**
+ * מספר הקטע של הקלטה בתוך התנאי שלה במפגש: לפי רגע ההקלטה, ולא ידוע בסוף לפי סדר
+ * מערך הנתונים – לעולם לא לפי מזהה.
+ */
+function clipIndexOf(dataset: StudyDataset, recording: Recording): number {
+  const siblings = dataset.recordings
+    .filter((entry) => entry.sessionId === recording.sessionId && entry.conditionId === recording.conditionId)
+    .map((entry, position) => ({ entry, position }))
+    .sort(
+      (a, b) =>
+        compareKnownFirst(instantOf(a.entry.recordedAt), instantOf(b.entry.recordedAt)) || a.position - b.position,
+    );
+  return siblings.findIndex(({ entry }) => entry.id === recording.id) + 1;
+}
+
+/** מפתח קריא של הקלטה: קוד, מפגש, שפה וקטע (למשל `007A-S1-HE-1`). אינו מזהה פנימי. */
+function recordingKeyOf(code: string, sessionNumber: number, language: PrintedLanguage | null, clip: number): string {
+  return `${code}-S${String(sessionNumber)}-${language === null ? 'NA' : LANGUAGE_CODES[language]}-${String(clip)}`;
+}
+
+function categoryCells(sections: readonly CountableSection[]): CsvCell[] {
+  return GAZE_CATEGORIES.flatMap((category: GazeCategory) => [
+    roundMs(sections.reduce((sum, section) => sum + section.totals[category].ms, 0)),
+    sections.reduce((sum, section) => sum + section.totals[category].count, 0),
+  ]);
+}
+
+interface RecordingGroup {
+  analysis: ChildAnalysis;
+  recording: Recording;
+  sessionNumber: number;
+  language: PrintedLanguage | null;
+  clip: number;
+  key: string;
+  selected: boolean;
+  sections: CountableSection[];
+}
+
+/** המקטעים שנספרו לפי הקלטה, לכל הילדים הפעילים ולכל המפגשים, בסדר קבוע. */
+function recordingGroups(
+  dataset: StudyDataset,
+  analyses: readonly ChildAnalysis[],
+  sections: readonly CountableSection[],
+): RecordingGroup[] {
+  const byChild = new Map(analyses.map((analysis, index) => [analysis.child.id, { analysis, index }]));
+  const groups = new Map<string, RecordingGroup & { order: number }>();
+  for (const section of sections) {
+    if (!section.counted || section.recording === null || section.session === null || section.child === null) continue;
+    const owner = byChild.get(section.child.id);
+    if (owner === undefined) continue;
+    let group = groups.get(section.recording.id);
+    if (group === undefined) {
+      const clip = clipIndexOf(dataset, section.recording);
+      group = {
+        analysis: owner.analysis,
+        recording: section.recording,
+        sessionNumber: section.session.sequence,
+        language: section.printedLanguage,
+        clip,
+        key: recordingKeyOf(owner.analysis.child.code, section.session.sequence, section.printedLanguage, clip),
+        selected: owner.analysis.pa.session?.id === section.session.id,
+        sections: [],
+        order: owner.index,
+      };
+      groups.set(section.recording.id, group);
+    }
+    group.sections.push(section);
+  }
+  return [...groups.values()].sort(
+    (a, b) =>
+      a.order - b.order ||
+      a.sessionNumber - b.sessionNumber ||
+      (a.language === null ? 3 : LANGUAGE_ORDER[a.language]) - (b.language === null ? 3 : LANGUAGE_ORDER[b.language]) ||
+      a.clip - b.clip,
+  );
+}
+
+/** שורה לכל הקלטה שיש בה מקטע שנספר: הסכומים לכל קטגוריית מבט, ללא יחס. */
+export function buildRecordingMetricsRows(
+  dataset: StudyDataset,
+  analyses: readonly ChildAnalysis[],
+  sections: readonly CountableSection[],
+): CsvCell[][] {
+  return recordingGroups(dataset, analyses, sections).map((group) => [
+    group.analysis.child.code,
+    analysisIdOf(group.analysis.child.code),
+    group.sessionNumber,
+    group.language,
+    group.key,
+    group.clip,
+    group.recording.durationSeconds,
+    group.recording.classificationStatus,
+    group.recording.qualityReview,
+    group.sections.length,
+    ...categoryCells(group.sections),
+    group.selected ? 1 : 0,
+    joined(group.sections.flatMap((section) => referenceCode(dataset, section.referenceImageId) ?? [])),
+    joined(group.sections.map((section) => section.aoiVersion)),
+    joined(group.sections.flatMap((section) => section.sourceFileShas)),
+  ]);
+}
+
+/** שורה לכל הקלטה ותמונת ייחוס: הסכומים של המקטעים שמופו לאותה תמונה. */
+export function buildSpreadMetricsRows(
+  dataset: StudyDataset,
+  analyses: readonly ChildAnalysis[],
+  sections: readonly CountableSection[],
+): CsvCell[][] {
+  const slotCache = new Map<string, ReturnType<typeof listEditionSlots>>();
+  const slotsOf = (editionId: string) => {
+    let slots = slotCache.get(editionId);
+    if (slots === undefined) {
+      slots = listEditionSlots(dataset, editionId);
+      slotCache.set(editionId, slots);
+    }
+    return slots;
+  };
+  return recordingGroups(dataset, analyses, sections).flatMap((group) => {
+    const byImage = new Map<string, CountableSection[]>();
+    for (const section of group.sections) {
+      if (section.referenceImageId === null) continue;
+      const list = byImage.get(section.referenceImageId) ?? [];
+      list.push(section);
+      byImage.set(section.referenceImageId, list);
+    }
+    return [...byImage.entries()]
+      .flatMap(([imageId, imageSections]) => {
+        const image = dataset.referenceImages.find((entry) => entry.id === imageId);
+        return image === undefined ? [] : [{ image, imageSections }];
+      })
+      .sort((a, b) => a.image.sequence - b.image.sequence || a.image.revision - b.image.revision)
+      .map(({ image, imageSections }): CsvCell[] => {
+        const edition = dataset.stimulusEditions.find((entry) => entry.id === image.editionId);
+        const slot = slotsOf(image.editionId).find((entry) => entry.sequence === image.sequence);
+        return [
+          group.analysis.child.code,
+          analysisIdOf(group.analysis.child.code),
+          group.key,
+          group.sessionNumber,
+          group.language,
+          edition?.editionCode ?? null,
+          image.kind,
+          image.sequence,
+          image.kind === 'spread' ? (slot?.ordinal ?? null) : null,
+          image.revision,
+          imageSections.length,
+          ...categoryCells(imageSections),
+          group.selected ? 1 : 0,
+          joined(imageSections.map((section) => section.aoiVersion)),
+          joined(imageSections.flatMap((section) => section.sourceFileShas)),
+        ];
+      });
   });
 }
 
@@ -325,6 +549,46 @@ const H2 = H2_EXPORT_FILENAME;
 const H3 = H3_EXPORT_FILENAME;
 const MASTER = MASTER_EXPORT_FILENAME;
 const EXCLUSIONS = EXCLUSIONS_EXPORT_FILENAME;
+const RECORDINGS = RECORDING_METRICS_FILENAME;
+const SPREADS = SPREAD_METRICS_FILENAME;
+
+const CATEGORY_LABELS: Record<GazeCategory, [string, string]> = {
+  print: ['print (text AOI)', 'טקסט'],
+  illustration: ['illustration AOI', 'איור'],
+  other_print: ['other print on the page', 'טקסט אחר בעמוד'],
+  other_page: ['other areas of the page', 'אזורים אחרים בעמוד'],
+  off_book: ['gaze off the book (mapped, outside the reference image)', 'מבט מחוץ לספר'],
+  mapping_missing: ['no mapping to the reference image', 'ללא מיפוי לתמונת הייחוס'],
+  unknown: ['unknown category', 'קטגוריה לא ידועה'],
+};
+
+const categoryEntries: DictionaryEntry[] = GAZE_CATEGORIES.flatMap((category): DictionaryEntry[] => {
+  const [label, labelHe] = CATEGORY_LABELS[category];
+  return [
+    {
+      variable: `${category}_ms`,
+      files: [RECORDINGS, SPREADS],
+      label: `Sum of fixation durations: ${label}`,
+      labelHe: `סכום משכי הקיבועים: ${labelHe}`,
+      unit: 'ms',
+      type: 'continuous',
+      allowedValues: '>= 0 (0 = no fixation of this category in the counted sections)',
+      missing: 'Never missing in a row',
+      source: 'Approved, non-quarantined fixations of the counted sections (fixation file durations only)',
+    },
+    {
+      variable: `${category}_count`,
+      files: [RECORDINGS, SPREADS],
+      label: `Number of fixations: ${label}`,
+      labelHe: `מספר הקיבועים: ${labelHe}`,
+      unit: 'count',
+      type: 'count',
+      allowedValues: '>= 0',
+      missing: 'Never missing in a row',
+      source: 'Approved, non-quarantined fixations of the counted sections',
+    },
+  ];
+});
 
 const RATIO_SOURCE =
   'print_ms / (print_ms + illustration_ms), from sums over approved, non-quarantined sections of the selected session (never an average of per-section ratios)';
@@ -345,7 +609,7 @@ const sumEntry = (variable: string, category: string, language: string, language
 export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
   {
     variable: 'participant_id',
-    files: [H1, H2, H3, MASTER, EXCLUSIONS],
+    files: [H1, H2, H3, MASTER, EXCLUSIONS, RECORDINGS, SPREADS],
     label: 'Participant code',
     labelHe: 'קוד הנבדק/ת',
     unit: null,
@@ -353,6 +617,17 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
     allowedValues: 'Exactly as stored; leading zeros and letter suffixes are significant',
     missing: 'Never missing',
     source: 'ChildParticipant.code',
+  },
+  {
+    variable: 'analysis_id',
+    files: [MASTER, RECORDINGS, SPREADS],
+    label: 'Stable non-numeric analysis identifier',
+    labelHe: 'מזהה ניתוח יציב שאינו מספרי',
+    unit: null,
+    type: 'nominal text',
+    allowedValues: 'P_ followed by participant_id exactly as stored',
+    missing: 'Never missing',
+    source: "'P_' + ChildParticipant.code; prevents statistical software from reading codes such as 007 as numbers",
   },
   {
     variable: 'pa_he',
@@ -560,7 +835,7 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
   ]),
   {
     variable: 'gaze_source_sha256',
-    files: [MASTER],
+    files: [MASTER, RECORDINGS, SPREADS],
     label: 'SHA-256 of the source files of the counted sections (the fixation file; for a native Pupil Cloud export also the AOI file)',
     labelHe: 'גיבוב SHA-256 של קובצי המקור של המקטעים שנספרו (קובץ הקיבועים; בייצוא Pupil Cloud מקורי גם קובץ ה-AOI)',
     unit: null,
@@ -571,7 +846,7 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
   },
   {
     variable: 'reference_images',
-    files: [MASTER],
+    files: [MASTER, RECORDINGS],
     label: 'Reference image revisions of the counted sections',
     labelHe: 'גרסאות תמונות הייחוס של המקטעים שנספרו',
     unit: null,
@@ -582,7 +857,7 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
   },
   {
     variable: 'aoi_versions',
-    files: [MASTER],
+    files: [MASTER, RECORDINGS, SPREADS],
     label: 'AOI definition versions of the counted sections',
     labelHe: 'גרסאות הגדרת ה-AOI של המקטעים שנספרו',
     unit: null,
@@ -625,6 +900,161 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
     missing: 'No further detail',
     source: 'Per-hypothesis eligibility',
   },
+  {
+    variable: 'session_number',
+    files: [RECORDINGS, SPREADS],
+    label: 'Session of the recording',
+    labelHe: 'המפגש של ההקלטה',
+    unit: null,
+    type: 'ordinal',
+    allowedValues: 'Session sequence number',
+    missing: 'Never missing in a row',
+    source: 'Session.sequence',
+  },
+  {
+    variable: 'printed_language',
+    files: [RECORDINGS, SPREADS],
+    label: 'Printed language of the condition the recording is classified to',
+    labelHe: 'שפת ההדפסה של התנאי שאליו סווגה ההקלטה',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'hebrew; english; fictional_script',
+    missing: 'Printed language of the condition not recorded',
+    source: 'ExperimentalCondition.printedLanguage',
+  },
+  {
+    variable: 'recording_key',
+    files: [RECORDINGS, SPREADS],
+    label: 'Readable recording key: participant, session, language and clip',
+    labelHe: 'מפתח קריא של ההקלטה: נבדק/ת, מפגש, שפה וקטע',
+    unit: null,
+    type: 'nominal text',
+    allowedValues: 'participant_id-S<session>-<HE|EN|FS|NA>-<clip>',
+    missing: 'Never missing',
+    source: 'Built from the participant code, session number, printed language and clip_index; not an internal or Pupil Cloud identifier',
+  },
+  {
+    variable: 'clip_index',
+    files: [RECORDINGS],
+    label: 'Position of the recording among the recordings of its condition in the session',
+    labelHe: 'מקום ההקלטה בין הקלטות התנאי במפגש',
+    unit: null,
+    type: 'ordinal',
+    allowedValues: '>= 1, by recording start; unknown start times last',
+    missing: 'Never missing',
+    source: 'Recording.recordedAt order (never by identifier)',
+  },
+  {
+    variable: 'recording_duration_s',
+    files: [RECORDINGS],
+    label: 'Recording duration as synchronised',
+    labelHe: 'משך ההקלטה כפי שסונכרן',
+    unit: 's',
+    type: 'continuous',
+    allowedValues: '>= 0',
+    missing: 'Duration not known',
+    source: 'Recording.durationSeconds',
+  },
+  {
+    variable: 'classification_status',
+    files: [RECORDINGS],
+    label: 'Post-session classification review status of the recording',
+    labelHe: 'מצב סקירת הסיווג של ההקלטה',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'pending; verified; test_clip; cannot_determine',
+    missing: 'Never missing',
+    source: 'Recording.classificationStatus (a finding, not an exclusion)',
+  },
+  {
+    variable: 'quality_review',
+    files: [RECORDINGS],
+    label: 'Quality review status of the recording',
+    labelHe: 'מצב סקירת האיכות של ההקלטה',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'not_reviewed; approved; requires_review; unusable',
+    missing: 'Never missing',
+    source: 'Recording.qualityReview (a finding, never an automatic exclusion)',
+  },
+  {
+    variable: 'section_count',
+    files: [RECORDINGS, SPREADS],
+    label: 'Number of counted sections in the row',
+    labelHe: 'מספר המקטעים שנספרו בשורה',
+    unit: 'count',
+    type: 'count',
+    allowedValues: '>= 1',
+    missing: 'Never missing',
+    source: 'Approved sections that count (verified with the files, or by their stored totals)',
+  },
+  {
+    variable: 'in_selected_session',
+    files: [RECORDINGS, SPREADS],
+    label: 'The recording belongs to the session the print-attention values come from',
+    labelHe: 'ההקלטה שייכת למפגש שממנו נלקחו ערכי הקשב לטקסט',
+    unit: null,
+    type: 'binary',
+    allowedValues: '1 = selected session; 0 = another session',
+    missing: 'Never missing',
+    source: 'Session selection on the analysis page; rows of other sessions never enter a ratio',
+  },
+  {
+    variable: 'edition_code',
+    files: [SPREADS],
+    label: 'Printed edition of the book',
+    labelHe: 'המהדורה המודפסת של הספר',
+    unit: null,
+    type: 'nominal text',
+    allowedValues: 'As defined in the stimulus library',
+    missing: 'Edition not found',
+    source: 'StimulusEdition.editionCode',
+  },
+  {
+    variable: 'image_kind',
+    files: [SPREADS],
+    label: 'Kind of reference image',
+    labelHe: 'סוג תמונת הייחוס',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'cover; title; spread',
+    missing: 'Never missing',
+    source: 'ReferenceImage.kind',
+  },
+  {
+    variable: 'sequence_position',
+    files: [SPREADS],
+    label: 'Position of the image in the sequence the child meets the images',
+    labelHe: 'מקום התמונה ברצף שבו הילד/ה פוגש/ת את התמונות',
+    unit: null,
+    type: 'ordinal',
+    allowedValues: '>= 1',
+    missing: 'Never missing',
+    source: 'ReferenceImage.sequence',
+  },
+  {
+    variable: 'spread_number',
+    files: [SPREADS],
+    label: 'Spread number among the spreads of the edition',
+    labelHe: 'מספר הכפולה בין הכפולות של המהדורה',
+    unit: null,
+    type: 'ordinal',
+    allowedValues: '>= 1; cover and title page are never counted among the spreads',
+    missing: 'Cover or title page',
+    source: 'Position among the spreads of the edition (a printed page label orders nothing)',
+  },
+  {
+    variable: 'image_revision',
+    files: [SPREADS],
+    label: 'Revision of the reference image',
+    labelHe: 'גרסת תמונת הייחוס',
+    unit: null,
+    type: 'ordinal',
+    allowedValues: '>= 1',
+    missing: 'Never missing',
+    source: 'ReferenceImage.revision',
+  },
+  ...categoryEntries,
 ];
 
 export function buildDictionaryRows(): CsvCell[][] {
@@ -656,6 +1086,8 @@ export function buildAnalysisExportTables(
   dataset: StudyDataset,
   analyses: readonly ChildAnalysis[],
   options: AnalysisOptions,
+  /** המקטעים שנספרים, לקובצי ההקלטות והכפולות. */
+  sections: readonly CountableSection[] = [],
 ): AnalysisExportTable[] {
   return [
     { filename: H1_EXPORT_FILENAME, headers: H1_EXPORT_HEADERS, rows: buildH1Rows(analyses) },
@@ -671,6 +1103,16 @@ export function buildAnalysisExportTables(
       rows: buildMasterRows(dataset, analyses, options),
     },
     { filename: EXCLUSIONS_EXPORT_FILENAME, headers: H3_EXCLUSION_HEADERS, rows: buildExclusionRows(analyses) },
+    {
+      filename: RECORDING_METRICS_FILENAME,
+      headers: RECORDING_METRICS_HEADERS,
+      rows: buildRecordingMetricsRows(dataset, analyses, sections),
+    },
+    {
+      filename: SPREAD_METRICS_FILENAME,
+      headers: SPREAD_METRICS_HEADERS,
+      rows: buildSpreadMetricsRows(dataset, analyses, sections),
+    },
     { filename: DICTIONARY_EXPORT_FILENAME, headers: DICTIONARY_HEADERS, rows: buildDictionaryRows() },
   ];
 }
@@ -685,6 +1127,7 @@ export function buildAnalysisExports(
   dataset: StudyDataset,
   analyses: readonly ChildAnalysis[],
   options: AnalysisOptions,
+  sections: readonly CountableSection[] = [],
 ): ExportFile[] {
-  return buildAnalysisExportTables(dataset, analyses, options).map(toExportFile);
+  return buildAnalysisExportTables(dataset, analyses, options, sections).map(toExportFile);
 }

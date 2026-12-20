@@ -2,10 +2,10 @@ import { CheckCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useGazeImport } from '../../hooks/useGazeImport';
 import { useCapabilities, useReviewerCode } from '../../hooks/useWorkspace';
-import type { GazeSectionReview, StudyDataset } from '../../models';
+import type { AnalysisRejectionReason, GazeSectionReview, StudyDataset } from '../../models';
+import type { SavedSection } from '../../services/analysisRuns';
 import {
   AOI_VERSION_PATTERN,
-  createSectionReview,
   listAllReferenceChoices,
   listReferenceChoices,
   type GazeAnalysis,
@@ -13,6 +13,8 @@ import {
 } from '../../services/gazeImport';
 import { formatCount, formatNumber, MISSING_VALUE } from '../../utils/format';
 import {
+  ANALYSIS_REJECTION_REASON_LABELS,
+  APPROVAL_PART_LABELS,
   formatSlotLabel,
   GAZE_CATEGORY_LABELS,
   GAZE_RECONCILIATION_LABELS,
@@ -21,6 +23,7 @@ import {
   GAZE_SECTION_FLAG_LABELS,
   GAZE_SECTION_REVIEW_LABELS,
   PRINTED_LANGUAGE_LABELS,
+  SAVED_SECTION_STATUS_LABELS,
 } from '../../utils/labels';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -40,6 +43,41 @@ const FILTER_OPTIONS: { value: SectionFilter; label: string }[] = [
 ];
 
 const NO_IMAGE = '';
+const NO_REASON = '';
+
+const REASON_OPTIONS = [
+  { value: NO_REASON, label: 'לא נבחר נימוק' },
+  ...(Object.keys(ANALYSIS_REJECTION_REASON_LABELS) as AnalysisRejectionReason[]).map((reason) => ({
+    value: reason,
+    label: ANALYSIS_REJECTION_REASON_LABELS[reason],
+  })),
+];
+
+const SAVED_TONES = {
+  verified: 'success',
+  stored: 'success',
+  outdated: 'warning',
+  blocked: 'warning',
+  rejected: 'neutral',
+  withdrawn: 'neutral',
+} as const;
+
+/** מצב ההחלטה השמורה בריצה, ושינוי מקומי שעדיין לא נשמר. */
+function SavedState({ saved, unsaved }: { saved: SavedSection | undefined; unsaved: boolean }) {
+  return (
+    <>
+      {saved === undefined ? null : (
+        <Badge tone={SAVED_TONES[saved.status]}>{SAVED_SECTION_STATUS_LABELS[saved.status]}</Badge>
+      )}
+      {saved?.status === 'outdated' && saved.outdatedParts.length > 0 ? (
+        <span className="text-xs text-warning-ink">
+          השתנה: {saved.outdatedParts.map((part) => APPROVAL_PART_LABELS[part]).join('; ')}
+        </span>
+      ) : null}
+      {unsaved ? <Badge tone="pending">שינוי שטרם נשמר בריצה</Badge> : null}
+    </>
+  );
+}
 
 function matchesFilter(section: GazeSectionSummary, filter: SectionFilter): boolean {
   switch (filter) {
@@ -88,11 +126,15 @@ function SectionRow({
   dataset,
   section,
   canEdit,
+  saved,
+  unsaved,
   onChange,
 }: {
   dataset: StudyDataset;
   section: GazeSectionSummary;
   canEdit: boolean;
+  saved: SavedSection | undefined;
+  unsaved: boolean;
   onChange: (update: Partial<GazeSectionReview>) => void;
 }) {
   const choices = section.recording === null ? [] : listReferenceChoices(dataset, section.recording);
@@ -231,6 +273,7 @@ function SectionRow({
       </td>
       <td className="px-3 py-2.5">
         <div className="flex flex-col items-start gap-1.5">
+          <SavedState saved={saved} unsaved={unsaved} />
           {section.approvalOutdated ? (
             <Badge tone="warning">האישור פג – הפרשנות השתנתה, נדרשת סקירה חוזרת</Badge>
           ) : (
@@ -268,13 +311,24 @@ function SectionRow({
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    onChange({ status: 'pending', approvedFingerprint: null });
+                    onChange({ status: 'pending', approvedFingerprint: null, rejectionReason: null });
                   }}
                 >
                   החזרה לסקירה
                 </Button>
               ) : null}
             </div>
+          ) : null}
+          {section.review.status === 'rejected' ? (
+            <SelectInput
+              aria-label={`נימוק הדחייה של המקטע ${section.sectionId}`}
+              value={section.review.rejectionReason ?? NO_REASON}
+              options={REASON_OPTIONS}
+              disabled={!canEdit}
+              onChange={(value) => {
+                onChange({ rejectionReason: value === NO_REASON ? null : (value as AnalysisRejectionReason) });
+              }}
+            />
           ) : null}
         </div>
       </td>
@@ -287,8 +341,17 @@ function SectionRow({
  * החסמים והדגלים, ושיוך מפורש לתמונת ייחוס ולגרסת AOI. מקטע נספר רק לאחר אישור מפורש,
  * כשאין בו התנגשות או חסם. הסקירה נשמרת בזיכרון בלבד.
  */
-export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset; analysis: GazeAnalysis }) {
-  const { setReviews } = useGazeImport();
+export function GazeSectionsCard({
+  dataset,
+  analysis,
+  saved,
+}: {
+  dataset: StudyDataset;
+  analysis: GazeAnalysis;
+  /** ההחלטות השמורות בריצה הפתוחה, לפי מפתח המקטע. */
+  saved?: ReadonlyMap<string, SavedSection>;
+}) {
+  const { setReviews, reviews, activeRun } = useGazeImport();
   const { canEdit } = useCapabilities();
   const reviewerCode = useReviewerCode();
   const [filter, setFilter] = useState<SectionFilter>('all');
@@ -297,10 +360,11 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
 
   if (analysis.sections.length === 0) return null;
 
-  const update = (key: string, change: Partial<GazeSectionReview>) => {
+  // השינוי נבנה על הסקירה בפועל של המקטע (מקומית, או ההחלטה השמורה בריצה).
+  const update = (section: GazeSectionSummary, change: Partial<GazeSectionReview>) => {
     setReviews((current) => ({
       ...current,
-      [key]: { ...(current[key] ?? createSectionReview()), ...change, reviewerCode },
+      [section.key]: { ...section.review, ...change, reviewerCode },
     }));
   };
 
@@ -320,7 +384,7 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
       const next = { ...current };
       for (const section of sections) {
         next[section.key] = {
-          ...(current[section.key] ?? createSectionReview()),
+          ...section.review,
           status: 'approved',
           approvedFingerprint: section.fingerprint,
           reviewerCode,
@@ -369,7 +433,7 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
                 setReviews((current) => {
                   const next = { ...current };
                   for (const section of withoutVersion) {
-                    next[section.key] = { ...(current[section.key] ?? createSectionReview()), aoiVersion: bulkVersion, reviewerCode };
+                    next[section.key] = { ...section.review, aoiVersion: bulkVersion, reviewerCode };
                   }
                   return next;
                 });
@@ -423,8 +487,10 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
                   dataset={dataset}
                   section={section}
                   canEdit={canEdit}
+                  saved={saved?.get(section.key)}
+                  unsaved={activeRun !== null && reviews[section.key] !== undefined}
                   onChange={(change) => {
-                    update(section.key, change);
+                    update(section, change);
                   }}
                 />
               ))}
@@ -455,7 +521,9 @@ export function GazeSectionsCard({ dataset, analysis }: { dataset: StudyDataset;
                 ? 'אחד מהם אושר בעבר על פרשנות קודמת, והאישור יחול על הפרשנות הנוכחית. '
                 : `${formatNumber(reapprovals)} מהם אושרו בעבר על פרשנות קודמת, והאישור יחול על הפרשנות הנוכחית. `
               : null}
-            האישור יירשם על שמך, בזיכרון בלבד. מקטע עם דגל (למשל סיווג שטרם אומת או אי-התאמה לקובץ הסיכומים) מאושר
+            {activeRun === null
+              ? 'האישור יירשם על שמך, בזיכרון בלבד.'
+              : `האישור יירשם על שמך, ויישמר בריצה ${activeRun.code} רק בלחיצה על "שמירה בריצה".`} מקטע עם דגל (למשל סיווג שטרם אומת או אי-התאמה לקובץ הסיכומים) מאושר
             גם הוא – כדאי לעבור על הדגלים לפני האישור.
           </p>
         </ConfirmDialog>

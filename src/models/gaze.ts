@@ -10,6 +10,8 @@
  *   (`docs/pupil-cloud-export-formats.md`). התאמה לייצוא הפיילוט טרם נבדקה.
  */
 
+import type { AnalysisRejectionReason } from './analysisRun';
+
 /** סוג קובץ: קובץ המבטים (מקור הזמנים היחיד) או קובץ סיכומי AOI (להשוואה בלבד). */
 export type GazeFileKind = 'fixations' | 'aoi_metrics';
 
@@ -97,7 +99,27 @@ export interface GazeSectionReview {
    * ההקלטה – האישור אינו תקף עוד, והמקטע אינו נספר עד לאישור מחדש.
    */
   approvedFingerprint: string | null;
+  /** קוד הנימוק לדחייה (שלב 14). נדרש לשמירת דחייה בריצת ניתוח. */
+  rejectionReason: AnalysisRejectionReason | null;
+  /**
+   * ההחלטה השמורה בריצת הניתוח שהסקירה נגזרת ממנה, כפי שנקראה מהמחקר (שלב 14). `null` –
+   * סקירה מקומית, או שהסוקר/ת שינה/תה אותה ועדיין לא נשמרה. אישור שמור נבדק מול טביעות
+   * ה-SHA-256 שלו ולא מול `approvedFingerprint`.
+   */
+  persisted: PersistedSectionRef | null;
 }
+
+/** ההחלטה השמורה על מקטע, כפי שנדרש לבדיקה שהאישור עדיין תקף. */
+export interface PersistedSectionRef {
+  id: string;
+  contextSha256: string;
+  configurationSha256: string;
+  dataSha256: string;
+  totals: Readonly<Record<GazeCategory, { ms: number; count: number }>>;
+}
+
+/** החלק של פרשנות המקטע שהשתנה מאז האישור השמור. */
+export type ApprovalPart = 'context' | 'configuration' | 'data' | 'totals';
 
 /** סיבה להסגר של שורת קיבוע. השורה המקורית נשמרת כפי שהיא. */
 export type FixationQuarantineReason =
