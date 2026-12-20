@@ -29,5 +29,16 @@ export function applyDatasetChanges(dataset: StudyDataset, changes: DatasetChang
     stimulusEditions: upsert(dataset.stimulusEditions, changes.stimulusEditions),
     referenceImages: upsert(dataset.referenceImages, changes.referenceImages),
     spreadSegments: upsert(dataset.spreadSegments, changes.spreadSegments),
+    analysisRuns: upsert(dataset.analysisRuns, changes.analysisRuns),
+    analysisSourceFiles: upsert(dataset.analysisSourceFiles, changes.analysisSourceFiles),
+    analysisLabelAssignments: upsert(dataset.analysisLabelAssignments, changes.analysisLabelAssignments),
+    analysisReferenceConfirmations: upsert(
+      dataset.analysisReferenceConfirmations,
+      changes.analysisReferenceConfirmations,
+    ),
+    analysisAoiVersions: upsert(dataset.analysisAoiVersions, changes.analysisAoiVersions),
+    analysisSectionReviews: upsert(dataset.analysisSectionReviews, changes.analysisSectionReviews),
+    analysisSessionChoices: upsert(dataset.analysisSessionChoices, changes.analysisSessionChoices),
+    analysisExports: upsert(dataset.analysisExports, changes.analysisExports),
   };
 }

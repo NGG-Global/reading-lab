@@ -1,3 +1,13 @@
+import type {
+  AnalysisAoiVersion,
+  AnalysisExportRecord,
+  AnalysisLabelAssignment,
+  AnalysisReferenceConfirmation,
+  AnalysisRun,
+  AnalysisSectionReview,
+  AnalysisSessionChoice,
+  AnalysisSourceFile,
+} from './analysisRun';
 import type { RecordVersions } from './changes';
 import type { ExperimentalCondition } from './condition';
 import type { H3Decision } from './h3Decision';
@@ -38,6 +48,17 @@ export interface WritableRecords {
   /** נוצרת בלבד: גרסה של תמונת ייחוס אינה מתעדכנת. */
   referenceImage: ReferenceImage;
   spreadSegment: SpreadSegment;
+  analysisRun: AnalysisRun;
+  /** נוצר בלבד. */
+  analysisSourceFile: AnalysisSourceFile;
+  analysisLabelAssignment: AnalysisLabelAssignment;
+  analysisReferenceConfirmation: AnalysisReferenceConfirmation;
+  /** נוצרת בלבד. */
+  analysisAoiVersion: AnalysisAoiVersion;
+  analysisSectionReview: AnalysisSectionReview;
+  analysisSessionChoice: AnalysisSessionChoice;
+  /** נוצר בלבד. */
+  analysisExport: AnalysisExportRecord;
 }
 
 export type WriteEntity = keyof WritableRecords;

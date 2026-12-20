@@ -10,6 +10,7 @@ import type {
   StudyDataset,
   StudyMembership,
   StudyRecord,
+  StudyRole,
   StudySnapshot,
   WriteEntity,
   WriteFailureReason,
@@ -45,6 +46,7 @@ export const STUDY_A: StudyRecord = {
   name: 'מחקר קריאה סינתטי',
   dataOrigin: 'synthetic',
   isArchived: false,
+  analysisExportsEnabled: false,
 };
 
 export const STUDY_B: StudyRecord = {
@@ -52,6 +54,7 @@ export const STUDY_B: StudyRecord = {
   name: 'מחקר המשך סינתטי',
   dataOrigin: 'synthetic',
   isArchived: false,
+  analysisExportsEnabled: false,
 };
 
 export function membershipIn(
@@ -146,6 +149,11 @@ export class FakeDatabase {
   researcherCodes: string[] = ['RA-01', 'RA-02'];
   /** מספר השמירות שהגיעו למסד הנתונים. */
   saveCount = 0;
+  /**
+   * מתג ייצוא הניתוח המחקרי במסד (`studies.analysis_exports_enabled`, מיגרציה 0012).
+   * כבוי כברירת מחדל; הבדיקה מדליקה אותו במפורש, כמו הצוות ב-SQL Editor.
+   */
+  analysisExportsEnabled = false;
 
   constructor(dataset: StudyDataset) {
     this.store = new InMemoryStudyRepository(dataset);
@@ -173,7 +181,63 @@ export class FakeDatabase {
       if (owner !== undefined && owner !== record.id) throw new WriteError('duplicate', record.id);
       codes.set(record.code, record.id);
     }
+    await this.checkAnalysisUniqueness(operations);
     return this.store.save(operations);
+  }
+
+  /**
+   * כמו האינדקסים הייחודיים של מיגרציה 0012: קוד ריצה ייחודי במחקר (ללא תלות
+   * באותיות), ומקטע לוגי מאושר פעם אחת לכל היותר בכל ריצה.
+   */
+  private async checkAnalysisUniqueness(operations: readonly WriteOperation[]): Promise<void> {
+    const dataset = await this.store.getDataset();
+    const runCodes = new Map(
+      (dataset?.analysisRuns ?? []).map((run) => [run.code.toLowerCase(), run.id]),
+    );
+    const approvals = new Map<string, string>();
+    for (const review of dataset?.analysisSectionReviews ?? []) {
+      if (review.decision === 'approved') approvals.set(`${review.runId}|${review.logicalSha256}`, review.id);
+    }
+    for (const operation of operations) {
+      if (operation.kind === 'archive') continue;
+      if (operation.entity === 'analysisRun') {
+        const owner = runCodes.get(operation.record.code.toLowerCase());
+        if (owner !== undefined && owner !== operation.record.id) {
+          throw new WriteError('duplicate', operation.record.id);
+        }
+        runCodes.set(operation.record.code.toLowerCase(), operation.record.id);
+      }
+      if (operation.entity === 'analysisSectionReview') {
+        const record = operation.record;
+        const key = `${record.runId}|${record.logicalSha256}`;
+        for (const [existingKey, id] of approvals) {
+          if (id === record.id) approvals.delete(existingKey);
+        }
+        if (record.decision !== 'approved') continue;
+        const owner = approvals.get(key);
+        if (owner !== undefined && owner !== record.id) throw new WriteError('duplicate', record.id);
+        approvals.set(key, record.id);
+      }
+    }
+  }
+
+  /**
+   * כמו `private.guard_analysis_export` (מיגרציה 0012): רישום ייצוא ניתוח – מנהל/ת
+   * מחקר בלבד, רק כשמתג הייצוא דולק, ובשם המשתמש/ת המחובר/ת.
+   */
+  refusesAnalysisExport(
+    operations: readonly WriteOperation[],
+    role: StudyRole,
+    researcherCode: string | null,
+  ): boolean {
+    return operations.some(
+      (operation) =>
+        operation.kind !== 'archive' &&
+        operation.entity === 'analysisExport' &&
+        (role !== 'admin' ||
+          !this.analysisExportsEnabled ||
+          operation.record.exportedBy !== researcherCode),
+    );
   }
 
   /**
@@ -191,6 +255,7 @@ export class FakeDatabase {
       ...dataset.h3Decisions,
       ...dataset.stimulusEditions,
       ...dataset.spreadSegments,
+      ...dataset.analysisRuns,
     ]) {
       stored.set(record.id, record.archivedOn);
     }
@@ -201,7 +266,8 @@ export class FakeDatabase {
           operation.entity === 'pageTurnCoding' ||
           operation.entity === 'h3Decision' ||
           operation.entity === 'stimulusEdition' ||
-          operation.entity === 'spreadSegment') &&
+          operation.entity === 'spreadSegment' ||
+          operation.entity === 'analysisRun') &&
         stored.has(operation.record.id) &&
         (stored.get(operation.record.id) ?? null) !== operation.record.archivedOn,
     );
@@ -221,8 +287,28 @@ export class FakeDatabase {
     const codings = new Map((dataset?.pageTurnCodings ?? []).map((coding) => [coding.id, coding]));
     const decisions = new Map((dataset?.h3Decisions ?? []).map((decision) => [decision.id, decision]));
     const segments = new Map((dataset?.spreadSegments ?? []).map((segment) => [segment.id, segment]));
+    // סביבת הניתוח (מיגרציה 0012): כל החלטה שהשתנתה נרשמת בשם המשתמש/ת המחובר/ת.
+    const analysisRecords = new Map<string, unknown>(
+      [
+        ...(dataset?.analysisRuns ?? []),
+        ...(dataset?.analysisSourceFiles ?? []),
+        ...(dataset?.analysisLabelAssignments ?? []),
+        ...(dataset?.analysisReferenceConfirmations ?? []),
+        ...(dataset?.analysisAoiVersions ?? []),
+        ...(dataset?.analysisSectionReviews ?? []),
+        ...(dataset?.analysisSessionChoices ?? []),
+      ].map((record) => [record.id, record]),
+    );
+    const withoutBookkeeping = (record: unknown) =>
+      JSON.stringify({ ...(record as object), decidedAt: null, archivedOn: null });
     return operations.some((operation) => {
       if (operation.kind === 'archive') return false;
+      if (operation.entity.startsWith('analysis') && operation.entity !== 'analysisExport') {
+        const record = operation.record as { id: string; decidedBy: string };
+        const old = analysisRecords.get(record.id);
+        const changed = old === undefined || withoutBookkeeping(old) !== withoutBookkeeping(record);
+        return changed && record.decidedBy !== researcherCode;
+      }
       if (operation.entity === 'pageTurnCoding') {
         const record = operation.record;
         if (record.codingVersion === '1') return false;
@@ -381,6 +467,9 @@ export class FakeStudyRepository implements SessionScopedStudyRepository {
         throw new WriteError('forbidden');
       }
       if (await this.database.violatesAuthorship(operations, this.researcherCode())) {
+        throw new WriteError('forbidden');
+      }
+      if (this.database.refusesAnalysisExport(operations, this.scope.role, this.researcherCode())) {
         throw new WriteError('forbidden');
       }
       try {

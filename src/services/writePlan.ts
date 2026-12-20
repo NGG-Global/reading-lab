@@ -19,6 +19,14 @@ const ENTITY_LISTS = [
   ['stimulusEdition', 'stimulusEditions'],
   ['referenceImage', 'referenceImages'],
   ['spreadSegment', 'spreadSegments'],
+  ['analysisRun', 'analysisRuns'],
+  ['analysisSourceFile', 'analysisSourceFiles'],
+  ['analysisAoiVersion', 'analysisAoiVersions'],
+  ['analysisLabelAssignment', 'analysisLabelAssignments'],
+  ['analysisReferenceConfirmation', 'analysisReferenceConfirmations'],
+  ['analysisSectionReview', 'analysisSectionReviews'],
+  ['analysisSessionChoice', 'analysisSessionChoices'],
+  ['analysisExport', 'analysisExports'],
 ] as const satisfies readonly (readonly [WriteEntity, keyof DatasetChanges])[];
 
 /**

@@ -95,6 +95,7 @@ export class SupabaseAuthRepository implements AuthRepository {
       name: row.name,
       dataOrigin: row.data_origin,
       isArchived: row.archived_at !== null,
+      analysisExportsEnabled: row.analysis_exports_enabled,
     }));
   }
 

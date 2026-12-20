@@ -178,6 +178,7 @@ describe('role capabilities', () => {
     researcherCode: 'RA-01',
     dataOrigin: 'synthetic' as const,
     isArchived: false,
+    analysisExportsEnabled: false,
   };
 
   it('gives viewers nothing, researchers editing and admins archiving as well', () => {

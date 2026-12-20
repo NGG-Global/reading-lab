@@ -183,6 +183,14 @@ export function datasetOf(parts: Partial<StudyDataset> = {}): StudyDataset {
     stimulusEditions: [],
     referenceImages: [],
     spreadSegments: [],
+    analysisRuns: [],
+    analysisSourceFiles: [],
+    analysisLabelAssignments: [],
+    analysisReferenceConfirmations: [],
+    analysisAoiVersions: [],
+    analysisSectionReviews: [],
+    analysisSessionChoices: [],
+    analysisExports: [],
     ...parts,
   };
 }

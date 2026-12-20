@@ -40,6 +40,14 @@ const TABLES = [
   'stimulus_editions',
   'reference_images',
   'spread_segments',
+  'analysis_runs',
+  'analysis_source_files',
+  'analysis_label_assignments',
+  'analysis_reference_confirmations',
+  'analysis_aoi_versions',
+  'analysis_section_reviews',
+  'analysis_session_choices',
+  'analysis_exports',
 ];
 
 describe('supabase/setup.sql', () => {
@@ -47,7 +55,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the eleven migrations in order, in a single transaction', () => {
+  it('contains the twelve migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -60,6 +68,7 @@ describe('supabase/setup.sql', () => {
       '0009_recording_classification_review.sql',
       '0010_h3_observations_and_decisions.sql',
       '0011_stimulus_library_and_spread_timeline.sql',
+      '0012_persistent_analysis_and_controlled_exports.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -79,7 +88,7 @@ describe('supabase/setup.sql', () => {
 describe('database security rules', () => {
   const allCode = code(setupSql);
 
-  it('creates the requested tables, including the H3 decisions and the stimulus library', () => {
+  it('creates the requested tables, including the H3 decisions, the stimulus library and the analysis runs', () => {
     const created = [...allCode.matchAll(/create table public\.(\w+)/g)].map((match) => match[1]);
     expect(created.sort()).toEqual([...TABLES].sort());
   });
@@ -110,7 +119,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function; 0007, 0008, 0009, 0010 and 0011 redefine it (same name and signature).
+    // 0004 creates the function; 0007, 0008, 0009, 0010, 0011 and 0012 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];
@@ -186,6 +195,31 @@ describe('database security rules', () => {
     const forbidden = /(^|_)(first_name|last_name|full_name|email|phone|address|birth|notes?|comment)(_|$)/;
     expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
     expect(columns).not.toContain('name_he');
+  });
+
+  it('keeps no file name, path, URL, header or label text in the analysis tables (0012)', () => {
+    const migration = migrations.find((entry) => entry.name.startsWith('0012_'));
+    expect(migration).toBeDefined();
+    const sql = code(migration?.sql ?? '');
+    const columns = [...sql.matchAll(/^\s{2}(\w+) (uuid|text|bigint|boolean|timestamptz|integer|numeric|jsonb|text\[\]|integer\[\])/gm)].map(
+      (match) => match[1],
+    );
+    expect(columns.length).toBeGreaterThan(60);
+    const forbidden = /(^|_)(file_?name|path|url|uri|header|label_text|label_name|folder|note|notes|comment|title)(_|$)/;
+    expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
+  });
+
+  it('keeps research analysis exports off by default and out of reach of the API (0012)', () => {
+    const migration = migrations.find((entry) => entry.name.startsWith('0012_'));
+    const sql = code(migration?.sql ?? '');
+    expect(sql).toContain('add column analysis_exports_enabled boolean not null default false;');
+    expect(sql).toMatch(/new\.analysis_exports_enabled is distinct from old\.analysis_exports_enabled/);
+    // Only the administrator insert policy creates an export record; there is no update.
+    expect(sql).toMatch(/create policy analysis_exports_insert_admin on public\.analysis_exports\s+for insert to authenticated\s+with check \(study_id = any \(\(select private\.admin_study_ids\(\)\)::uuid\[\]\)\);/);
+    expect(sql).not.toMatch(/policy analysis_exports_update/);
+    expect(sql).toContain('grant select, insert on table public.analysis_exports to authenticated;');
+    // No statement of any migration turns the switch on.
+    expect(allCode).not.toMatch(/analysis_exports_enabled\s*=\s*true/);
   });
 });
 

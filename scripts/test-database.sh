@@ -9,7 +9,7 @@
 # Supabase and needs no credentials of any hosted project.
 #
 # What it verifies
-#   1. Migrations 0001-0011 apply cleanly, as a non-superuser owner role.
+#   1. Migrations 0001-0012 apply cleanly, as a non-superuser owner role.
 #   2. After 0001 alone the API roles have no access (no window between files).
 #   3. supabase/setup.sql produces exactly the same schema as the migrations.
 #   4. supabase/tests/rls-tests.sql passes on both installations.
@@ -79,7 +79,7 @@ for db in "$DB_MIGRATIONS" "$DB_SETUP" "$DB_PREFLIGHT" "$DB_PREFLIGHT_0010"; do
   super -d "$db" -f supabase/tests/local/supabase-shim.sql
 done
 
-echo "== 1. Applying migrations 0001-0011"
+echo "== 1. Applying migrations 0001-0012"
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0001_initial_schema.sql
 
 echo "== 2. Access of the API roles after 0001 alone"
@@ -99,6 +99,7 @@ as_owner "$DB_MIGRATIONS" -f supabase/migrations/0008_page_turn_coding.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0009_recording_classification_review.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0010_h3_observations_and_decisions.sql
 as_owner "$DB_MIGRATIONS" -f supabase/migrations/0011_stimulus_library_and_spread_timeline.sql
+as_owner "$DB_MIGRATIONS" -f supabase/migrations/0012_persistent_analysis_and_controlled_exports.sql
 
 echo "== 3. setup.sql against the migrations"
 as_owner "$DB_SETUP" -f supabase/setup.sql

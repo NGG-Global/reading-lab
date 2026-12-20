@@ -14,6 +14,12 @@ export interface Capabilities {
   canImport: boolean;
   /** ייצוא CSV וגיבוי JSON – לנתונים מקומיים בלבד בשלב זה. */
   canExport: boolean;
+  /**
+   * ייצוא ניתוח מחקרי מבוקר (שלב 14): קובצי JASP ורישום ייצוא. בהדגמה – תמיד; במסד
+   * הנתונים – מנהל/ת מחקר בלבד, ורק כאשר מתג הייצוא של המחקר הופעל ידנית. המסד
+   * אוכף זאת בעצמו (`analysis_exports`). אינו מרחיב את `canExport`.
+   */
+  canExportAnalysis: boolean;
   /** שחזור מגיבוי, ביטול שינוי, טעינה וניקוי של נתוני הדגמה – לנתונים מקומיים בלבד. */
   canManageLocalData: boolean;
   /** בדיקת החיבור לשירותים חיצוניים (Pupil Cloud) – מנהלי מחקר בלבד; בהדגמה – מדומה. */
@@ -25,6 +31,7 @@ export const LOCAL_CAPABILITIES: Capabilities = {
   canArchive: true,
   canImport: true,
   canExport: true,
+  canExportAnalysis: true,
   canManageLocalData: true,
   canTestIntegrations: true,
 };
@@ -34,6 +41,7 @@ export const NO_CAPABILITIES: Capabilities = {
   canArchive: false,
   canImport: false,
   canExport: false,
+  canExportAnalysis: false,
   canManageLocalData: false,
   canTestIntegrations: false,
 };
@@ -49,6 +57,7 @@ export function capabilitiesForStudy(study: AuthorizedStudy): Capabilities {
     canArchive: study.role === 'admin',
     canImport: true,
     canExport: false,
+    canExportAnalysis: study.role === 'admin' && study.analysisExportsEnabled,
     canManageLocalData: false,
     canTestIntegrations: study.role === 'admin',
   };

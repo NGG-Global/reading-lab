@@ -94,6 +94,14 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['stimulus_edition', dataset.stimulusEditions],
     ['reference_image', dataset.referenceImages],
     ['spread_segment', dataset.spreadSegments],
+    ['analysis_run', dataset.analysisRuns],
+    ['analysis_source_file', dataset.analysisSourceFiles],
+    ['analysis_label_assignment', dataset.analysisLabelAssignments],
+    ['analysis_reference_confirmation', dataset.analysisReferenceConfirmations],
+    ['analysis_aoi_version', dataset.analysisAoiVersions],
+    ['analysis_section_review', dataset.analysisSectionReviews],
+    ['analysis_session_choice', dataset.analysisSessionChoices],
+    ['analysis_export', dataset.analysisExports],
   ];
   for (const [entity, records] of collections) {
     for (const id of findDuplicates(records.map((record) => record.id))) {
@@ -421,6 +429,46 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     }
     if (segment.archivedOn !== null && !isIsoDate(segment.archivedOn)) {
       report('invalid_value', 'spread_segment', segment.id, 'archivedOn');
+    }
+  }
+
+  // סביבת הניתוח (שלב 14): הפניות לריצה, להקלטה, למפגש, לתמונת ייחוס ולגרסת AOI.
+  // החלטה על מקטע של הקלטה שהועברה לארכיון נשארת עדות ואינה מדווחת כאן; היא אינה
+  // נספרת כי ההקשר שלה אינו תואם עוד.
+  const runIds = new Set(dataset.analysisRuns.map((run) => run.id));
+  const aoiVersionIds = new Set(dataset.analysisAoiVersions.map((version) => version.id));
+  const runRecords: readonly (readonly [DataEntity, readonly { id: string; runId: string }[]])[] = [
+    ['analysis_source_file', dataset.analysisSourceFiles],
+    ['analysis_label_assignment', dataset.analysisLabelAssignments],
+    ['analysis_reference_confirmation', dataset.analysisReferenceConfirmations],
+    ['analysis_section_review', dataset.analysisSectionReviews],
+    ['analysis_session_choice', dataset.analysisSessionChoices],
+    ['analysis_export', dataset.analysisExports],
+  ];
+  for (const [entity, records] of runRecords) {
+    for (const record of records) {
+      if (!runIds.has(record.runId)) report('missing_reference', entity, record.id, 'runId');
+    }
+  }
+  for (const version of dataset.analysisAoiVersions) {
+    if (!imagesById.has(version.referenceImageId)) {
+      report('missing_reference', 'analysis_aoi_version', version.id, 'referenceImageId');
+    }
+  }
+  for (const review of dataset.analysisSectionReviews) {
+    if (review.referenceImageId !== null && !imagesById.has(review.referenceImageId)) {
+      report('missing_reference', 'analysis_section_review', review.id, 'referenceImageId');
+    }
+    if (review.aoiVersionId !== null && !aoiVersionIds.has(review.aoiVersionId)) {
+      report('missing_reference', 'analysis_section_review', review.id, 'aoiVersionId');
+    }
+  }
+  for (const choice of dataset.analysisSessionChoices) {
+    if (!participantsById.has(choice.childId)) {
+      report('missing_reference', 'analysis_session_choice', choice.id, 'childId');
+    }
+    if (choice.sessionId !== null && !sessionsById.has(choice.sessionId)) {
+      report('missing_reference', 'analysis_session_choice', choice.id, 'sessionId');
     }
   }
 

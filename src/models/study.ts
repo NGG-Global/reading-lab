@@ -1,3 +1,13 @@
+import type {
+  AnalysisAoiVersion,
+  AnalysisExportRecord,
+  AnalysisLabelAssignment,
+  AnalysisReferenceConfirmation,
+  AnalysisRun,
+  AnalysisSectionReview,
+  AnalysisSessionChoice,
+  AnalysisSourceFile,
+} from './analysisRun';
 import type { DataOrigin, IsoDate, ParticipationStatus } from './common';
 import type { ExperimentalCondition } from './condition';
 import type { H3Decision } from './h3Decision';
@@ -33,6 +43,17 @@ export interface StudyDataset {
   referenceImages: ReferenceImage[];
   /** מקטעי ציר הכפולות, כולל מקטעים שהועברו לארכיון. */
   spreadSegments: SpreadSegment[];
+  /** ריצות הניתוח השמורות (שלב 14), כולל ריצות שהועברו לארכיון. */
+  analysisRuns: AnalysisRun[];
+  /** קובצי המקור שנרשמו בריצות: גיבוב, סוג, גודל ומספר שורות בלבד. */
+  analysisSourceFiles: AnalysisSourceFile[];
+  analysisLabelAssignments: AnalysisLabelAssignment[];
+  analysisReferenceConfirmations: AnalysisReferenceConfirmation[];
+  analysisAoiVersions: AnalysisAoiVersion[];
+  analysisSectionReviews: AnalysisSectionReview[];
+  analysisSessionChoices: AnalysisSessionChoice[];
+  /** רישומי ייצוא הניתוח הרשמיים. */
+  analysisExports: AnalysisExportRecord[];
 }
 
 /**
@@ -159,7 +180,15 @@ export type DataEntity =
   | 'h3_decision'
   | 'stimulus_edition'
   | 'reference_image'
-  | 'spread_segment';
+  | 'spread_segment'
+  | 'analysis_run'
+  | 'analysis_source_file'
+  | 'analysis_label_assignment'
+  | 'analysis_reference_confirmation'
+  | 'analysis_aoi_version'
+  | 'analysis_section_review'
+  | 'analysis_session_choice'
+  | 'analysis_export';
 
 export interface DataIssue {
   code: DataIssueCode;

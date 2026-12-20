@@ -25,8 +25,8 @@ function databaseTables() {
   const inStudy = { study_id: STUDY_ID, version: 1 };
   return {
     studies: [
-      { id: STUDY_ID, name: 'מחקר סינתטי', data_origin: 'synthetic', archived_at: null },
-      { id: OTHER_STUDY_ID, name: 'מחקר אחר', data_origin: 'synthetic', archived_at: null },
+      { id: STUDY_ID, name: 'מחקר סינתטי', data_origin: 'synthetic', archived_at: null, analysis_exports_enabled: false },
+      { id: OTHER_STUDY_ID, name: 'מחקר אחר', data_origin: 'synthetic', archived_at: null, analysis_exports_enabled: false },
     ],
     study_members: [
       { id: MEMBERSHIP_ID, ...inStudy, user_id: 'user-1', role: 'researcher', status: 'active', researcher_code: 'RA-01' },
@@ -215,6 +215,14 @@ function databaseTables() {
     stimulus_editions: [] as ({ id: string } & Record<string, unknown>)[],
     reference_images: [] as ({ id: string } & Record<string, unknown>)[],
     spread_segments: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_runs: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_source_files: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_label_assignments: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_reference_confirmations: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_aoi_versions: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_section_reviews: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_session_choices: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_exports: [] as ({ id: string } & Record<string, unknown>)[],
   };
 }
 
@@ -302,6 +310,7 @@ describe('SupabaseStudyRepository', () => {
         .flatMap((table) => [table, table])
         // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
         .concat('page_turn_codings', 'h3_decisions', 'stimulus_editions', 'reference_images', 'spread_segments')
+        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_session_choices', 'analysis_exports')
         .sort(),
     );
     for (const call of tableReads) {
@@ -820,7 +829,7 @@ describe('SupabaseAuthRepository', () => {
     expect(fake.calls).toEqual([]);
 
     await expect(repository.listStudies([STUDY_ID])).resolves.toEqual([
-      { id: STUDY_ID, name: 'מחקר סינתטי', dataOrigin: 'synthetic', isArchived: false },
+      { id: STUDY_ID, name: 'מחקר סינתטי', dataOrigin: 'synthetic', isArchived: false, analysisExportsEnabled: false },
     ]);
   });
 

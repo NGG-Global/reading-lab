@@ -71,11 +71,29 @@ function csv(...lines: string[]): string {
 }
 
 /** גרסאות 1–6 של הגיבוי לא הכירו את ספריית הגירויים (שלב 12). */
+/** מסיר את סביבת הניתוח (גרסה 8), שגרסאות 1–7 של הגיבוי לא הכירו. */
+function stripAnalysis(dataset: object): void {
+  const record = dataset as Record<string, unknown>;
+  for (const key of ANALYSIS_KEYS) delete record[key];
+}
+
+const ANALYSIS_KEYS = [
+  'analysisRuns',
+  'analysisSourceFiles',
+  'analysisLabelAssignments',
+  'analysisReferenceConfirmations',
+  'analysisAoiVersions',
+  'analysisSectionReviews',
+  'analysisSessionChoices',
+  'analysisExports',
+] as const;
+
 function stripStimuli(dataset: object): void {
   const record = dataset as Record<string, unknown>;
   delete record.stimulusEditions;
   delete record.referenceImages;
   delete record.spreadSegments;
+  stripAnalysis(dataset);
 }
 
 function tableOf(text: string): CsvTable {
@@ -998,7 +1016,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 8, '1', '2', '3', '4', '5', '6', '7', null, undefined]) {
+    for (const schemaVersion of [0, 9, '1', '2', '3', '4', '5', '6', '7', '8', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1222,6 +1240,7 @@ describe('JSON backup', () => {
     };
     v6.schemaVersion = 6;
     // גרסה 6 לא הכירה את ספריית הגירויים: קובץ שכולל אותה אינו תקין.
+    stripAnalysis(v6.dataset);
     expect(parseBackup(JSON.stringify(v6))).toMatchObject({ ok: false, error: 'invalid_structure' });
     stripStimuli(v6.dataset);
     const older = parseBackup(JSON.stringify(v6));

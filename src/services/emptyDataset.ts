@@ -18,5 +18,13 @@ export function createEmptyDataset(asOf: IsoDate, origin: DataOrigin): StudyData
     stimulusEditions: [],
     referenceImages: [],
     spreadSegments: [],
+    analysisRuns: [],
+    analysisSourceFiles: [],
+    analysisLabelAssignments: [],
+    analysisReferenceConfirmations: [],
+    analysisAoiVersions: [],
+    analysisSectionReviews: [],
+    analysisSessionChoices: [],
+    analysisExports: [],
   };
 }

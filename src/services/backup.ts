@@ -24,11 +24,15 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * (`h3Decisions`, שלב 10C).
  * גרסה 7: ספריית הגירויים – מהדורות, גרסאות של תמונות ייחוס (מטא-נתונים וגיבוב בלבד)
  * ומקטעי ציר הכפולות (שלב 12). התמונות עצמן אינן נכללות בגיבוי לעולם.
+ * גרסה 8: סביבת הניתוח השמורה (שלב 14) – ריצות, קובצי מקור (גיבוב, סוג, גודל ומספר
+ * שורות), שיוכי תוויות (לפי גיבוב), אישורי תמונות ייחוס, גרסאות AOI, החלטות על
+ * מקטעים עם הסכומים המאושרים, בחירות מפגש ורישומי ייצוא. קובצי המבט והסרטונים אינם
+ * נכללים לעולם. גרסה 7 משוחזרת עם סביבת ניתוח ריקה.
  * קבצים בגרסאות 1–6 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
  * ללא מועד התחלה (`null`), הקלטות עד גרסה 4 ממתינות לסיווג, קידודים עד גרסה 5 בלי
  * השדות החדשים (`null`) ובלי הכרעות H3, ועד גרסה 6 בלי ספריית גירויים – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 7;
+export const BACKUP_SCHEMA_VERSION = 8;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -340,11 +344,267 @@ const spreadSegmentSchema = z
   })
   .refine((segment) => segment.endMs > segment.startMs);
 
+// ---------------------------------------------------------------------------
+// סביבת הניתוח (גרסה 8). גיבובים, ספירות וקודים בלבד – לא שם קובץ, כותרת או תווית.
+// ---------------------------------------------------------------------------
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const analysisCode = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/);
+const timeUnit = z.nullable(z.enum(['ms', 'us', 'ns', 's']));
+const decisionFields = { decidedBy: id, decidedAt: instant };
+const count = z.number().int().min(0);
+
+const analysisRunSchema = z.strictObject({
+  id,
+  code: analysisCode,
+  durationUnit: timeUnit,
+  startUnit: timeUnit,
+  metricsUnit: timeUnit,
+  fixationColumns: z.partialRecord(
+    z.enum(['recording_id', 'enrichment_id', 'section_id', 'fixation_id', 'start_time', 'duration', 'aoi_label', 'on_reference']),
+    sha256,
+  ),
+  metricsColumns: z.partialRecord(
+    z.enum(['recording_id', 'enrichment_id', 'section_id', 'aoi_label', 'total_duration']),
+    sha256,
+  ),
+  cdiScoringVerified: z.boolean(),
+  ...decisionFields,
+  archivedOn: z.nullable(isoDate),
+});
+
+const analysisSourceFileSchema = z.strictObject({
+  id,
+  runId: id,
+  sha256,
+  kind: z.enum([
+    'generic_fixations',
+    'generic_aoi_metrics',
+    'pupil_fixations',
+    'pupil_aoi_fixations',
+    'pupil_aoi_metrics',
+    'pupil_sections',
+    'pupil_reference_image',
+  ]),
+  byteSize: z.number().int().min(1),
+  rowCount: z.nullable(count),
+  groupSha256: z.nullable(sha256),
+  ...decisionFields,
+});
+
+const GENERIC_LABEL_VALUES = new Set([
+  'print', 'illustration', 'other_print', 'other_page', 'off_book', 'mapping_missing', 'unknown', 'multiple',
+]);
+const ON_REFERENCE_VALUES = new Set(['yes', 'no', 'missing']);
+const PUPIL_LABEL_VALUES = new Set(['print', 'illustration', 'other_print', 'other_page', 'unknown', 'not_used']);
+const analysisLabelAssignmentSchema = z
+  .strictObject({
+    id,
+    runId: id,
+    kind: z.enum(['generic_aoi_label', 'generic_on_reference', 'pupil_aoi_label']),
+    labelSha256: sha256,
+    assignment: z.nullable(
+      z.enum([
+        'print', 'illustration', 'other_print', 'other_page', 'off_book', 'mapping_missing',
+        'unknown', 'multiple', 'not_used', 'yes', 'no', 'missing',
+      ]),
+    ),
+    ...decisionFields,
+  })
+  .refine(
+    (label) =>
+      label.assignment === null ||
+      (label.kind === 'generic_aoi_label' && GENERIC_LABEL_VALUES.has(label.assignment)) ||
+      (label.kind === 'generic_on_reference' && ON_REFERENCE_VALUES.has(label.assignment)) ||
+      (label.kind === 'pupil_aoi_label' && PUPIL_LABEL_VALUES.has(label.assignment)),
+  );
+
+const analysisReferenceConfirmationSchema = z
+  .strictObject({
+    id,
+    runId: id,
+    groupSha256: sha256,
+    referenceImageId: z.nullable(id),
+    basis: z.nullable(z.enum(['hash_match', 'manual'])),
+    exportImageSha256: z.nullable(sha256),
+    ...decisionFields,
+  })
+  .refine((confirmation) => (confirmation.referenceImageId === null) === (confirmation.basis === null));
+
+const analysisAoiVersionSchema = z.strictObject({
+  id,
+  referenceImageId: id,
+  code: analysisCode,
+  ...decisionFields,
+});
+
+const categoryTotal = z.strictObject({ ms: z.number().min(0).max(1e13), count });
+const analysisSectionReviewSchema = z
+  .strictObject({
+    id,
+    runId: id,
+    sectionSha256: sha256,
+    logicalSha256: sha256,
+    origin: z.enum(['generic', 'pupil_native']),
+    groupSha256: z.nullable(sha256),
+    recordingId: id,
+    sessionId: id,
+    conditionId: z.nullable(id),
+    printedLanguage: z.nullable(printedLanguage),
+    decision: z.enum(['approved', 'rejected', 'withdrawn']),
+    reason: z.nullable(
+      z.enum([
+        'repeated_run',
+        'overlapping_sections',
+        'mapping_quality',
+        'wrong_recording',
+        'wrong_reference',
+        'protocol_deviation',
+        'not_in_analysis',
+        'other',
+      ]),
+    ),
+    referenceImageId: z.nullable(id),
+    aoiVersionId: z.nullable(id),
+    sourceFileSha256s: z.array(sha256).min(1).max(20),
+    labelSha256s: z.array(sha256).max(500),
+    contextSha256: sha256,
+    configurationSha256: sha256,
+    dataSha256: sha256,
+    rowCount: count,
+    quarantinedRowCount: count,
+    totals: z.strictObject({
+      print: categoryTotal,
+      illustration: categoryTotal,
+      other_print: categoryTotal,
+      other_page: categoryTotal,
+      off_book: categoryTotal,
+      mapping_missing: categoryTotal,
+      unknown: categoryTotal,
+    }),
+    flags: z.array(
+      z.enum([
+        'classification_not_verified',
+        'quality_review_not_approved',
+        'condition_type_differs',
+        'superseded_reference',
+        'rows_quarantined',
+        'reconciliation_mismatch',
+        'reconciliation_incomplete',
+        'unknown_gaze',
+        'reference_hash_differs',
+      ]),
+    ),
+    quarantineReasons: z.array(
+      z.enum([
+        'malformed_row',
+        'missing_key',
+        'invalid_duration',
+        'invalid_start',
+        'label_not_assigned',
+        'on_reference_not_assigned',
+        'label_conflicts_with_mapping',
+        'multiple_labels',
+        'duplicate_fixation_row',
+        'invalid_timestamps',
+        'duration_inconsistent_with_timestamps',
+        'unrecognized_mapping_value',
+        'inconsistent_mapping',
+        'aoi_conflicts_with_mapping',
+        'ambiguous_assignment',
+        'inconsistent_duration',
+      ]),
+    ),
+    ...decisionFields,
+  })
+  .refine((review) => (review.origin === 'generic') === (review.groupSha256 === null))
+  .refine((review) => review.quarantinedRowCount <= review.rowCount)
+  .refine((review) =>
+    review.decision === 'approved'
+      ? review.reason === null &&
+        review.conditionId !== null &&
+        review.referenceImageId !== null &&
+        review.aoiVersionId !== null
+      : review.decision === 'rejected'
+        ? review.reason !== null
+        : review.reason === null,
+  );
+
+const analysisSessionChoiceSchema = z.strictObject({
+  id,
+  runId: id,
+  childId: id,
+  sessionId: z.nullable(id),
+  ...decisionFields,
+});
+
+const analysisExportSchema = z.strictObject({
+  id,
+  runId: id,
+  analysisStateSha256: sha256,
+  specVersion: z.literal('daniel-test-analysis-1'),
+  files: z
+    .array(
+      z.strictObject({
+        name: z.enum([
+          'H1_Paired_T_Test.csv',
+          'H2_Multiple_Regression.csv',
+          'H3_Binomial_Test.csv',
+          'Daniel_Test_Master.csv',
+          'Exclusions.csv',
+          'Data_Dictionary.csv',
+          'Recording_Metrics.csv',
+          'Spread_Metrics.csv',
+          'Analysis_Manifest.json',
+        ]),
+        sha256,
+        rowCount: count,
+      }),
+    )
+    .min(1)
+    .max(9),
+  warnings: z.array(z.strictObject({ code: z.string().regex(/^[a-z0-9_]{1,64}$/), count: z.number().int().min(1) })).max(100),
+  childCount: count,
+  h1Count: count,
+  h2Count: count,
+  h3Count: count,
+  exportedBy: id,
+  exportedAt: instant,
+});
+
+const analysisFields = {
+  analysisRuns: z.array(analysisRunSchema),
+  analysisSourceFiles: z.array(analysisSourceFileSchema),
+  analysisLabelAssignments: z.array(analysisLabelAssignmentSchema),
+  analysisReferenceConfirmations: z.array(analysisReferenceConfirmationSchema),
+  analysisAoiVersions: z.array(analysisAoiVersionSchema),
+  analysisSectionReviews: z.array(analysisSectionReviewSchema),
+  analysisSessionChoices: z.array(analysisSessionChoiceSchema),
+  analysisExports: z.array(analysisExportSchema),
+};
+
+/** גרסאות 1–7 אינן כוללות סביבת ניתוח: בשחזור הרשימות ריקות. */
+function withoutAnalysis<T extends object>(dataset: T) {
+  return {
+    ...dataset,
+    analysisRuns: [] as [],
+    analysisSourceFiles: [] as [],
+    analysisLabelAssignments: [] as [],
+    analysisReferenceConfirmations: [] as [],
+    analysisAoiVersions: [] as [],
+    analysisSectionReviews: [] as [],
+    analysisSessionChoices: [] as [],
+    analysisExports: [] as [],
+  };
+}
+
 /** גרסאות 1–6 אינן כוללות ספריית גירויים: בשחזור הרשימות ריקות. */
-function withoutStimuli<T extends object>(
-  dataset: T,
-): T & { stimulusEditions: []; referenceImages: []; spreadSegments: [] } {
-  return { ...dataset, stimulusEditions: [], referenceImages: [], spreadSegments: [] };
+function withoutStimuli<T extends object>(dataset: T) {
+  return withoutAnalysis({
+    ...dataset,
+    stimulusEditions: [] as [],
+    referenceImages: [] as [],
+    spreadSegments: [] as [],
+  });
 }
 
 /** גרסאות 1–3 אינן כוללות קידודי דפדוף: בשחזור הרשימה ריקה. */
@@ -366,7 +626,22 @@ const datasetSchema = z.strictObject({
   stimulusEditions: z.array(stimulusEditionSchema),
   referenceImages: z.array(referenceImageSchema),
   spreadSegments: z.array(spreadSegmentSchema),
+  ...analysisFields,
 }) satisfies z.ZodType<StudyDataset, unknown>;
+
+/** גרסה 7: ללא סביבת ניתוח. */
+const datasetSchemaV7 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchema),
+    tasks: z.array(linkedTaskSchema),
+    pageTurnCodings: z.array(pageTurnCodingSchema),
+    h3Decisions: z.array(h3DecisionSchema),
+    stimulusEditions: z.array(stimulusEditionSchema),
+    referenceImages: z.array(referenceImageSchema),
+    spreadSegments: z.array(spreadSegmentSchema),
+  })
+  .transform(withoutAnalysis) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 6: ללא ספריית גירויים. */
 const datasetSchemaV6 = z
@@ -438,6 +713,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV7 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(7),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV7,
 });
 
 const backupSchemaV6 = z.strictObject({
@@ -549,6 +831,7 @@ export function parseBackup(text: string): BackupParseResult {
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
   const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
     [BACKUP_SCHEMA_VERSION, backupSchema],
+    [7, backupSchemaV7],
     [6, backupSchemaV6],
     [5, backupSchemaV5],
     [4, backupSchemaV4],

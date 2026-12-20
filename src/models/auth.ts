@@ -36,6 +36,11 @@ export interface StudyRecord {
   dataOrigin: DataOrigin;
   /** מחקר בארכיון הוא לקריאה בלבד. */
   isArchived: boolean;
+  /**
+   * מתג ייצוא הניתוח המחקרי (מיגרציה 0012). כבוי כברירת מחדל, ומשתנה רק ידנית על
+   * ידי הצוות ב-SQL Editor; ממשק ה-API אינו משנה אותו.
+   */
+  analysisExportsEnabled: boolean;
 }
 
 /** המחקר שהמשתמש מורשה לעבוד בו, וההרשאה שלו בו. */
@@ -47,6 +52,8 @@ export interface AuthorizedStudy {
   researcherCode: string | null;
   dataOrigin: DataOrigin;
   isArchived: boolean;
+  /** ייצוא ניתוח מחקרי מופעל במחקר (המתג שבמסד). */
+  analysisExportsEnabled: boolean;
 }
 
 /** הסיבה לכך שמשתמש מחובר אינו מורשה לגשת למחקר. */

@@ -16,7 +16,7 @@ function membership(id: string, overrides: Partial<StudyMembership> = {}): Study
 }
 
 function study(id: string, name: string): StudyRecord {
-  return { id, name, dataOrigin: 'synthetic', isArchived: false };
+  return { id, name, dataOrigin: 'synthetic', isArchived: false, analysisExportsEnabled: false };
 }
 
 describe('resolveStudyAccess', () => {
@@ -32,6 +32,7 @@ describe('resolveStudyAccess', () => {
         researcherCode: 'RA-01',
         dataOrigin: 'synthetic',
         isArchived: false,
+        analysisExportsEnabled: false,
       },
     });
   });

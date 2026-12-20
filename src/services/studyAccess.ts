@@ -34,6 +34,7 @@ export function resolveStudyAccess(
       researcherCode: membership.researcherCode,
       dataOrigin: study.dataOrigin,
       isArchived: study.isArchived,
+      analysisExportsEnabled: study.analysisExportsEnabled,
     });
   }
 

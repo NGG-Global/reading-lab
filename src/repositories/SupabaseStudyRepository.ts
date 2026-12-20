@@ -145,7 +145,7 @@ export function classifySaveError(error: DataApiErrorLike, status: number): Writ
 function recordIdOf(error: DataApiErrorLike): string | null {
   const details = (error as { details?: unknown }).details;
   if (typeof details !== 'string') return null;
-  const match = /^[a-z]+:([0-9a-f-]{36})$/.exec(details);
+  const match = /^[a-z_]+:([0-9a-f-]{36})$/.exec(details);
   return match?.[1] ?? null;
 }
 
@@ -399,6 +399,14 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       stimulusEditions,
       referenceImages,
       spreadSegments,
+      analysisRuns,
+      analysisSourceFiles,
+      analysisLabelAssignments,
+      analysisReferenceConfirmations,
+      analysisAoiVersions,
+      analysisSectionReviews,
+      analysisSessionChoices,
+      analysisExports,
     ] = await Promise.all([
         studyResult,
         table('study_members', COLUMNS.studyMembers),
@@ -414,6 +422,14 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('stimulus_editions', COLUMNS.stimulusEditions),
         table('reference_images', COLUMNS.referenceImages),
         table('spread_segments', COLUMNS.spreadSegments),
+        table('analysis_runs', COLUMNS.analysisRuns),
+        table('analysis_source_files', COLUMNS.analysisSourceFiles),
+        table('analysis_label_assignments', COLUMNS.analysisLabelAssignments),
+        table('analysis_reference_confirmations', COLUMNS.analysisReferenceConfirmations),
+        table('analysis_aoi_versions', COLUMNS.analysisAoiVersions),
+        table('analysis_section_reviews', COLUMNS.analysisSectionReviews),
+        table('analysis_session_choices', COLUMNS.analysisSessionChoices),
+        table('analysis_exports', COLUMNS.analysisExports),
       ]);
 
     if (study.error) throw classifyDataApiError(study.error, study.status);
@@ -441,6 +457,17 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         stimulus_editions: byId(stimulusEditions, 'stimulus_editions'),
         reference_images: byId(referenceImages, 'reference_images'),
         spread_segments: byId(spreadSegments, 'spread_segments'),
+        analysis_runs: byId(analysisRuns, 'analysis_runs'),
+        analysis_source_files: byId(analysisSourceFiles, 'analysis_source_files'),
+        analysis_label_assignments: byId(analysisLabelAssignments, 'analysis_label_assignments'),
+        analysis_reference_confirmations: byId(
+          analysisReferenceConfirmations,
+          'analysis_reference_confirmations',
+        ),
+        analysis_aoi_versions: byId(analysisAoiVersions, 'analysis_aoi_versions'),
+        analysis_section_reviews: byId(analysisSectionReviews, 'analysis_section_reviews'),
+        analysis_session_choices: byId(analysisSessionChoices, 'analysis_session_choices'),
+        analysis_exports: byId(analysisExports, 'analysis_exports'),
       },
     };
     this.applyCache(cache);
@@ -464,6 +491,14 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         stimulusEditions: [...cache.tables.stimulus_editions.values()],
         referenceImages: [...cache.tables.reference_images.values()],
         spreadSegments: [...cache.tables.spread_segments.values()],
+        analysisRuns: [...cache.tables.analysis_runs.values()],
+        analysisSourceFiles: [...cache.tables.analysis_source_files.values()],
+        analysisLabelAssignments: [...cache.tables.analysis_label_assignments.values()],
+        analysisReferenceConfirmations: [...cache.tables.analysis_reference_confirmations.values()],
+        analysisAoiVersions: [...cache.tables.analysis_aoi_versions.values()],
+        analysisSectionReviews: [...cache.tables.analysis_section_reviews.values()],
+        analysisSessionChoices: [...cache.tables.analysis_session_choices.values()],
+        analysisExports: [...cache.tables.analysis_exports.values()],
       },
       this.today(),
     );
@@ -575,6 +610,14 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('stimulus_editions', 'id', affected.stimulusEditions),
       select('reference_images', 'id', affected.referenceImages),
       select('spread_segments', 'id', affected.spreadSegments),
+      select('analysis_runs', 'id', affected.analysisRuns),
+      select('analysis_source_files', 'id', affected.analysisSourceFiles),
+      select('analysis_aoi_versions', 'id', affected.analysisAoiVersions),
+      select('analysis_label_assignments', 'id', affected.analysisLabelAssignments),
+      select('analysis_reference_confirmations', 'id', affected.analysisReferenceConfirmations),
+      select('analysis_section_reviews', 'id', affected.analysisSectionReviews),
+      select('analysis_session_choices', 'id', affected.analysisSessionChoices),
+      select('analysis_exports', 'id', affected.analysisExports),
     ];
     const results = await Promise.all(requests);
     const cache = this.cache;

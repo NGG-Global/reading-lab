@@ -5,7 +5,8 @@ import type { StudyDataset } from '../models';
  * השאלונים, קידודי הדפדוף, הכרעות H3 ומקטעי ציר הכפולות שלהן. משמש לחישוב מדדי
  * הסיכום; הנתונים המקוריים אינם משתנים. קידוד, הכרעה או מקטע שהועברו לארכיון בעצמם
  * נשארים: הם מסוננים במקום שבו הם נספרים. ספריית הגירויים אינה שייכת לנבדק/ת ואינה
- * מסוננת כאן.
+ * מסוננת כאן. בריצות הניתוח (שלב 14) מסוננות החלטות על מקטעים של הקלטות שסוננו
+ * ובחירות מפגש של ילדים בארכיון; הריצות עצמן נשארות.
  */
 export function excludeArchived(dataset: StudyDataset): StudyDataset {
   const archivedIds = new Set(
@@ -35,5 +36,11 @@ export function excludeArchived(dataset: StudyDataset): StudyDataset {
     ),
     h3Decisions: dataset.h3Decisions.filter((decision) => !archivedIds.has(decision.childId)),
     spreadSegments: dataset.spreadSegments.filter((segment) => recordingIds.has(segment.recordingId)),
+    analysisSectionReviews: dataset.analysisSectionReviews.filter((review) =>
+      recordingIds.has(review.recordingId),
+    ),
+    analysisSessionChoices: dataset.analysisSessionChoices.filter(
+      (choice) => !archivedIds.has(choice.childId),
+    ),
   };
 }

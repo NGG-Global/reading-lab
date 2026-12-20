@@ -47,7 +47,7 @@ type Tables = Record<string, Row[]>;
 function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
   const inStudy = { study_id: STUDY_ID, archived_at: null, version: 1 };
   return {
-    studies: [{ id: STUDY_ID, name: 'מחקר סינתטי', data_origin: 'synthetic', archived_at: null }],
+    studies: [{ id: STUDY_ID, name: 'מחקר סינתטי', data_origin: 'synthetic', archived_at: null, analysis_exports_enabled: false }],
     study_members: [
       { id: MEMBERSHIP_ID, study_id: STUDY_ID, user_id: 'user-1', role, status: 'active', researcher_code: 'RA-01' },
       { id: 'member-02', study_id: STUDY_ID, user_id: 'user-2', role: 'researcher', status: 'active', researcher_code: 'RA-02' },
@@ -83,6 +83,14 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     stimulus_editions: [],
     reference_images: [],
     spread_segments: [],
+    analysis_runs: [] as Row[],
+    analysis_source_files: [] as Row[],
+    analysis_label_assignments: [] as Row[],
+    analysis_reference_confirmations: [] as Row[],
+    analysis_aoi_versions: [] as Row[],
+    analysis_section_reviews: [] as Row[],
+    analysis_session_choices: [] as Row[],
+    analysis_exports: [] as Row[],
   };
 }
 
@@ -98,6 +106,14 @@ const TABLE_OF: Record<string, string> = {
   stimulus_edition: 'stimulus_editions',
   reference_image: 'reference_images',
   spread_segment: 'spread_segments',
+  analysis_run: 'analysis_runs',
+  analysis_source_file: 'analysis_source_files',
+  analysis_label_assignment: 'analysis_label_assignments',
+  analysis_reference_confirmation: 'analysis_reference_confirmations',
+  analysis_aoi_version: 'analysis_aoi_versions',
+  analysis_section_review: 'analysis_section_reviews',
+  analysis_session_choice: 'analysis_session_choices',
+  analysis_export: 'analysis_exports',
 };
 
 /** מועד השרת: כמו מיגרציה 0010, זמן הסקירה וזמן ההכרעה נקבעים בשרת ואינם נשלחים. */
@@ -106,6 +122,14 @@ const SERVER_TIME_COLUMN: Record<string, string> = {
   page_turn_coding: 'reviewed_at',
   h3_decision: 'decided_at',
   spread_segment: 'reviewed_at',
+  analysis_run: 'decided_at',
+  analysis_source_file: 'decided_at',
+  analysis_label_assignment: 'decided_at',
+  analysis_reference_confirmation: 'decided_at',
+  analysis_aoi_version: 'decided_at',
+  analysis_section_review: 'decided_at',
+  analysis_session_choice: 'decided_at',
+  analysis_export: 'exported_at',
 };
 
 /** ערכים שהשרת קובע ואינם נשלחים: ציר הזמן של מקטע קבוע (מיגרציה 0011). */

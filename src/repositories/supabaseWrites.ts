@@ -1,4 +1,10 @@
 import type {
+  AnalysisAoiVersion,
+  AnalysisExportRecord,
+  AnalysisReferenceConfirmation,
+  AnalysisRun,
+  AnalysisSectionReview,
+  AnalysisSourceFile,
   ExperimentalCondition,
   H3Decision,
   PageTurnCoding,
@@ -25,19 +31,29 @@ import { WriteError } from './WriteError';
 /**
  * שם הישות כפי שהפונקציה במסד מכירה אותו. קידוד דפדוף נקרא במסד `page_turn_coding`
  * (מיגרציה 0008), הכרעת H3 `h3_decision` (מיגרציה 0010), וישויות ספריית הגירויים
- * `stimulus_edition`, `reference_image` ו-`spread_segment` (מיגרציה 0011); שאר השמות
- * זהים לשמות במודל.
+ * `stimulus_edition`, `reference_image` ו-`spread_segment` (מיגרציה 0011), וישויות
+ * סביבת הניתוח `analysis_*` (מיגרציה 0012); שאר השמות זהים לשמות במודל.
  */
 export type RpcEntity =
-  | Exclude<
-      WriteOperation['entity'],
-      'pageTurnCoding' | 'h3Decision' | 'stimulusEdition' | 'referenceImage' | 'spreadSegment'
-    >
+  | 'participant'
+  | 'session'
+  | 'condition'
+  | 'recording'
+  | 'questionnaire'
+  | 'task'
   | 'page_turn_coding'
   | 'h3_decision'
   | 'stimulus_edition'
   | 'reference_image'
-  | 'spread_segment';
+  | 'spread_segment'
+  | 'analysis_run'
+  | 'analysis_source_file'
+  | 'analysis_aoi_version'
+  | 'analysis_label_assignment'
+  | 'analysis_reference_confirmation'
+  | 'analysis_section_review'
+  | 'analysis_session_choice'
+  | 'analysis_export';
 
 /** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
 export interface RpcOperation {
@@ -67,6 +83,14 @@ export interface RpcChangeSet {
     stimulusEditions: string[];
     referenceImages: string[];
     spreadSegments: string[];
+    analysisRuns: string[];
+    analysisSourceFiles: string[];
+    analysisAoiVersions: string[];
+    analysisLabelAssignments: string[];
+    analysisReferenceConfirmations: string[];
+    analysisSectionReviews: string[];
+    analysisSessionChoices: string[];
+    analysisExports: string[];
   };
 }
 
@@ -265,6 +289,100 @@ export function buildRpcChangeSet(
     };
   };
 
+  // סביבת הניתוח (מיגרציה 0012). מועד ההחלטה (`decided_at`) נקבע בשרת ואינו נשלח;
+  // המסד דוחה מחליט/ה שאינו/ה המשתמש/ת המחובר/ת. נשלחים גיבובים, ספירות וסכומים
+  // בלבד – לא שם קובץ, כותרת עמודה, תווית או טקסט חופשי.
+  const decider = (code: string): string => {
+    const memberId = researcher(code);
+    if (memberId === null) throw new WriteError('unknown_reference', null, 'A decision without a decider');
+    return memberId;
+  };
+  const analysisRunValues = (record: AnalysisRun) => ({
+    duration_unit: record.durationUnit,
+    start_unit: record.startUnit,
+    metrics_unit: record.metricsUnit,
+    fixation_columns: { ...record.fixationColumns },
+    metrics_columns: { ...record.metricsColumns },
+    cdi_scoring_verified: record.cdiScoringVerified,
+    decided_by_member_id: decider(record.decidedBy),
+  });
+  const analysisSourceFileValues = (record: AnalysisSourceFile) => ({
+    run_id: ref(record.runId),
+    sha256: record.sha256,
+    file_kind: record.kind,
+    byte_size: record.byteSize,
+    row_count: record.rowCount,
+    group_sha256: record.groupSha256,
+    decided_by_member_id: decider(record.decidedBy),
+  });
+  const analysisAoiVersionValues = (record: AnalysisAoiVersion) => ({
+    reference_image_id: ref(record.referenceImageId),
+    code: record.code,
+    decided_by_member_id: decider(record.decidedBy),
+  });
+  const analysisReferenceConfirmationValues = (record: AnalysisReferenceConfirmation) => ({
+    reference_image_id: optionalRef(record.referenceImageId),
+    basis: record.basis,
+    export_image_sha256: record.exportImageSha256,
+    decided_by_member_id: decider(record.decidedBy),
+  });
+  const analysisSectionReviewValues = (record: AnalysisSectionReview) => ({
+    session_id: ref(record.sessionId),
+    condition_id: optionalRef(record.conditionId),
+    printed_language: record.printedLanguage,
+    decision: record.decision,
+    reason_code: record.reason,
+    reference_image_id: optionalRef(record.referenceImageId),
+    aoi_version_id: optionalRef(record.aoiVersionId),
+    source_file_sha256s: [...record.sourceFileSha256s],
+    label_sha256s: [...record.labelSha256s],
+    context_sha256: record.contextSha256,
+    configuration_sha256: record.configurationSha256,
+    data_sha256: record.dataSha256,
+    row_count: record.rowCount,
+    quarantined_row_count: record.quarantinedRowCount,
+    print_ms: record.totals.print.ms,
+    print_count: record.totals.print.count,
+    illustration_ms: record.totals.illustration.ms,
+    illustration_count: record.totals.illustration.count,
+    other_print_ms: record.totals.other_print.ms,
+    other_print_count: record.totals.other_print.count,
+    other_page_ms: record.totals.other_page.ms,
+    other_page_count: record.totals.other_page.count,
+    off_book_ms: record.totals.off_book.ms,
+    off_book_count: record.totals.off_book.count,
+    mapping_missing_ms: record.totals.mapping_missing.ms,
+    mapping_missing_count: record.totals.mapping_missing.count,
+    unknown_ms: record.totals.unknown.ms,
+    unknown_count: record.totals.unknown.count,
+    flag_codes: [...record.flags],
+    quarantine_codes: [...record.quarantineReasons],
+    decided_by_member_id: decider(record.decidedBy),
+  });
+  // מועד הייצוא (`exported_at`) נקבע בשרת. רק גיבובים, ספירות וקודים.
+  const analysisExportValues = (record: AnalysisExportRecord) => {
+    const exporter = researcher(record.exportedBy);
+    if (exporter === null) throw new WriteError('unknown_reference', null, 'An export without an exporter');
+    return {
+      run_id: ref(record.runId),
+      analysis_state_sha256: record.analysisStateSha256,
+      spec_version: record.specVersion,
+      file_names: record.files.map((file) => file.name),
+      file_sha256s: record.files.map((file) => file.sha256),
+      file_row_counts: record.files.map((file) => file.rowCount),
+      warning_codes: record.warnings.map((warning) => warning.code),
+      warning_counts: record.warnings.map((warning) => warning.count),
+      child_count: record.childCount,
+      h1_count: record.h1Count,
+      h2_count: record.h2Count,
+      h3_count: record.h3Count,
+      exported_by_member_id: exporter,
+    };
+  };
+  const createOnly = (isCreate: boolean, id: string) => {
+    if (!isCreate) throw new WriteError('invalid', id, 'This analysis record is never updated');
+  };
+
   const affected: RpcChangeSet['affected'] = {
     participants: [],
     sessions: [],
@@ -278,6 +396,14 @@ export function buildRpcChangeSet(
     stimulusEditions: [],
     referenceImages: [],
     spreadSegments: [],
+    analysisRuns: [],
+    analysisSourceFiles: [],
+    analysisAoiVersions: [],
+    analysisLabelAssignments: [],
+    analysisReferenceConfirmations: [],
+    analysisSectionReviews: [],
+    analysisSessionChoices: [],
+    analysisExports: [],
   };
 
   const rpcOperations = operations.map((operation): RpcOperation => {
@@ -406,6 +532,86 @@ export function buildRpcChangeSet(
         }
         affected.spreadSegments.push(target.id);
         return { entity: 'spread_segment', ...target, values };
+      }
+      case 'analysisRun': {
+        const values: Record<string, unknown> = analysisRunValues(operation.record);
+        if (isCreate) {
+          values.code = operation.record.code;
+        } else {
+          values.archived = operation.record.archivedOn !== null;
+        }
+        affected.analysisRuns.push(target.id);
+        return { entity: 'analysis_run', ...target, values };
+      }
+      case 'analysisSourceFile': {
+        createOnly(isCreate, operation.record.id);
+        affected.analysisSourceFiles.push(target.id);
+        return {
+          entity: 'analysis_source_file',
+          ...target,
+          values: analysisSourceFileValues(operation.record),
+        };
+      }
+      case 'analysisAoiVersion': {
+        createOnly(isCreate, operation.record.id);
+        affected.analysisAoiVersions.push(target.id);
+        return {
+          entity: 'analysis_aoi_version',
+          ...target,
+          values: analysisAoiVersionValues(operation.record),
+        };
+      }
+      case 'analysisLabelAssignment': {
+        const values: Record<string, unknown> = {
+          assignment: operation.record.assignment,
+          decided_by_member_id: decider(operation.record.decidedBy),
+        };
+        if (isCreate) {
+          values.run_id = ref(operation.record.runId);
+          values.label_kind = operation.record.kind;
+          values.label_sha256 = operation.record.labelSha256;
+        }
+        affected.analysisLabelAssignments.push(target.id);
+        return { entity: 'analysis_label_assignment', ...target, values };
+      }
+      case 'analysisReferenceConfirmation': {
+        const values: Record<string, unknown> = analysisReferenceConfirmationValues(operation.record);
+        if (isCreate) {
+          values.run_id = ref(operation.record.runId);
+          values.group_sha256 = operation.record.groupSha256;
+        }
+        affected.analysisReferenceConfirmations.push(target.id);
+        return { entity: 'analysis_reference_confirmation', ...target, values };
+      }
+      case 'analysisSectionReview': {
+        const values: Record<string, unknown> = analysisSectionReviewValues(operation.record);
+        if (isCreate) {
+          values.run_id = ref(operation.record.runId);
+          values.section_sha256 = operation.record.sectionSha256;
+          values.logical_sha256 = operation.record.logicalSha256;
+          values.origin = operation.record.origin;
+          values.group_sha256 = operation.record.groupSha256;
+          values.recording_id = ref(operation.record.recordingId);
+        }
+        affected.analysisSectionReviews.push(target.id);
+        return { entity: 'analysis_section_review', ...target, values };
+      }
+      case 'analysisSessionChoice': {
+        const values: Record<string, unknown> = {
+          session_id: optionalRef(operation.record.sessionId),
+          decided_by_member_id: decider(operation.record.decidedBy),
+        };
+        if (isCreate) {
+          values.run_id = ref(operation.record.runId);
+          values.participant_id = ref(operation.record.childId);
+        }
+        affected.analysisSessionChoices.push(target.id);
+        return { entity: 'analysis_session_choice', ...target, values };
+      }
+      case 'analysisExport': {
+        createOnly(isCreate, operation.record.id);
+        affected.analysisExports.push(target.id);
+        return { entity: 'analysis_export', ...target, values: analysisExportValues(operation.record) };
       }
     }
   });

@@ -1282,6 +1282,15 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
         supersededRevision: DEMO_SCENARIOS.spreadSupersededRevision,
       },
     ),
+    // סביבת הניתוח נבנית בעמוד "הכנה לניתוח" מקובצי ההדגמה; היא מתחילה ריקה.
+    analysisRuns: [],
+    analysisSourceFiles: [],
+    analysisLabelAssignments: [],
+    analysisReferenceConfirmations: [],
+    analysisAoiVersions: [],
+    analysisSectionReviews: [],
+    analysisSessionChoices: [],
+    analysisExports: [],
   };
   return {
     ...dataset,

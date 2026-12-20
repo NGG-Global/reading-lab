@@ -35,7 +35,22 @@ const LIST_OF = {
   stimulusEdition: 'stimulusEditions',
   referenceImage: 'referenceImages',
   spreadSegment: 'spreadSegments',
+  analysisRun: 'analysisRuns',
+  analysisSourceFile: 'analysisSourceFiles',
+  analysisLabelAssignment: 'analysisLabelAssignments',
+  analysisReferenceConfirmation: 'analysisReferenceConfirmations',
+  analysisAoiVersion: 'analysisAoiVersions',
+  analysisSectionReview: 'analysisSectionReviews',
+  analysisSessionChoice: 'analysisSessionChoices',
+  analysisExport: 'analysisExports',
 } as const satisfies Record<WriteEntity, keyof DatasetChanges & keyof StudyDataset>;
+
+/** רשומות שנוצרות בלבד, כמו במסד הנתונים (מיגרציה 0012). */
+const IMMUTABLE_ENTITIES: ReadonlySet<WriteEntity> = new Set([
+  'analysisSourceFile',
+  'analysisAoiVersion',
+  'analysisExport',
+]);
 
 /** שמות השדות שערכם השתנה בין שתי גרסאות של רשומה (ללא הערכים עצמם). */
 function changedFields(before: object | undefined, after: object): string[] {
@@ -61,6 +76,14 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.stimulusEditions,
     ...dataset.referenceImages,
     ...dataset.spreadSegments,
+    ...dataset.analysisRuns,
+    ...dataset.analysisSourceFiles,
+    ...dataset.analysisLabelAssignments,
+    ...dataset.analysisReferenceConfirmations,
+    ...dataset.analysisAoiVersions,
+    ...dataset.analysisSectionReviews,
+    ...dataset.analysisSessionChoices,
+    ...dataset.analysisExports,
   ].map((record) => record.id);
 }
 
@@ -154,6 +177,10 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
         // גרסה של תמונת ייחוס אינה משתנה לאחר השמירה, כמו במסד הנתונים (מיגרציה 0011).
         if (operation.kind === 'update' && operation.entity === 'referenceImage') {
           return Promise.reject(new WriteError('invalid', operation.record.id));
+        }
+        // קובץ מקור רשום, גרסת AOI ורישום ייצוא אינם משתנים (מיגרציה 0012).
+        if (operation.kind === 'update' && IMMUTABLE_ENTITIES.has(operation.entity)) {
+          return Promise.reject(new WriteError('forbidden', operation.record.id));
         }
         const id = operation.kind === 'archive' ? operation.id : operation.record.id;
         const current = this.versions.get(id);

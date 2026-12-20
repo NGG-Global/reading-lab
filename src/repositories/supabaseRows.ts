@@ -1,11 +1,32 @@
 import { z } from 'zod';
 import type {
+  AnalysisAoiVersion,
+  AnalysisCategoryTotal,
+  AnalysisExportFileName,
+  AnalysisExportRecord,
+  AnalysisLabelAssignment,
+  AnalysisLabelKind,
+  AnalysisLabelValue,
+  AnalysisReferenceConfirmation,
+  AnalysisRejectionReason,
+  AnalysisRun,
+  AnalysisSectionDecision,
+  AnalysisSectionReview,
+  AnalysisSessionChoice,
+  AnalysisSourceFile,
+  AnalysisSourceFileKind,
   AoiAnnotationStatus,
+  AoiMetricsField,
   ClassificationStatus,
   ConditionType,
   CounterbalancingOrder,
   DataOrigin,
   ExperimentalCondition,
+  FixationField,
+  FixationQuarantineReason,
+  GazeCategory,
+  GazeSectionFlag,
+  GazeTimeUnit,
   InterruptionReason,
   IsoDate,
   MappingStatus,
@@ -187,6 +208,109 @@ const h3Reason = vocabulary<H3DecisionReason>({
 
 const referenceImageKind = vocabulary<ReferenceImageKind>({ cover: true, title: true, spread: true });
 
+// סביבת הניתוח (מיגרציה 0012).
+const timeUnit = vocabulary<GazeTimeUnit>({ ms: true, us: true, ns: true, s: true });
+const sourceFileKind = vocabulary<AnalysisSourceFileKind>({
+  generic_fixations: true,
+  generic_aoi_metrics: true,
+  pupil_fixations: true,
+  pupil_aoi_fixations: true,
+  pupil_aoi_metrics: true,
+  pupil_sections: true,
+  pupil_reference_image: true,
+});
+const labelKind = vocabulary<AnalysisLabelKind>({
+  generic_aoi_label: true,
+  generic_on_reference: true,
+  pupil_aoi_label: true,
+});
+const labelValue = vocabulary<AnalysisLabelValue>({
+  print: true,
+  illustration: true,
+  other_print: true,
+  other_page: true,
+  off_book: true,
+  mapping_missing: true,
+  unknown: true,
+  multiple: true,
+  not_used: true,
+  yes: true,
+  no: true,
+  missing: true,
+});
+const sectionDecision = vocabulary<AnalysisSectionDecision>({
+  approved: true,
+  rejected: true,
+  withdrawn: true,
+});
+const rejectionReason = vocabulary<AnalysisRejectionReason>({
+  repeated_run: true,
+  overlapping_sections: true,
+  mapping_quality: true,
+  wrong_recording: true,
+  wrong_reference: true,
+  protocol_deviation: true,
+  not_in_analysis: true,
+  other: true,
+});
+const sectionFlag = vocabulary<GazeSectionFlag>({
+  classification_not_verified: true,
+  quality_review_not_approved: true,
+  condition_type_differs: true,
+  superseded_reference: true,
+  rows_quarantined: true,
+  reconciliation_mismatch: true,
+  reconciliation_incomplete: true,
+  unknown_gaze: true,
+  reference_hash_differs: true,
+});
+const quarantineReason = vocabulary<FixationQuarantineReason>({
+  malformed_row: true,
+  missing_key: true,
+  invalid_duration: true,
+  invalid_start: true,
+  label_not_assigned: true,
+  on_reference_not_assigned: true,
+  label_conflicts_with_mapping: true,
+  multiple_labels: true,
+  duplicate_fixation_row: true,
+  invalid_timestamps: true,
+  duration_inconsistent_with_timestamps: true,
+  unrecognized_mapping_value: true,
+  inconsistent_mapping: true,
+  aoi_conflicts_with_mapping: true,
+  ambiguous_assignment: true,
+  inconsistent_duration: true,
+});
+const exportFileName = vocabulary<AnalysisExportFileName>({
+  'H1_Paired_T_Test.csv': true,
+  'H2_Multiple_Regression.csv': true,
+  'H3_Binomial_Test.csv': true,
+  'Daniel_Test_Master.csv': true,
+  'Exclusions.csv': true,
+  'Data_Dictionary.csv': true,
+  'Recording_Metrics.csv': true,
+  'Spread_Metrics.csv': true,
+  'Analysis_Manifest.json': true,
+});
+const FIXATION_FIELDS: Record<FixationField, true> = {
+  recording_id: true,
+  enrichment_id: true,
+  section_id: true,
+  fixation_id: true,
+  start_time: true,
+  duration: true,
+  aoi_label: true,
+  on_reference: true,
+};
+const METRICS_FIELDS: Record<AoiMetricsField, true> = {
+  recording_id: true,
+  enrichment_id: true,
+  section_id: true,
+  aoi_label: true,
+  total_duration: true,
+};
+
 const id = z.string().min(1);
 const version = z.number().int().positive();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -203,6 +327,18 @@ const nullableNumber = z
     }
     return number;
   });
+
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** מיפוי עמודות של ריצת ניתוח: שדה מוכר → גיבוב הכותרת. שדה אחר – מבנה לא צפוי. */
+function columnHashes<F extends string>(fields: Record<F, true>) {
+  return z.record(z.string(), sha256).refine((value) => Object.keys(value).every((key) => key in fields))
+    .transform((value) => value as Partial<Record<F, string>>);
+}
+
+/** מילישניות (`numeric(16,3)`), תמיד ערך: הסכום של קטגוריה ריקה הוא 0. */
+const milliseconds = nullableNumber.refine((value) => value !== null && value >= 0)
+  .transform((value) => value ?? 0);
 
 /** חותמת זמן (`timestamptz`) כפי שהוחזרה. ערך שאינו מועד תקין – מבנה לא צפוי. */
 const timestamp = z.string().refine((value) => !Number.isNaN(new Date(value).getTime()));
@@ -229,7 +365,7 @@ export const COLUMNS = {
   ownMemberships: 'id, study_id, role, status, researcher_code',
   membershipCheck: 'id, role, status',
   studyMembers: 'id, researcher_code, status',
-  studies: 'id, name, data_origin, archived_at',
+  studies: 'id, name, data_origin, archived_at, analysis_exports_enabled',
   stories: 'id, code, title_he, title_en',
   participants:
     'id, role, participant_code, dyad_code, family_code, sex, language_exposure, status, registered_on, archived_at, version',
@@ -252,6 +388,20 @@ export const COLUMNS = {
     'id, edition_id, sequence_position, image_kind, revision, content_sha256, width_px, height_px, byte_size, page_label, version',
   spreadSegments:
     'id, recording_id, reference_image_id, start_ms, end_ms, timebase, reviewer_member_id, reviewed_at, archived_at, version',
+  analysisRuns:
+    'id, code, duration_unit, start_unit, metrics_unit, fixation_columns, metrics_columns, cdi_scoring_verified, decided_by_member_id, decided_at, archived_at, version',
+  analysisSourceFiles:
+    'id, run_id, sha256, file_kind, byte_size, row_count, group_sha256, decided_by_member_id, decided_at, version',
+  analysisLabelAssignments:
+    'id, run_id, label_kind, label_sha256, assignment, decided_by_member_id, decided_at, version',
+  analysisReferenceConfirmations:
+    'id, run_id, group_sha256, reference_image_id, basis, export_image_sha256, decided_by_member_id, decided_at, version',
+  analysisAoiVersions: 'id, reference_image_id, code, decided_by_member_id, decided_at, version',
+  analysisSectionReviews:
+    'id, run_id, section_sha256, logical_sha256, origin, group_sha256, recording_id, session_id, condition_id, printed_language, decision, reason_code, reference_image_id, aoi_version_id, source_file_sha256s, label_sha256s, context_sha256, configuration_sha256, data_sha256, row_count, quarantined_row_count, print_ms, print_count, illustration_ms, illustration_count, other_print_ms, other_print_count, other_page_ms, other_page_count, off_book_ms, off_book_count, mapping_missing_ms, mapping_missing_count, unknown_ms, unknown_count, flag_codes, quarantine_codes, decided_by_member_id, decided_at, version',
+  analysisSessionChoices: 'id, run_id, participant_id, session_id, decided_by_member_id, decided_at, version',
+  analysisExports:
+    'id, run_id, analysis_state_sha256, spec_version, file_names, file_sha256s, file_row_counts, warning_codes, warning_counts, child_count, h1_count, h2_count, h3_count, exported_by_member_id, exported_at, version',
 } as const;
 
 /** הטבלאות שהאפליקציה כותבת אליהן, והעמודות שנקראות מכל אחת. */
@@ -267,6 +417,14 @@ export const WRITABLE_TABLES = {
   stimulus_editions: COLUMNS.stimulusEditions,
   reference_images: COLUMNS.referenceImages,
   spread_segments: COLUMNS.spreadSegments,
+  analysis_runs: COLUMNS.analysisRuns,
+  analysis_source_files: COLUMNS.analysisSourceFiles,
+  analysis_label_assignments: COLUMNS.analysisLabelAssignments,
+  analysis_reference_confirmations: COLUMNS.analysisReferenceConfirmations,
+  analysis_aoi_versions: COLUMNS.analysisAoiVersions,
+  analysis_section_reviews: COLUMNS.analysisSectionReviews,
+  analysis_session_choices: COLUMNS.analysisSessionChoices,
+  analysis_exports: COLUMNS.analysisExports,
 } as const;
 
 export type WritableTable = keyof typeof WRITABLE_TABLES;
@@ -284,6 +442,14 @@ export const ENTITY_TABLES = {
   stimulusEdition: 'stimulus_editions',
   referenceImage: 'reference_images',
   spreadSegment: 'spread_segments',
+  analysisRun: 'analysis_runs',
+  analysisSourceFile: 'analysis_source_files',
+  analysisLabelAssignment: 'analysis_label_assignments',
+  analysisReferenceConfirmation: 'analysis_reference_confirmations',
+  analysisAoiVersion: 'analysis_aoi_versions',
+  analysisSectionReview: 'analysis_section_reviews',
+  analysisSessionChoice: 'analysis_session_choices',
+  analysisExport: 'analysis_exports',
 } as const satisfies Record<WriteEntity, WritableTable>;
 
 /** עמודות יומן הביקורת שהאפליקציה קוראת (ללא `details`). */
@@ -356,6 +522,7 @@ export const studyRow = z.object({
   name: z.string(),
   data_origin: dataOrigin,
   archived_at: z.string().nullable(),
+  analysis_exports_enabled: z.boolean(),
 });
 
 const studyMemberRow = z.object({
@@ -524,6 +691,127 @@ const spreadSegmentRow = z.object({
   version,
 });
 
+const decision = { decided_by_member_id: id, decided_at: timestamp, version };
+
+const analysisRunRow = z.object({
+  id,
+  code: z.string().min(1),
+  duration_unit: timeUnit.nullable(),
+  start_unit: timeUnit.nullable(),
+  metrics_unit: timeUnit.nullable(),
+  fixation_columns: columnHashes(FIXATION_FIELDS),
+  metrics_columns: columnHashes(METRICS_FIELDS),
+  cdi_scoring_verified: z.boolean(),
+  archived_at: archivedOn,
+  ...decision,
+});
+
+const analysisSourceFileRow = z.object({
+  id,
+  run_id: id,
+  sha256,
+  file_kind: sourceFileKind,
+  byte_size: z.number().int().positive(),
+  row_count: z.number().int().nonnegative().nullable(),
+  group_sha256: sha256.nullable(),
+  ...decision,
+});
+
+const analysisLabelAssignmentRow = z.object({
+  id,
+  run_id: id,
+  label_kind: labelKind,
+  label_sha256: sha256,
+  assignment: labelValue.nullable(),
+  ...decision,
+});
+
+const analysisReferenceConfirmationRow = z.object({
+  id,
+  run_id: id,
+  group_sha256: sha256,
+  reference_image_id: z.string().nullable(),
+  basis: z.enum(['hash_match', 'manual']).nullable(),
+  export_image_sha256: sha256.nullable(),
+  ...decision,
+});
+
+const analysisAoiVersionRow = z.object({
+  id,
+  reference_image_id: id,
+  code: z.string().min(1),
+  ...decision,
+});
+
+const count = z.number().int().nonnegative();
+const analysisSectionReviewRow = z.object({
+  id,
+  run_id: id,
+  section_sha256: sha256,
+  logical_sha256: sha256,
+  origin: z.enum(['generic', 'pupil_native']),
+  group_sha256: sha256.nullable(),
+  recording_id: id,
+  session_id: id,
+  condition_id: z.string().nullable(),
+  printed_language: printedLanguage.nullable(),
+  decision: sectionDecision,
+  reason_code: rejectionReason.nullable(),
+  reference_image_id: z.string().nullable(),
+  aoi_version_id: z.string().nullable(),
+  source_file_sha256s: z.array(sha256),
+  label_sha256s: z.array(sha256),
+  context_sha256: sha256,
+  configuration_sha256: sha256,
+  data_sha256: sha256,
+  row_count: count,
+  quarantined_row_count: count,
+  print_ms: milliseconds,
+  print_count: count,
+  illustration_ms: milliseconds,
+  illustration_count: count,
+  other_print_ms: milliseconds,
+  other_print_count: count,
+  other_page_ms: milliseconds,
+  other_page_count: count,
+  off_book_ms: milliseconds,
+  off_book_count: count,
+  mapping_missing_ms: milliseconds,
+  mapping_missing_count: count,
+  unknown_ms: milliseconds,
+  unknown_count: count,
+  flag_codes: z.array(sectionFlag),
+  quarantine_codes: z.array(quarantineReason),
+  ...decision,
+});
+
+const analysisSessionChoiceRow = z.object({
+  id,
+  run_id: id,
+  participant_id: id,
+  session_id: z.string().nullable(),
+  ...decision,
+});
+
+const analysisExportRow = z.object({
+  id,
+  run_id: id,
+  analysis_state_sha256: sha256,
+  spec_version: z.literal('daniel-test-analysis-1'),
+  file_names: z.array(exportFileName),
+  file_sha256s: z.array(sha256),
+  file_row_counts: z.array(count),
+  warning_codes: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)),
+  warning_counts: z.array(z.number().int().positive()),
+  child_count: count,
+  h1_count: count,
+  h2_count: count,
+  h3_count: count,
+  exported_by_member_id: id,
+  exported_at: timestamp,
+  version,
+});
+
 /** בודק את השורות מול הסכמה. כישלון – `AccessError('unexpected')`, ללא ציטוט ערכים. */
 export function parseRows<T extends z.ZodType>(schema: T, data: unknown, table: string): z.output<T>[] {
   const result = z.array(schema).safeParse(data);
@@ -549,6 +837,14 @@ export interface StudyRows {
   stimulusEditions: unknown;
   referenceImages: unknown;
   spreadSegments: unknown;
+  analysisRuns: unknown;
+  analysisSourceFiles: unknown;
+  analysisLabelAssignments: unknown;
+  analysisReferenceConfirmations: unknown;
+  analysisAoiVersions: unknown;
+  analysisSectionReviews: unknown;
+  analysisSessionChoices: unknown;
+  analysisExports: unknown;
 }
 
 function mapParticipant(row: z.output<typeof participantRow>): Participant {
@@ -613,6 +909,10 @@ export interface MappedStudy {
  * - ספריית הגירויים (מיגרציה 0011) נטענת במלואה: מהדורות בארכיון עם `archivedOn`, וכל
  *   הגרסאות של תמונות הייחוס. מקטעי ציר הכפולות נטענים להקלטות שנטענו, ומקטע בארכיון
  *   עם `archivedOn`. `reviewerId` של מקטע הוא קוד החוקר/ת.
+ * - סביבת הניתוח (מיגרציה 0012) נטענת במלואה, וריצות בארכיון עם `archivedOn`.
+ *   החלטה על מקטע של הקלטה שלא נטענה (בארכיון) נטענת גם היא: היא נשארת עדות,
+ *   וההשוואה להקשר הנוכחי מסמנת אותה כלא עדכנית. `decidedBy` ו-`exportedBy` הם קוד
+ *   החוקר/ת.
  * - `versions` – הגרסה של כל רשומה שנטענה, לבקרת עריכה מקבילה.
  */
 export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
@@ -826,6 +1126,176 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       archivedOn: row.archived_at,
     }));
 
+  const decidedBy = (memberId: string) => toResearcherCode(memberId) ?? memberId;
+  const runRows = parseRows(analysisRunRow, rows.analysisRuns, 'analysis_runs');
+  runRows.forEach(track);
+  const analysisRuns: AnalysisRun[] = runRows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    durationUnit: row.duration_unit,
+    startUnit: row.start_unit,
+    metricsUnit: row.metrics_unit,
+    fixationColumns: row.fixation_columns,
+    metricsColumns: row.metrics_columns,
+    cdiScoringVerified: row.cdi_scoring_verified,
+    decidedBy: decidedBy(row.decided_by_member_id),
+    decidedAt: row.decided_at,
+    archivedOn: row.archived_at,
+  }));
+  const runIds = new Set(analysisRuns.map((run) => run.id));
+
+  const sourceFileRows = parseRows(analysisSourceFileRow, rows.analysisSourceFiles, 'analysis_source_files');
+  sourceFileRows.forEach(track);
+  const analysisSourceFiles: AnalysisSourceFile[] = sourceFileRows
+    .filter((row) => runIds.has(row.run_id))
+    .map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      sha256: row.sha256,
+      kind: row.file_kind,
+      byteSize: row.byte_size,
+      rowCount: row.row_count,
+      groupSha256: row.group_sha256,
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+    }));
+
+  const labelRows = parseRows(
+    analysisLabelAssignmentRow,
+    rows.analysisLabelAssignments,
+    'analysis_label_assignments',
+  );
+  labelRows.forEach(track);
+  const analysisLabelAssignments: AnalysisLabelAssignment[] = labelRows
+    .filter((row) => runIds.has(row.run_id))
+    .map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      kind: row.label_kind,
+      labelSha256: row.label_sha256,
+      assignment: row.assignment,
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+    }));
+
+  const confirmationRows = parseRows(
+    analysisReferenceConfirmationRow,
+    rows.analysisReferenceConfirmations,
+    'analysis_reference_confirmations',
+  );
+  confirmationRows.forEach(track);
+  const analysisReferenceConfirmations: AnalysisReferenceConfirmation[] = confirmationRows
+    .filter((row) => runIds.has(row.run_id))
+    .map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      groupSha256: row.group_sha256,
+      referenceImageId: row.reference_image_id,
+      basis: row.basis,
+      exportImageSha256: row.export_image_sha256,
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+    }));
+
+  const aoiRows = parseRows(analysisAoiVersionRow, rows.analysisAoiVersions, 'analysis_aoi_versions');
+  aoiRows.forEach(track);
+  const analysisAoiVersions: AnalysisAoiVersion[] = aoiRows.map((row) => ({
+    id: row.id,
+    referenceImageId: row.reference_image_id,
+    code: row.code,
+    decidedBy: decidedBy(row.decided_by_member_id),
+    decidedAt: row.decided_at,
+  }));
+
+  const total = (ms: number, count: number): AnalysisCategoryTotal => ({ ms, count });
+  const reviewRows = parseRows(
+    analysisSectionReviewRow,
+    rows.analysisSectionReviews,
+    'analysis_section_reviews',
+  );
+  reviewRows.forEach(track);
+  const analysisSectionReviews: AnalysisSectionReview[] = reviewRows
+    .filter((row) => runIds.has(row.run_id))
+    .map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      sectionSha256: row.section_sha256,
+      logicalSha256: row.logical_sha256,
+      origin: row.origin,
+      groupSha256: row.group_sha256,
+      recordingId: row.recording_id,
+      sessionId: row.session_id,
+      conditionId: row.condition_id,
+      printedLanguage: row.printed_language,
+      decision: row.decision,
+      reason: row.reason_code,
+      referenceImageId: row.reference_image_id,
+      aoiVersionId: row.aoi_version_id,
+      sourceFileSha256s: row.source_file_sha256s,
+      labelSha256s: row.label_sha256s,
+      contextSha256: row.context_sha256,
+      configurationSha256: row.configuration_sha256,
+      dataSha256: row.data_sha256,
+      rowCount: row.row_count,
+      quarantinedRowCount: row.quarantined_row_count,
+      totals: {
+        print: total(row.print_ms, row.print_count),
+        illustration: total(row.illustration_ms, row.illustration_count),
+        other_print: total(row.other_print_ms, row.other_print_count),
+        other_page: total(row.other_page_ms, row.other_page_count),
+        off_book: total(row.off_book_ms, row.off_book_count),
+        mapping_missing: total(row.mapping_missing_ms, row.mapping_missing_count),
+        unknown: total(row.unknown_ms, row.unknown_count),
+      } satisfies Record<GazeCategory, AnalysisCategoryTotal>,
+      flags: row.flag_codes,
+      quarantineReasons: row.quarantine_codes,
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+    }));
+
+  const choiceRows = parseRows(
+    analysisSessionChoiceRow,
+    rows.analysisSessionChoices,
+    'analysis_session_choices',
+  );
+  choiceRows.forEach(track);
+  const analysisSessionChoices: AnalysisSessionChoice[] = choiceRows
+    .filter((row) => runIds.has(row.run_id))
+    .map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      childId: row.participant_id,
+      sessionId: row.session_id,
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+    }));
+
+  const exportRows = parseRows(analysisExportRow, rows.analysisExports, 'analysis_exports');
+  exportRows.forEach(track);
+  const analysisExports: AnalysisExportRecord[] = exportRows
+    .filter((row) => runIds.has(row.run_id))
+    .map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      analysisStateSha256: row.analysis_state_sha256,
+      specVersion: row.spec_version,
+      files: row.file_names.map((name, index) => ({
+        name,
+        sha256: row.file_sha256s[index] ?? '',
+        rowCount: row.file_row_counts[index] ?? 0,
+      })),
+      warnings: row.warning_codes.map((code, index) => ({
+        code,
+        count: row.warning_counts[index] ?? 0,
+      })),
+      childCount: row.child_count,
+      h1Count: row.h1_count,
+      h2Count: row.h2_count,
+      h3Count: row.h3_count,
+      exportedBy: decidedBy(row.exported_by_member_id),
+      exportedAt: row.exported_at,
+    }));
+
   const memberIdsByCode = new Map<string, string>();
   for (const member of memberRows) {
     if (member.researcher_code !== null) memberIdsByCode.set(member.researcher_code, member.id);
@@ -847,6 +1317,14 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       stimulusEditions,
       referenceImages,
       spreadSegments,
+      analysisRuns,
+      analysisSourceFiles,
+      analysisLabelAssignments,
+      analysisReferenceConfirmations,
+      analysisAoiVersions,
+      analysisSectionReviews,
+      analysisSessionChoices,
+      analysisExports,
     },
     versions,
     researcherCodes: memberRows
