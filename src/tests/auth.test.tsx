@@ -64,7 +64,10 @@ describe('login screen', () => {
     // לפני כניסה לא נטען דבר.
     expect(screen.queryByRole('navigation', { name: 'ניווט ראשי' })).not.toBeInTheDocument();
     expect(view.createStudyRepository).not.toHaveBeenCalled();
-    expect(document.title).toBe('כניסה | Daniel Test');
+    // הכותרת נקבעת באפקט אחרי הרינדור; תחת עומס היא עשויה להתעדכן מעט אחרי הופעת הכותרת.
+    await waitFor(() => {
+      expect(document.title).toBe('כניסה | Daniel Test');
+    });
   });
 
   it('validates the fields accessibly before contacting the server', async () => {
