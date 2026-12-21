@@ -133,6 +133,14 @@ export function LocalAoiComparisonCard({ dataset, analysis }: { dataset: StudyDa
           אמיתי.
         </p>
 
+        {totals.withoutPupilAssignmentCount === 0 ? null : (
+          <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2.5 text-sm text-warning-ink">
+            ב-{formatNumber(totals.withoutPupilAssignmentCount)} מהמקטעים שסווגו אין בייצוא שיוך AOI של Pupil Cloud.
+            הקיבועים שלהם מסומנים "לא ידוע" ואינם נכנסים ליחס הקשב לטקסט ולקובצי הניתוח. היחס המקומי מחושב כאן
+            מההגדרה המאושרת, לבדיקה בלבד; השימוש בו כמקור המדידה מחייב החלטה של צוות המחקר.
+          </p>
+        )}
+
         {blockerCounts.size === 0 ? null : (
           <section aria-labelledby="local-aoi-blockers" className="space-y-2">
             <h3 id="local-aoi-blockers" className="text-sm font-semibold text-ink">
@@ -167,7 +175,7 @@ export function LocalAoiComparisonCard({ dataset, analysis }: { dataset: StudyDa
                 לפי מקטע
               </h3>
               <div className="relative overflow-x-auto rounded-md border border-line">
-                <table className="w-full min-w-[44rem] text-sm">
+                <table className="w-full min-w-[52rem] text-sm">
                   <caption className="sr-only">השוואה לפי מקטע: גרסת ה-AOI, ההתאמה ויחס הקשב לטקסט בשני המקורות</caption>
                   <thead className="bg-canvas text-xs text-ink-2">
                     <tr>
@@ -177,6 +185,7 @@ export function LocalAoiComparisonCard({ dataset, analysis }: { dataset: StudyDa
                       <th scope="col" className="px-3 py-2 text-start font-medium">התאמה</th>
                       <th scope="col" className="px-3 py-2 text-start font-medium">יחס טקסט – Pupil</th>
                       <th scope="col" className="px-3 py-2 text-start font-medium">יחס טקסט – מקומי</th>
+                      <th scope="col" className="px-3 py-2 text-start font-medium">יחס מקומי, ללא תלות בתוויות Pupil</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -219,6 +228,14 @@ export function LocalAoiComparisonCard({ dataset, analysis }: { dataset: StudyDa
                           </td>
                           <td className="px-3 py-2 tabular-nums">
                             <LtrText>{formatRatio(entry.attention?.local.ratio ?? null)}</LtrText>
+                          </td>
+                          <td className="px-3 py-2 tabular-nums">
+                            <LtrText>{formatRatio(entry.independent?.attention.ratio ?? null)}</LtrText>
+                            {(entry.independent?.labelOnlyQuarantineCount ?? 0) > 0 ? (
+                              <span className="block text-xs text-ink-2">
+                                כולל {formatNumber(entry.independent?.labelOnlyQuarantineCount ?? 0)} שהוסגרו בגלל תווית
+                              </span>
+                            ) : null}
                           </td>
                         </tr>
                       );

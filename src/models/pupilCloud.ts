@@ -90,6 +90,8 @@ export interface PupilCloudFeatures {
   connectionTest: boolean;
   discovery: boolean;
   serverSync: boolean;
+  /** אבחון הנתונים של הקלטה אחת (שלב 18A). */
+  diagnostics: boolean;
 }
 
 /** סיבת כישלון של פעולה מול Pupil Cloud. ההודעות אינן מצטטות את השרת. */
@@ -115,6 +117,8 @@ export type PupilServiceReason =
   | 'synthetic_study'
   | 'study_not_authorized'
   | 'recording_refused'
+  | 'recording_not_in_project'
+  | 'recording_unavailable'
   | 'metadata_unavailable'
   | 'migration_missing'
   | 'study_data_unavailable'

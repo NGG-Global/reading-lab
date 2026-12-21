@@ -7,6 +7,7 @@ export { InMemoryStudyRepository } from './InMemoryStudyRepository';
 export {
   EdgeFunctionPupilCloudGateway,
   PUPIL_CONNECTION_TEST_FUNCTION,
+  PUPIL_DIAGNOSTICS_FUNCTION,
   PUPIL_DISCOVER_FUNCTION,
   PUPIL_SYNC_FUNCTION,
   type EdgeFunctionInvoker,
@@ -21,6 +22,14 @@ export {
   type DiscoveryOptions,
   type PupilCloudGateway,
 } from './PupilCloudGateway';
+export {
+  DIAGNOSTIC_CAPABILITIES,
+  DIAGNOSTIC_EVIDENCE,
+  DIAGNOSTIC_FILE_CATEGORIES,
+  DIAGNOSTIC_NOTES,
+  DIAGNOSTIC_STATUSES,
+  parseDiagnosticsBody,
+} from './pupilDiagnosticsResponse';
 export {
   DISCOVERY_ISSUES,
   parseDiscoveryBody,

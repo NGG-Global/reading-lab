@@ -13,6 +13,7 @@ export type * from './pageTurn';
 export type * from './participant';
 export type * from './protocol';
 export type * from './pupilCloud';
+export type * from './pupilDiagnostics';
 export type * from './questionnaire';
 export type * from './recording';
 export type * from './recordingOnboarding';

@@ -1,5 +1,14 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DIAGNOSTIC_CAPABILITIES as SERVER_CAPABILITIES,
+  DIAGNOSTIC_EVIDENCE as SERVER_EVIDENCE,
+  DIAGNOSTIC_NOTES as SERVER_NOTES,
+  DIAGNOSTIC_REASONS,
+  DIAGNOSTIC_STATUSES as SERVER_STATUSES,
+  FILE_CATEGORIES,
+  handleDataDiagnostics,
+} from '../../supabase/functions/_shared/dataDiagnostics.ts';
 import { handleDiscoverRecordings } from '../../supabase/functions/_shared/discovery.ts';
 import { SCOPE_FAILURE_REASONS } from '../../supabase/functions/_shared/integrationScope.ts';
 import { RECORDING_ISSUES } from '../../supabase/functions/_shared/recordingReader.ts';
@@ -20,8 +29,14 @@ import {
 } from '../../supabase/functions/_tests/fakeUpstream.ts';
 import type { DiscoveryProgress, StudyDataset } from '../models';
 import {
+  DIAGNOSTIC_CAPABILITIES,
+  DIAGNOSTIC_EVIDENCE,
+  DIAGNOSTIC_FILE_CATEGORIES,
+  DIAGNOSTIC_NOTES,
+  DIAGNOSTIC_STATUSES,
   DISCOVERY_ISSUES,
   EdgeFunctionPupilCloudGateway,
+  PUPIL_DIAGNOSTICS_FUNCTION,
   PUPIL_DISCOVER_FUNCTION,
   PUPIL_SYNC_FUNCTION,
   PupilCloudError,
@@ -128,7 +143,9 @@ const invoke: EdgeFunctionInvoker = async (name, body) => {
               return uuid('9', idCounter);
             },
           })
-        : new Response(null, { status: 404 });
+        : name === PUPIL_DIAGNOSTICS_FUNCTION
+          ? await handleDataDiagnostics(request, common)
+          : new Response(null, { status: 404 });
   const text = await response.text();
   return { kind: 'response', status: response.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
 };
@@ -156,6 +173,7 @@ describe('code lists', () => {
       ...SCOPE_FAILURE_REASONS,
       'invalid_request',
       'recording_refused',
+      ...DIAGNOSTIC_REASONS.filter((reason) => reason !== 'invalid_request'),
       'metadata_unavailable',
       'migration_missing',
       'study_data_unavailable',
@@ -164,6 +182,41 @@ describe('code lists', () => {
       'save_outcome_unknown',
     ];
     expect([...SERVICE_REASONS].sort()).toEqual(serverReasons.sort());
+  });
+});
+
+describe('data diagnostic through the function', () => {
+  it('shares every code list with the function', () => {
+    expect([...DIAGNOSTIC_CAPABILITIES]).toEqual([...SERVER_CAPABILITIES]);
+    expect([...DIAGNOSTIC_STATUSES]).toEqual([...SERVER_STATUSES]);
+    expect([...DIAGNOSTIC_EVIDENCE]).toEqual([...SERVER_EVIDENCE]);
+    expect([...DIAGNOSTIC_NOTES]).toEqual([...SERVER_NOTES]);
+    expect([...DIAGNOSTIC_FILE_CATEGORIES]).toEqual([...FILE_CATEGORIES]);
+  });
+
+  it('reads the report of the function itself; a missing address is not "no data"', async () => {
+    jwt = USERS.admin.jwt;
+    const report = await gateway().diagnoseRecording({
+      recordingId: rid(1),
+      enrichmentId: uuid('e', 1),
+      includeExampleEndpoints: true,
+    });
+    expect(report).toMatchObject({ complete: true, stopReason: null, enrichmentIds: null });
+    expect(report.items.find((item) => item.capability === 'raw_fixations')).toMatchObject({
+      status: 'not_verified',
+      note: 'manifest_unavailable',
+    });
+    expect(report.items.some((item) => item.status === 'unavailable')).toBe(false);
+  });
+
+  it('refuses a researcher and a recording outside the project', async () => {
+    const request = { recordingId: rid(1), enrichmentId: null, includeExampleEndpoints: false };
+    await expect(gateway().diagnoseRecording(request)).rejects.toMatchObject({ reason: 'unauthorized', detail: 'not_admin' });
+    jwt = USERS.admin.jwt;
+    await expect(gateway().diagnoseRecording({ ...request, recordingId: rid(99) })).rejects.toMatchObject({
+      reason: 'refused',
+      detail: 'recording_not_in_project',
+    });
   });
 });
 

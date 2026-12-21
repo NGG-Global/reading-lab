@@ -375,7 +375,9 @@ eligibility stay independent of H3. No statistical test is run.
 - Privacy rule 7: downloading gaze or fixation data from Pupil Cloud is not part
   of Phase 10A; a later phase introduces it deliberately, with an explicit
   decision of the project owner, and never changes or deletes anything in Pupil
-  Cloud.
+  Cloud. **Phase 18A** introduced one bounded exception at the project owner's
+  request: an administrator's diagnostic that reads the structure of one
+  export in server memory and returns codes, counts and column names only.
 - The published site may never contain real research data or these exports.
 
 ## 8. Suggested order of later phases

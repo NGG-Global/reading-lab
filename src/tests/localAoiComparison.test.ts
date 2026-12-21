@@ -1,4 +1,7 @@
+import { render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
+import { LocalAoiComparisonCard } from '../components/analysis/LocalAoiComparisonCard';
 import type { AoiSet, ReferenceImage, StudyDataset } from '../models';
 import { analyzeGazeImport, type GazeAnalysis } from '../services/gazeImport';
 import { readImageDimensions } from '../services/imageDimensions';
@@ -215,6 +218,45 @@ describe('local classification of mapped fixations against an approved AOI versi
     const section = onlySection(dataset, await analyze(dataset, { fileRows: [both, ...fileRows.slice(1)] }));
     expect(section.quarantinedCount).toBe(1);
     expect(section.compared.count).toBe(7);
+  });
+});
+
+describe('an export without Pupil-defined AOIs (Phase 18A)', () => {
+  const dataset: StudyDataset = { ...library, aoiSets: [approvedSet(IMAGE)] };
+  const withoutLabels = () => rows().map((row) => ({ ...row, labels: [] }));
+
+  it('classifies every mapped fixation locally, reports no agreement and leaves the counted totals empty', async () => {
+    const analysis = await analyze(dataset, { fileRows: withoutLabels() });
+    const { sections, totals } = buildLocalAoiComparison(dataset, analysis);
+    const section = at(sections, 0);
+    expect(section.hasPupilAssignment).toBe(false);
+    expect(section.compared.count).toBe(0);
+    expect(totals).toMatchObject({ classifiedSectionCount: 1, withoutPupilAssignmentCount: 1, compared: { count: 0 } });
+    // מקומי: טקסט 200 + 50, איור 0; זהה לתוצאה שהתקבלה עם תוויות.
+    expect(section.independent?.attention).toEqual({ printMs: 250, illustrationMs: 0, ratio: 1 });
+    // המדידה הנספרת: הקיבועים "לא ידוע" ואינם טקסט או איור.
+    expect(at(analysis.sections, 0).totals.print.ms).toBe(0);
+    expect(at(analysis.sections, 0).totals.illustration.ms).toBe(0);
+  });
+
+  it('warns on screen that the section is not counted, and shows no agreement instead of 0%', async () => {
+    const analysis = await analyze(dataset, { fileRows: withoutLabels() });
+    render(createElement(LocalAoiComparisonCard, { dataset, analysis }));
+    expect(screen.getByText(/אין בייצוא שיוך AOI של Pupil Cloud/)).toBeInTheDocument();
+    const agreement = screen.getByText('התאמה (טקסט / איור / אחר), לפי מספר', { selector: 'dt' }).nextElementSibling;
+    expect(agreement).toHaveTextContent('–');
+  });
+
+  it('includes a row quarantined only by its Pupil labels in the independent ratio alone', async () => {
+    const fileRows = rows();
+    const both = { ...at(fileRows, 0), labels: [...at(fileRows, 0).labels, ...at(fileRows, 1).labels] };
+    const section = onlySection(dataset, await analyze(dataset, { fileRows: [both, ...fileRows.slice(1)] }));
+    expect(section.hasPupilAssignment).toBe(true);
+    expect(section.attention?.local.printMs).toBe(50);
+    expect(section.independent).toEqual({
+      attention: { printMs: 250, illustrationMs: 0, ratio: 1 },
+      labelOnlyQuarantineCount: 1,
+    });
   });
 });
 

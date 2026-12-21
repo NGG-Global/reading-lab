@@ -1,10 +1,15 @@
-# Pupil Cloud API – capability matrix (Phases 9C and 10A)
+# Pupil Cloud API – capability matrix (Phases 9C, 10A and 18A)
 
 This document records what the official Pupil Cloud API documents, as checked on
 **18 December 2026**, and what the project uses. It is the basis for the
 connection test (`docs/pupil-connection-test.md`) and for any later recording
 discovery. Nothing here was tested against a live Pupil Cloud account: no
 request was sent with a token, and no workspace, project or recording was read.
+
+**Updated on 21 December 2026 for Phase 18A:** section 7 adds the addresses
+found in official Pupil Labs example code, the evidence classes and the
+requests of the data diagnostic. The API may have changed since; check the
+specification again before relying on it.
 
 ## 1. Sources and method
 
@@ -212,7 +217,8 @@ No endpoint lists enrichments or returns their type, status or results.
 (`/projects/{project_id}/enrichments/{enrichment_id}/aois:stats`, `aois:export`)
 and as a query parameter (`enrichment_ids`) of `aoi_labels:stats` and
 `segmentation_bar_chart:stats`. Enrichment identifiers would have to be copied
-from the Pupil Cloud interface. Status: **Not documented.**
+from the Pupil Cloud interface. Status: **Not documented.** Official example
+code lists enrichments at an address outside the specification (section 7).
 
 ### 3.12 Reference Image Mapper
 
@@ -224,12 +230,14 @@ not name the enrichment:
 - `GET /workspaces/{workspace_id}/markerless/{markerless_id}/recordings/{recording_id}/camera_pose.{format}` (`start`, `end`, `limit`)
 
 Status: **Not documented** (create/list) and **Unverified** (markerless reads).
-Results are documented as downloads from the Pupil Cloud interface.
+Results are documented as downloads from the Pupil Cloud interface; official
+example code downloads the same export by address (section 7).
 
 ### 3.13 Auto Image Mapper
 
 No endpoint in the specification. The documentation page describes the
-enrichment in the Pupil Cloud interface only. Status: **Not documented.**
+enrichment in the Pupil Cloud interface only. Status: **Not documented.** Its
+export has the same structure as the Reference Image Mapper's (section 7).
 
 ### 3.14 AOI retrieval and creation
 
@@ -244,8 +252,9 @@ enrichment in the Pupil Cloud interface only. Status: **Not documented.**
 
 No AOI geometry endpoint is in the published specification. AOI labels,
 recording labels and projects are three different objects. AOI statistics are
-attention metrics, which the application must not show (CLAUDE.md), so none of
-these endpoints is planned.
+aggregates without single fixations. Since Phase 18A the diagnostic counts AOI
+labels and the AOIs in the statistics of one enrichment (section 7); no value
+is returned.
 
 ### 3.15 Fixation and gaze data downloads
 
@@ -260,8 +269,13 @@ as files:
 until 19 December 2026, returns the scene camera intrinsics, not video or gaze
 data ("Get Recording's Scene Camera Intrinsics").
 
-Status: Verified (spec). Not used; downloading recordings, video, gaze or
-fixations is forbidden in this phase. Remote scene playback is investigated in
+These files hold **raw** data: fixations and gaze in scene camera pixels, not
+mapped to a reference image (`docs/pupil-cloud-export-formats.md`, section 6).
+They do not replace an enrichment export.
+
+Status: Verified (spec). No application function downloads recordings, video,
+gaze or fixations; the Phase 18A diagnostic reads the file list and the first
+four bytes of the raw-data export (section 7). Remote scene playback is investigated in
 [`phase-10b2-remote-playback.md`](phase-10b2-remote-playback.md). The connection test refuses redirects
 (`redirect: 'manual'`) and caps every response at 1 MiB.
 
@@ -270,8 +284,8 @@ Re-verified on 20 December 2026 for Phase 15 (specification SHA-256
 operation documents `Range`, `206`, `Accept-Ranges`, signed or presigned
 locations, or a streaming endpoint, and `download_recording_file` declares no
 header parameter. Remote playback was therefore not built (design note,
-section 8). `scripts/edge-functions.test.mjs` fails if any function refers to
-these file, archive or export operations, to `download_url`, `transcoded_url`,
+section 8). `scripts/edge-functions.test.mjs` fails if any function except the
+Phase 18A diagnostic refers to these file, archive or export operations, to `download_url`, `transcoded_url`,
 `thumbnail_url` or `upload_url`, or follows a redirect.
 
 ### 3.16 Recording events: retrieval and creation
@@ -371,3 +385,63 @@ Nothing is created, changed or deleted in Pupil Cloud; nothing is downloaded.
 8. Whether a wearer can be shared across workspaces, and whether wearer names
    are unique within a workspace (the application flags a code that appears
    under several wearers for manual review).
+
+## 7. Data diagnostic and evidence classes (Phase 18A)
+
+Checked on 21 December 2026, without a token. The specification still has
+version 2.0 and 47 paths. Findings and recommendation (Hebrew):
+[`phase-18a-findings.md`](phase-18a-findings.md).
+
+### 7.1 Evidence classes
+
+| Code | Meaning |
+| ---- | ------- |
+| `specification` | The address is in the official specification. |
+| `official_example` | The address appears in code that Pupil Labs publishes or links from its documentation, **but not in the specification**. It may change without notice. Asked only when the administrator ticks the extended check. |
+| `documentation` | The documentation describes the data as part of a download made in the Pupil Cloud interface; no address is documented. |
+
+Addresses found in official example code only:
+
+| Endpoint (`GET`) | Source | Used |
+| ---------------- | ------ | ---- |
+| `/workspaces/{ws}/projects/{pid}/enrichments/` | Alpha Lab, Multi-measure AOI notebook | Diagnostic, opt-in |
+| `/workspaces/{ws}/projects/{pid}/enrichments/{eid}/export` | Alpha Lab, Scanpath on a reference image (linked code) | Diagnostic, opt-in |
+| `/workspaces/{ws}/projects/{pid}/enrichments/{eid}/`, `…/aois/` | Alpha Lab, Multi-measure AOI notebook | No |
+
+The enrichment export is a ZIP archive with **mapped** fixation coordinates.
+Whether Pupil Labs supports these addresses for external use is an open
+question to the vendor. An answer such as 403 or 404 proves nothing about the
+recording.
+
+### 7.2 Requests of `pupil-data-diagnostics`
+
+`supabase/functions/_shared/dataDiagnostics.ts`, `diagnosticEndpoints.ts`,
+`boundedBinary.ts`, `exportInspection.ts`. At most nine `GET` requests, for one
+recording of the verified project:
+
+| # | Address | Evidence | What is kept |
+| - | ------- | -------- | ------------ |
+| 1 | Project | specification | Scope check (section 5) |
+| 2 | Recording | specification | Scope check, `is_processed` |
+| 3 | `…/recordings/{rid}/files` | specification | File categories by documented names, counts |
+| 4 | `…/recordings/{rid}/events` | specification | Count |
+| 5 | `…/projects/{pid}/aoi_labels/` | specification | Count |
+| 6 | `…/enrichments/{eid}/aois:stats?rids={rid}` (with an enrichment ID) | specification | Number of AOIs |
+| 7 | `…/enrichments/` (opt-in) | official example | Identifiers (at most 100), count |
+| 8 | `…/enrichments/{eid}/export` (opt-in, with an enrichment ID) | official example | Column names, units, row counts of the recording, presence of a reference image |
+| 9 | `…/recordings:raw-data-export?ids={rid}` | specification | Whether a ZIP archive starts (four bytes, then cancelled) |
+
+Limits: 10 seconds per JSON request, 30 per archive, no new request after 45
+seconds, 20 MiB per export, 12 MiB per inflated CSV file, no redirects, no
+retries; a 429 answer stops the run (`partial`). Only `fixations.csv`,
+`aoi_fixations.csv`, `aoi_metrics.csv` and `sections.csv` are opened, in memory;
+nothing is stored or logged. The function returns no name, URL, row, media,
+token or upstream body.
+
+### 7.3 Further questions to Pupil Labs
+
+1. Whether the enrichment list and export addresses are supported externally.
+2. The origin of `fixation x [px]` / `fixation y [px]` and the handling of EXIF
+   orientation.
+3. The columns of `sections.csv` and the stability of section identifiers.
+4. The accepted values of `exclude` in the raw-data export.

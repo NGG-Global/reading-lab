@@ -12,3 +12,6 @@ verify_jwt = true
 
 [functions.pupil-sync-recordings]
 verify_jwt = true
+
+[functions.pupil-data-diagnostics]
+verify_jwt = true

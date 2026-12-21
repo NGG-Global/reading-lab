@@ -1,5 +1,6 @@
 import type {
   AoiSet,
+  FixationQuarantineReason,
   GazeCategory,
   LocalAoiBasis,
   LocalAoiOutcome,
@@ -82,6 +83,16 @@ export interface LocalAoiSectionComparison {
   /** מתוכם: אותה קבוצה (טקסט, איור או אחר) בשני המקורות. */
   agreeing: ComparisonCell;
   quarantinedCount: number;
+  /**
+   * האם יש בייצוא שיוך AOI של Pupil Cloud (שלב 18A). בלעדיו אין למה להשוות: `compared`
+   * ו-`agreeing` נשארים ריקים, והיחס המקומי מחושב כרגיל.
+   */
+  hasPupilAssignment: boolean;
+  /**
+   * היחס המקומי ללא תלות בתוויות של Pupil Cloud: כולל גם קיבועים שהוסגרו רק משום שתווית
+   * לא שויכה או שהיו בשני AOI. לתצוגה בלבד; אינו נספר ואינו מיוצא.
+   */
+  independent: { attention: AttentionBySource; labelOnlyQuarantineCount: number } | null;
   attention: { pupil: AttentionBySource; local: AttentionBySource } | null;
 }
 
@@ -91,6 +102,8 @@ export interface LocalAoiComparison {
   totals: {
     classifiedSectionCount: number;
     blockedSectionCount: number;
+    /** מקטעים שסווגו מקומית ואין להם שיוך AOI של Pupil Cloud: אינם נספרים כיום בניתוח. */
+    withoutPupilAssignmentCount: number;
     compared: ComparisonCell;
     agreeing: ComparisonCell;
     matrix: Map<PupilAoiState, Map<LocalAoiOutcome | LocalAoiSkip, ComparisonCell>>;
@@ -196,6 +209,9 @@ function sectionSetup(
   return { blockers, set, basis: exported.sha256 === set.imageSha256 ? 'content' : 'confirmed_dimensions' };
 }
 
+/** הסגר שמקורו בתוויות של Pupil Cloud בלבד: הקיבוע עצמו והקואורדינטות שלו תקינים. */
+const LABEL_ONLY_QUARANTINE: ReadonlySet<FixationQuarantineReason> = new Set(['label_not_assigned', 'ambiguous_assignment']);
+
 function pupilStateOf(record: FixationRecord): PupilAoiState {
   if (record.quarantine !== null || record.category === null) return 'quarantined';
   return record.category;
@@ -216,6 +232,7 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
   const totals: LocalAoiComparison['totals'] = {
     classifiedSectionCount: 0,
     blockedSectionCount: 0,
+    withoutPupilAssignmentCount: 0,
     compared: emptyCell(),
     agreeing: emptyCell(),
     matrix: new Map(),
@@ -238,6 +255,10 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
       compared: emptyCell(),
       agreeing: emptyCell(),
       quarantinedCount: 0,
+      hasPupilAssignment: analysis.pupilGroups.some(
+        (entry) => entry.group.id === section.groupId && entry.analysis.hasAoiFile,
+      ),
+      independent: null,
       attention: null,
     };
     sections.push(comparison);
@@ -246,11 +267,15 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
       continue;
     }
     totals.classifiedSectionCount += 1;
+    if (!comparison.hasPupilAssignment) totals.withoutPupilAssignmentCount += 1;
     const classifier = createAoiClassifier(aoiSetGeometry(set));
     let pupilPrint = 0;
     let pupilIllustration = 0;
     let localPrint = 0;
     let localIllustration = 0;
+    let labelOnlyPrint = 0;
+    let labelOnlyIllustration = 0;
+    let labelOnlyQuarantineCount = 0;
     for (const record of recordsBySection.get(section.key) ?? []) {
       const pupilState = pupilStateOf(record);
       let local: { outcome: LocalAoiOutcome | LocalAoiSkip; regionIds: string[] };
@@ -270,6 +295,11 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
       });
       if (pupilState === 'quarantined') {
         comparison.quarantinedCount += 1;
+        if (record.quarantine !== null && LABEL_ONLY_QUARANTINE.has(record.quarantine)) {
+          labelOnlyQuarantineCount += 1;
+          if (local.outcome === 'print') labelOnlyPrint += record.durationMs ?? 0;
+          if (local.outcome === 'illustration') labelOnlyIllustration += record.durationMs ?? 0;
+        }
         continue;
       }
       addToMatrix(comparison.matrix, pupilState, local.outcome, record.durationMs);
@@ -279,6 +309,7 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
       if (pupilState === 'illustration') pupilIllustration += duration;
       if (local.outcome === 'print') localPrint += duration;
       if (local.outcome === 'illustration') localIllustration += duration;
+      if (!comparison.hasPupilAssignment) continue;
       if (local.outcome === 'not_mapped' || local.outcome === 'invalid_coordinates') continue;
       addCell(comparison.compared, record.durationMs);
       addCell(totals.compared, record.durationMs);
@@ -287,6 +318,10 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
         addCell(totals.agreeing, record.durationMs);
       }
     }
+    comparison.independent = {
+      attention: ratioOf(localPrint + labelOnlyPrint, localIllustration + labelOnlyIllustration),
+      labelOnlyQuarantineCount,
+    };
     comparison.attention = {
       pupil: ratioOf(pupilPrint, pupilIllustration),
       local: ratioOf(localPrint, localIllustration),

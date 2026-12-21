@@ -233,6 +233,23 @@ synthetic data and mocks only; acceptance checklist
 experiment per child", "Withdrawal" and "Counterbalancing") before changing
 it.
 
+Phase 18A audits the eye tracking pipeline from the recording to the exports
+and adds an administrator-only **data diagnostic** ("אבחון נתוני מעקב העיניים",
+`DataDiagnosticsCard`, integrations page) with the Edge Function
+`pupil-data-diagnostics`: for one explicitly selected recording it reports
+which fixation, gaze, enrichment and AOI data the Pupil Cloud API actually
+offers, as codes, counts and column names only. Its central finding: without
+Pupil-defined AOIs every on-image fixation is `unknown` and no print attention
+is counted, because the local classification is for comparison only. The local
+comparison now warns about such sections and shows a ratio independent of the
+Pupil labels; the counted totals, approvals, runs and exports are unchanged.
+No migration, no backup version. It was developed on mocked answers and
+synthetic files only: **no address was tried on a live account**. Read
+`docs/phase-18a-findings.md` (Hebrew: capability matrix, fixation trace, API
+findings, routes, minimum files, Phase 18B architecture),
+`docs/phase-18a-deployment.md` and section 7 of `docs/pupil-cloud-api.md`
+before changing the diagnostic or planning Phase 18B.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -335,7 +352,8 @@ src/
                     (`info.json` identifiers and durations, file handles), in
                     memory only (Phase 15).
     integrations/   Pupil Cloud card, counters and the onboarding wizard
-                    (SyncPreviewDialog with participant, session and summary steps).
+                    (SyncPreviewDialog with participant, session and summary steps),
+                    and the data diagnostic (`DataDiagnosticsCard`, Phase 18A).
     importExport/   Import wizard, CSV export and JSON backup cards.
     tasks/          Task form dialog.
   pages/          One component per route.
@@ -348,7 +366,8 @@ scripts/          Node scripts run in CI (build validation, setup.sql and Edge
 supabase/         Database: migrations, generated setup.sql, preflight queries,
                   bootstrap example, tests.
   functions/      Edge Functions (Deno): `pupil-connection-test`,
-                  `pupil-discover-recordings`, `pupil-sync-recordings`; `_shared/`
+                  `pupil-discover-recordings`, `pupil-sync-recordings`,
+                  `pupil-data-diagnostics`; `_shared/`
                   modules, `_tests/` (Vitest, mocked upstreams), `_types/`
                   (type shim for tsc). Type-checked by `tsconfig.functions.json`.
   dashboard/      Generated single-file bundles for deployment from the
@@ -360,7 +379,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase10c.md`, `acceptance-phase12.md`,
                   `acceptance-phase13b.md`, `acceptance-phase14.md`,
                   `acceptance-phase15.md`, `acceptance-phase16.md`,
-                  `acceptance-phase17.md`,
+                  `acceptance-phase17.md`, `acceptance-phase18a.md`,
+                  `phase-18a-findings.md`, `phase-18a-deployment.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -626,6 +646,11 @@ The rules below are binding.
   changes a Pupil category, a counted section, an approval, a saved run or
   an analysis file**, and nothing is uploaded to or changed in Pupil Cloud.
   The coordinate origin of the export is an unverified assumption.
+  Without Pupil AOI rows (Phase 18A, `hasPupilAssignment: false`) no agreement
+  is computed and the card warns that the section is not counted;
+  `independent` includes label-only quarantines and is display only. Making
+  `local_aoi` the counted source is Phase 18B and needs a verified genuine
+  export and an explicit research decision; never mix the two sources.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -676,7 +701,8 @@ The rules below are binding.
   (`EdgeFunctionPupilCloudGateway`) for the database. The browser never calls
   Pupil Cloud and never holds a Pupil Labs token; the live gateway calls
   Supabase Edge Functions only and parses every answer strictly
-  (`parseConnectionTestBody`, `parseDiscoveryBody`, `parseSyncBody`). It sends
+  (`parseConnectionTestBody`, `parseDiscoveryBody`, `parseSyncBody`,
+  `parseDiagnosticsBody`). It sends
   `{ studyId }` to the connection test, `{ studyId, offset }` to discovery, and
   to synchronisation only which recordings go to which participant and session –
   never a time, duration, code or other value from Pupil Cloud. Never show
@@ -1036,7 +1062,7 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   relaxing the Content-Security-Policy further requires an explicit decision of
   the project owner.
 
-### Edge Functions (Phases 9C and 10A)
+### Edge Functions (Phases 9C, 10A and 18A)
 
 Description: `docs/pupil-connection-test.md`, `docs/pupil-cloud-integration.md`;
 API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
@@ -1055,12 +1081,13 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
 - **Fail closed.** `verify_jwt = true`; the function re-checks the user with
   their own JWT, then an active `admin` membership and a non-archived study
   under RLS (publishable key only – never a secret or service-role key), then
-  the configured study (`integrationScope.ts`). The connection test requires
-  an `admin`; discovery and synchronisation an `admin` or `researcher`. The
+  the configured study (`integrationScope.ts`). The connection test and the
+  data diagnostic require an `admin`; discovery and synchronisation an `admin` or `researcher`. The
   browser cannot supply a workspace, project, label or URL. Request bodies are
   exact: `{ studyId }` (connection test), `{ studyId, offset }` (discovery),
   `{ studyId, participants, sessions, recordings }` (synchronisation, at most
-  25 of each, 16 KiB); any other key rejects the request.
+  25 of each, 16 KiB), `{ studyId, recordingId, enrichmentId,
+  includeExampleEndpoints }` (diagnostic); any other key rejects the request.
 - **Project scoping.** The research scope is the Pupil Cloud project, by UUID,
   read only through `/workspaces/{ws}/projects/{pid}`; its name must be exactly
   `daniel test`. Never call the workspace recordings listing. A recording is
@@ -1095,7 +1122,22 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
   test contain no write request (the bundle test asserts it).
 - `recordingScope.ts` and `projectRecordingListing.ts` are tested helpers that
   no deployed function uses.
-- **No media (Phase 15).** No function lists or downloads recording files,
+- **Data diagnostic (Phase 18A)** (`dataDiagnostics.ts`,
+  `diagnosticEndpoints.ts`, `boundedBinary.ts`, `exportInspection.ts`): a
+  deliberate, narrow exception made at the project owner's request to the two
+  rules on documented endpoints and downloads. One recording of the verified
+  project per call; at most nine `GET` requests; every address is built in
+  `diagnosticEndpoints.ts` only. Addresses found in official Pupil Labs
+  examples but not in the specification (enrichment list and export) are asked
+  only when the administrator ticks the box, and are marked
+  `official_example`. An export is read in memory within fixed limits and
+  discarded. It returns statuses (`available`, `unavailable`, `unsupported`,
+  `not_verified`, `manual_export`), codes, counts, column names, units and, on
+  request, enrichment UUIDs – never rows, names, URLs or media – and saves
+  nothing. A 403, 404, redirect or timeout is `not_verified`, never "no data".
+  Never use it to deliver fixation data to the browser: that is a separate
+  function and a separate decision.
+- **No media (Phase 15).** Except for the Phase 18A diagnostic, no function lists or downloads recording files,
   archives or exports, refers to `download_url`, `transcoded_url`,
   `thumbnail_url` or `upload_url`, or follows a redirect;
   `scripts/edge-functions.test.mjs` enforces it. Remote playback needs the
@@ -1189,7 +1231,10 @@ explicit decision by the research team, not a code change alone.
    metadata of the authorized project and the wearer name as the participant
    code, and save references to the study, which requires the study to be
    classified `study`. Any download of recordings, video, audio, gaze or
-   fixation data is not part of 10A. Revised on 19 December 2026: the token may
+   fixation data is not part of 10A. Revised for Phase 18A: the
+   administrator's data diagnostic may read the structure of one enrichment
+   export in server memory and discard it; nothing of its content is returned
+   or stored. Revised on 19 December 2026: the token may
    be entered and the integration enabled on the real project (see "Review
    status"). **Binding: nothing may delete, modify or otherwise harm the
    original recordings in Pupil Cloud.** Every request to Pupil Cloud is a
@@ -1600,6 +1645,14 @@ or analysis exports.
   date field in `participantsPage.test.tsx`; and the demo (at most one
   experiment per child, no scheduled sessions, no registration dates, stored
   dates equal to recording dates) in `demoData.test.ts`.
+- Data diagnostic (Phase 18A): the function in
+  `supabase/functions/_tests/dataDiagnostics.test.ts` (roles, scope, every
+  status, 403, 404, 429, redirects, timeouts, size limits, damaged archives, no
+  leakage); the address list, `GET` only and no write in
+  `scripts/edge-functions.test.mjs`; the contract in
+  `pupilServiceContract.test.ts`; the card and the strict parser in
+  `dataDiagnosticsCard.test.tsx`; sections without Pupil AOIs in
+  `localAoiComparison.test.ts`.
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -1666,6 +1719,7 @@ branch for review. Nothing is merged automatically.
 | 15    | Remote playback feasibility (infeasible), export-folder scene videos with content-verified association, player controls | In review |
 | 16    | Visual AOI editor, versioned AOI geometry, local AOI comparison, JSON geometry files, migration 0013, backup version 9 | In review |
 | 17    | Data entry: withdrawal only, one experiment per child, experiment date from the recording, book order as a sequence (no migration) | In review |
+| 18A   | Eye tracking pipeline audit, administrator data diagnostic (Edge Function), local classification of exports without Pupil AOIs (display only, no migration) | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1738,7 +1792,10 @@ change and no backup version; it changes what the interface offers and
 derives, on synthetic data only (acceptance checklist
 `docs/acceptance-phase17.md`). On 21 December 2026 the project owner
 instructed merging Phase 17 into `main`; the manual acceptance checklist of
-Phase 17 has not been completed.
+Phase 17 has not been completed. Phase 18A added the Edge Function
+`pupil-data-diagnostics` and no migration; it has not been deployed or run
+against a live account (`docs/phase-18a-deployment.md`; acceptance checklist
+`docs/acceptance-phase18a.md`).
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1892,6 +1949,11 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `status` and `registeredOn` should eventually leave the schema, and the
   `registered` status the synchronisation still sets (see
   `docs/data-model.md`, open question 38).
+- Data pipeline (Phase 18A): whether an approved local AOI version becomes the
+  primary measurement source, the agreement threshold, the coordinate origin
+  on a genuine export, and whether fixation data may be downloaded through the
+  server once Pupil Labs confirms the export address (see
+  `docs/data-model.md`, open question 39).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive
