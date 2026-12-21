@@ -174,7 +174,7 @@ describe('EdgeFunctionPupilCloudGateway', () => {
     const invoke = vi.fn(() => Promise.resolve({ kind: 'response' as const, status: 200, body: body() }));
     const gateway = new EdgeFunctionPupilCloudGateway(invoke, 'study-a', () => '2026-12-18T12:00:00.000Z');
     expect(gateway.mode).toBe('live');
-    expect(gateway.features).toEqual({ connectionTest: true, discovery: true, serverSync: true });
+    expect(gateway.features).toEqual({ connectionTest: true, discovery: true, diagnostics: true, serverSync: true });
     expect((await gateway.getStatus()).connection).toBe('not_checked');
     expect(invoke).not.toHaveBeenCalled();
 

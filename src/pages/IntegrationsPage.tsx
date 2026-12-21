@@ -1,4 +1,5 @@
 import { PupilCloudCard } from '../components/integrations/PupilCloudCard';
+import { DataDiagnosticsCard } from '../components/integrations/DataDiagnosticsCard';
 import { PageIntro } from '../components/PageIntro';
 
 /** חיבורי מערכת: מצב השילוב עם שירותים חיצוניים. כרגע – Pupil Labs בלבד. */
@@ -10,6 +11,7 @@ export function IntegrationsPage() {
         אסימוני גישה אינם מוזנים בממשק ואינם נשמרים בדפדפן.
       </PageIntro>
       <PupilCloudCard />
+      <DataDiagnosticsCard />
     </div>
   );
 }

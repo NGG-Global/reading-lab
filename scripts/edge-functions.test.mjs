@@ -10,6 +10,13 @@ import {
   stripImports,
 } from './build-edge-functions.mjs';
 
+/**
+ * The one function that may name a file, export or enrichment address (Phase 18A, at the
+ * project owner's request). Every other function keeps the Phase 15 rule unchanged.
+ */
+const DIAGNOSTIC_FUNCTION = 'pupil-data-diagnostics';
+const FUNCTIONS_WITHOUT_FILES = EDGE_FUNCTIONS.filter((name) => name !== DIAGNOSTIC_FUNCTION);
+
 describe('Edge Function dashboard bundles', () => {
   it.each(EDGE_FUNCTIONS)('%s: the committed bundle is up to date', (name) => {
     expect(readFileSync(bundlePath(name), 'utf8')).toBe(buildBundle(name));
@@ -45,7 +52,15 @@ describe('Edge Function dashboard bundles', () => {
     expect(bundle).not.toContain('selectProjectRecordingIds');
   });
 
-  it.each(EDGE_FUNCTIONS)('%s: never requests media, files or download links (Phase 15)', (name) => {
+  it('exempts exactly one function from the file rule', () => {
+    expect(FUNCTIONS_WITHOUT_FILES).toEqual([
+      'pupil-connection-test',
+      'pupil-discover-recordings',
+      'pupil-sync-recordings',
+    ]);
+  });
+
+  it.each(FUNCTIONS_WITHOUT_FILES)('%s: never requests media, files or download links (Phase 15)', (name) => {
     const bundle = buildBundle(name);
     // Remote playback was found infeasible (docs/phase-10b2-remote-playback.md): no
     // function lists or downloads recording files, archives or exports, and none
@@ -53,10 +68,38 @@ describe('Edge Function dashboard bundles', () => {
     expect(bundle).not.toMatch(/\/files\b/);
     expect(bundle).not.toMatch(/\.zip\b/);
     expect(bundle).not.toContain('raw-data-export');
+    expect(bundle).not.toMatch(/\/enrichments\//);
     expect(bundle).not.toMatch(/\b(download_url|transcoded_url|thumbnail_url|upload_url)\b/);
     expect(bundle).not.toMatch(/\.mp4\b/i);
     expect(bundle).not.toMatch(/redirect: '(follow|error)'/);
     expect(bundle.match(/redirect: '[a-z]+'/g)?.every((value) => value === "redirect: 'manual'")).toBe(true);
+  });
+
+  it('pupil-data-diagnostics: only reads, for administrators, and names no media or download link', () => {
+    const bundle = buildBundle(DIAGNOSTIC_FUNCTION);
+    expect(bundle.match(/method: '[A-Z]+'/g)?.every((value) => value === "method: 'GET'")).toBe(true);
+    expect(bundle).not.toContain('save_study_changes');
+    expect(bundle).not.toContain('postJson(');
+    expect(bundle).toContain('requireAdmin: true');
+    expect(bundle).not.toMatch(/redirect: '(follow|error)'/);
+    expect(bundle).not.toMatch(/\b(download_url|transcoded_url|thumbnail_url|upload_url)\b/);
+    expect(bundle).not.toMatch(/get\('location'\)/i);
+    // No recording archive and no single file: only the list, and the start of one export.
+    expect(bundle).not.toMatch(/recordings\.zip|\}\.zip/);
+    expect(bundle).not.toMatch(/\/files\//);
+  });
+
+  it('pupil-data-diagnostics: the complete list of its addresses', () => {
+    const source = readFileSync(join(FUNCTIONS_DIR, '_shared', 'diagnosticEndpoints.ts'), 'utf8');
+    expect([...source.matchAll(/return `([^`]+)`;/g)].map((match) => match[1])).toEqual([
+      '${workspace}/recordings/${recordingId}/files',
+      '${workspace}/recordings/${recordingId}/events',
+      '${project}/aoi_labels/',
+      '${workspace}/recordings:raw-data-export?ids=${recordingId}',
+      '${project}/enrichments/${pathId(endpoint.enrichmentId)}/aois:stats?rids=${recordingId}',
+      '${project}/enrichments/',
+      '${project}/enrichments/${pathId(endpoint.enrichmentId)}/export',
+    ]);
   });
 
   it('pupil-connection-test: contains neither discovery nor synchronisation', () => {

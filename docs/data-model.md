@@ -1147,6 +1147,16 @@ of a slot in the edition card).
   nothing is sent anywhere; nothing is uploaded to, or changed in, Pupil
   Cloud. The origin of the export coordinates (top-left, y downwards) is an
   assumption that has not been verified against a genuine export.
+- **Exports without Pupil-defined AOIs (Phase 18A).** When a folder has no
+  usable `aoi_fixations.csv`, every on-image fixation is `unknown` for the
+  counted totals. The section is still classified locally
+  (`hasPupilAssignment: false`), no agreement is computed ("–", never 0%), and
+  the card warns that these sections do not enter the analysis files.
+  `independent` is the local ratio that also includes fixations quarantined
+  only by their Pupil labels (`label_not_assigned`, `ambiguous_assignment`); it
+  is shown and never counted. Making the local classification the counted
+  source is a Phase 18B decision
+  ([`phase-18a-findings.md`](phase-18a-findings.md), sections 6 and 8).
 - **Backup version 9** carries `aoiSets`; version 8 and earlier are read
   without them.
 
@@ -1702,6 +1712,13 @@ These points were decided provisionally and should be confirmed:
     the schema (not done: no migration in Phase 17); and whether children
     created by the synchronisation should be `active` rather than
     `registered` (the server is unchanged).
+39. **Local AOIs as the primary measurement source (Phase 18A).** Whether an
+    approved local AOI version should replace the Pupil Cloud assignment as
+    the counted source; the agreement threshold and the recordings used to
+    check it; how fixations in `ignore` regions or outside every region are
+    counted; and whether fixation data may be downloaded through the server
+    once the export address is confirmed (today only a bounded diagnostic
+    reads it, and keeps nothing).
 
 ## מילון נתונים
 

@@ -1,4 +1,4 @@
-# Pupil Cloud integration (Phases 9B, 9C and 10A)
+# Pupil Cloud integration (Phases 9B, 9C, 10A and 18A)
 
 Phase 9B added the recording management workspace and the integrations page.
 Phase 9C added a **server-side connection test** (`pupil-connection-test`, a
@@ -6,7 +6,9 @@ Supabase Edge Function) and the live gateway that calls it. Phase 10A adds
 **recording discovery** (`pupil-discover-recordings`) and **metadata
 synchronisation** (`pupil-sync-recordings`), the four-step onboarding wizard,
 and manual classification of recordings by condition. The browser still sends
-no request to Pupil Cloud and holds no Pupil Labs token.
+no request to Pupil Cloud and holds no Pupil Labs token. Phase 18A adds an
+administrator-only **data diagnostic** of one recording
+(`pupil-data-diagnostics`).
 
 > Since 19 December 2026 the live connection may be enabled and real data
 > stored, under the approval recorded in `CLAUDE.md` ("Review status").
@@ -23,7 +25,10 @@ and the endpoints used), [`pupil-connection-test.md`](pupil-connection-test.md)
 [`pupil-edge-functions-setup.md`](pupil-edge-functions-setup.md) (secrets and
 the connection test, Hebrew) and
 [`pupil-recording-sync-setup.md`](pupil-recording-sync-setup.md) (Phase 10A
-deployment and testing, Hebrew).
+deployment and testing, Hebrew). Phase 18A:
+[`phase-18a-findings.md`](phase-18a-findings.md),
+[`phase-18a-deployment.md`](phase-18a-deployment.md) and
+[`acceptance-phase18a.md`](acceptance-phase18a.md) (Hebrew).
 
 ## Research workflow (Phase 10A)
 
@@ -67,7 +72,7 @@ are different objects in Pupil Cloud.
 
 | Workspace | Gateway | Features |
 | --------- | ------- | -------- |
-| Database (configured build) | `EdgeFunctionPupilCloudGateway` (one per study session) | Connection test (administrators), discovery and synchronisation (researchers and administrators) through the three Edge Functions. Synchronisation saves only in a study classified `study`. |
+| Database (configured build) | `EdgeFunctionPupilCloudGateway` (one per study session) | Connection test (administrators), discovery and synchronisation (researchers and administrators) through the Edge Functions; the data diagnostic (administrators). Synchronisation saves only in a study classified `study`. |
 | Demo (synthetic data) | `MockPupilCloudGateway` | A synthetic listing built from the demo dataset; the import is one local save. Reports `simulated`, never `connected`. |
 | – | `NotConfiguredPupilCloudGateway` | Safe default for tests; sends no request, every action rejects with `not_configured`. |
 
@@ -87,9 +92,10 @@ IntegrationsPage → PupilCloudCard → usePupilCloud() → PupilCloudGateway
 ```
 
 - **`PupilCloudGateway`** (`src/repositories/PupilCloudGateway.ts`): `mode`
-  (`demo` | `live`), `features` (`connectionTest`, `discovery`, `serverSync`),
+  (`demo` | `live`), `features` (`connectionTest`, `discovery`, `serverSync`, `diagnostics`),
   `getStatus()`, `checkConnection()`, `discoverRecordings({ onProgress, signal })`,
-  `synchronize(request)` and `recordSynchronization()`. Failures are
+  `synchronize(request)`, `recordSynchronization()` and
+  `diagnoseRecording(request)`. Failures are
   `PupilCloudError` with a failure kind and, for the live services, the
   server's reason code; the interface shows a fixed Hebrew message
   (`PUPIL_SERVICE_REASON_MESSAGES`) and never quotes the server.
@@ -112,11 +118,11 @@ IntegrationsPage → PupilCloudCard → usePupilCloud() → PupilCloudGateway
 
 ### The Edge Functions
 
-All three verify the caller with their own JWT, then an active membership in a
+All four verify the caller with their own JWT, then an active membership in a
 non-archived study under Row Level Security (publishable key only, never a
 secret or service-role key), the server settings, the configured study and the
-configured project (`integrationScope.ts`). The connection test requires an
-administrator; discovery and synchronisation require a researcher or an
+configured project (`integrationScope.ts`). The connection test and the
+data diagnostic require an administrator; discovery and synchronisation require a researcher or an
 administrator. Details of the Pupil requests: [`pupil-cloud-api.md`](pupil-cloud-api.md),
 section 5.
 
@@ -124,6 +130,7 @@ section 5.
 | -------- | ------- | ------- | ------ |
 | `pupil-connection-test` | `{ studyId }` | State, reason, six check outcomes, recording count | Nothing |
 | `pupil-discover-recordings` | `{ studyId, offset }` | One batch of up to 20 recordings: identifier, status and issue codes, participant code (wearer name, only when it is a valid code), opaque wearer reference (16 hex characters of SHA-256 over project and wearer UUIDs), `recordedAt`, local date and time (Asia/Jerusalem), duration in seconds, processing, availability | Nothing |
+| `pupil-data-diagnostics` | `{ studyId, recordingId, enrichmentId, includeExampleEndpoints }` | Per capability: status, evidence, note code and count; file categories; column names, units and row counts of an enrichment export; enrichment identifiers on request ([`pupil-cloud-api.md`](pupil-cloud-api.md), section 7) | Nothing |
 | `pupil-sync-recordings` | `{ studyId, participants, sessions, recordings }` – only which recordings go where | Per-recording outcome (`created`, `already_synced`, `archived_reference`, `refused`, `not_saved`) and created counts | One `save_study_changes` call with the caller's JWT |
 
 Synchronisation re-reads every requested recording from the verified project
@@ -243,8 +250,8 @@ fail the next call (tests only).
 
 ## 7. The integrations page
 
-`#/integrations` (`חיבורי מערכת`) shows one card, "Pupil Labs · Pupil Cloud".
-It distinguishes four things: **חיבור למסד הנתונים** (the study repository's
+`#/integrations` (`חיבורי מערכת`) shows two cards. The first is "Pupil Labs · Pupil
+Cloud". It distinguishes four things: **חיבור למסד הנתונים** (the study repository's
 synchronisation state; in the demo, that data lives in the browser's memory),
 **חיבור ל-Pupil Cloud** (the connection test), **גילוי הקלטות ב-Pupil Cloud**
 (טרם בוצע, מחפש הקלטות…, הושלם, הושלם חלקית, שליפת הנתונים נכשלה) and **סנכרון
@@ -266,6 +273,14 @@ synchronisation times are kept in memory for the session only.
 
 The header label of the connected database state is "מסד הנתונים מחובר".
 
+**אבחון נתוני מעקב העיניים** (Phase 18A, administrators only) diagnoses one
+explicitly selected recording that has a Pupil Cloud UUID. It shows five
+statuses: זמין, לא קיים, לא נתמך, טרם אומת, נדרש ייצוא ידני. A missing address, a
+refused request or a timeout is "טרם אומת", never "no data". The addresses that
+are outside the specification are asked only when their box is ticked. The
+report is component state, is cleared when the selection changes, and is
+parsed strictly (`parseDiagnosticsBody`). The demo shows a simulated report.
+
 ## 8. Tests
 
 | File | Covers |
@@ -273,10 +288,11 @@ The header label of the connected database state is "מסד הנתונים מח�
 | `pupilCloudSync.test.ts` | Exact matching, leading zeros, case, twin suffixes, unknown wearers, manual assignment, a code under several wearers, archived participants, sessions (single, several, none, unknown date), interrupted and multiple recordings, approvals, safe selection, batches, the demo changes, the demo listing and the gateways |
 | `pupilDiscovery.test.ts` | Strict parsing of discovery and sync responses, the discovery loop (batches, resume, rate limit, changed listing, partial and failed batches, abort) and the sync run (progress, already synchronised, stop on failure, conflict) |
 | `pupilServiceContract.test.ts` | The real server handlers wired to the live gateway: metadata, 45 recordings in three batches, failed details, an empty project, a disabled integration, a wrong workspace or project, viewers and outsiders, another study, repeated synchronisation (idempotent), stale data and a synthetic study |
+| `dataDiagnosticsCard.test.tsx`, `supabase/functions/_tests/dataDiagnostics.test.ts` | The data diagnostic: roles, scope, statuses, limits, no leakage, strict parsing, the card |
 | `researchTime.test.ts` | Local date and time in Asia/Jerusalem (winter and summer offsets, after midnight), millisecond precision, invalid timestamps (calendar, ranges), chronological order |
 | `integrationsPage.test.tsx` | The card states and counters, roles, the wizard, the demo import, the live connection test |
 | `recordingTable.test.ts`, `recordingsPage.test.tsx` | The awaiting filter and counter, start time, manual classification and roles |
-| `supabase/functions/_tests/*.test.ts`, `scripts/edge-functions.test.mjs` | The three Edge Functions against mocked upstream services: every security case, limits, timeouts, partial failures, no leakage, no console output; the dashboard bundles |
+| `supabase/functions/_tests/*.test.ts`, `scripts/edge-functions.test.mjs` | The Edge Functions against mocked upstream services: every security case, limits, timeouts, partial failures, no leakage, no console output; the dashboard bundles |
 | `supabase/tests/rls-tests.sql` (1100–1112) | Migration 0007: `recorded_at`, classification within the session, the required `condition_id` key |
 
 ## 9. Open decisions
@@ -307,3 +323,7 @@ The header label of the connected database state is "מסד הנתונים מח�
    recording joins the child's one experiment with a flag (see
    `docs/data-model.md`, open question 38).
 8. **Size limit.** Discovery processes at most 2,000 recordings per project.
+9. **Automatic retrieval of mapped fixations (Phase 18A).** Not built. It needs
+   a successful live diagnostic, confirmation from Pupil Labs that the
+   enrichment export address is supported, and an explicit decision of the
+   project owner.

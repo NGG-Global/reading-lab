@@ -714,6 +714,7 @@ export const SCOPE_FAILURE_REASONS = [
   'not_authenticated',
   'not_member',
   'not_writer',
+  'not_admin',
   'study_archived',
   'wrong_study',
   'token_rejected',
@@ -759,6 +760,8 @@ export interface ScopeDependencies {
    * (`study`). Checked before any request to Pupil Cloud.
    */
   requireResearchData?: boolean;
+  /** Diagnostics only (Phase 18A): administrators, not every member who may write. */
+  requireAdmin?: boolean;
 }
 
 /** More recordings than this in one project are refused instead of being read in part. */
@@ -775,7 +778,8 @@ function scopeFailure(
 
 /**
  * Runs the checks in order; each runs only after the previous one passed.
- * Configuration problems are reported only to verified members who may write.
+ * Configuration problems are reported only to verified members who may write
+ * (administrators only, when `requireAdmin` is set).
  */
 export async function openIntegrationScope(
   accessToken: string,
@@ -785,7 +789,8 @@ export async function openIntegrationScope(
   const supabase = readSupabaseAccessSettings(deps.env);
   if (supabase === null) return scopeFailure('error', 'membership_check_unavailable', 503);
 
-  const membership = await verifyStudyWriter({
+  const verifyMember = deps.requireAdmin === true ? verifyStudyAdmin : verifyStudyWriter;
+  const membership = await verifyMember({
     settings: supabase,
     accessToken,
     studyId,
@@ -799,7 +804,7 @@ export async function openIntegrationScope(
       case 'membership_check_unavailable':
         return scopeFailure('error', 'membership_check_unavailable', 503);
       case 'not_admin':
-        return scopeFailure('unauthorized', 'not_writer', 403);
+        return scopeFailure('unauthorized', deps.requireAdmin === true ? 'not_admin' : 'not_writer', 403);
       default:
         return scopeFailure('unauthorized', membership.reason, 403);
     }

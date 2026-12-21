@@ -1,4 +1,10 @@
 import type {
+  DiagnosticCapability,
+  DiagnosticEvidence,
+  DiagnosticExportFile,
+  DiagnosticFileCategory,
+  DiagnosticNote,
+  DiagnosticStatus,
   AoiCategory,
   AoiFileError,
   AoiGeometryIssueCode,
@@ -763,6 +769,8 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
   study_not_authorized:
     'סיווג המחקר אינו "נתוני מחקר", ולכן ייבוא הקלטות מ-Pupil Cloud חסום.',
   recording_refused: 'אחת ההקלטות או יותר לא אושרו לשמירה, ולכן דבר לא נשמר בבקשה זו.',
+  recording_not_in_project: 'ההקלטה אינה שייכת לפרויקט המחקר שאומת, ולכן לא נבדקה.',
+  recording_unavailable: 'פרטי ההקלטה לא נקראו מ-Pupil Cloud, ולכן האבחון לא בוצע. אין בכך ללמד שאין להקלטה נתונים.',
   metadata_unavailable: 'פרטי אחת ההקלטות או יותר לא נקראו מחדש ב-Pupil Cloud, ולכן דבר לא נשמר.',
   migration_missing: 'מסד הנתונים אינו מעודכן: יש להריץ את מיגרציה 0007 לפני הסנכרון.',
   study_data_unavailable: 'לא ניתן היה לקרוא את נתוני המחקר במסד. אפשר לנסות שוב.',
@@ -771,6 +779,96 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
   save_outcome_unknown:
     'לא התקבל אישור לשמירה, וייתכן שנשמרה. הנתונים נטענים מחדש; סנכרון חוזר בטוח ואינו יוצר כפילויות.',
   listing_changed: 'רשימת ההקלטות בפרויקט השתנתה במהלך הגילוי. יש לחפש שוב.',
+};
+
+/* ---------- אבחון נתונים (שלב 18A) ---------- */
+
+export const DIAGNOSTIC_CAPABILITY_LABELS: Record<DiagnosticCapability, string> = {
+  recording_processing: 'עיבוד המבט של ההקלטה ב-Pupil Cloud',
+  file_manifest: 'רשימת הקבצים של ההקלטה',
+  raw_fixations: 'קיבועים גולמיים (לא ממופים)',
+  raw_gaze: 'נתוני מבט גולמיים',
+  scene_video: 'וידאו הסצנה',
+  timeseries_export: 'ייצוא Timeseries של ההקלטה',
+  recording_events: 'אירועים בהקלטה',
+  aoi_labels: 'תוויות AOI בפרויקט',
+  aoi_statistics: 'סטטיסטיקת AOI של העשרה',
+  aoi_geometry: 'גאומטריית AOI',
+  enrichment_list: 'רשימת ההעשרות בפרויקט',
+  enrichment_export: 'ייצוא תוצאות ההעשרה',
+  mapped_fixations: 'קיבועים ממופים לתמונת הייחוס',
+  aoi_fixations: 'שיוך קיבועים ל-AOI של Pupil Cloud',
+  section_timestamps: 'זמני המקטעים (sections)',
+};
+
+export const DIAGNOSTIC_STATUS_LABELS: Record<DiagnosticStatus, string> = {
+  available: 'זמין',
+  unavailable: 'לא קיים',
+  unsupported: 'לא נתמך',
+  not_verified: 'טרם אומת',
+  manual_export: 'נדרש ייצוא ידני',
+};
+
+export const DIAGNOSTIC_STATUS_DESCRIPTIONS: Record<DiagnosticStatus, string> = {
+  available: 'תשובת Pupil Cloud הראתה שהנתון קיים.',
+  unavailable: 'תשובת Pupil Cloud הראתה במפורש שהנתון אינו קיים.',
+  unsupported: 'אין ב-API דרך קריאה מתועדת לנתון.',
+  not_verified: 'לא נבדק, או שהתשובה אינה מכריעה. אין ללמוד מכך שהנתון חסר.',
+  manual_export: 'יש להוריד את ייצוא ההעשרה מ-Pupil Cloud ולייבא אותו בעמוד "הכנה לניתוח".',
+};
+
+export const DIAGNOSTIC_EVIDENCE_LABELS: Record<DiagnosticEvidence, string> = {
+  specification: 'מפרט ה-API הרשמי',
+  official_example: 'דוגמה רשמית, מחוץ למפרט',
+  documentation: 'תיעוד הייצוא',
+};
+
+export const DIAGNOSTIC_NOTE_LABELS: Record<DiagnosticNote, string> = {
+  listed_in_manifest: 'מופיע ברשימת הקבצים; הקובץ לא נפתח.',
+  not_in_manifest: 'אינו מופיע בשם מוכר ברשימת הקבצים. ייתכן שהוא זמין רק בייצוא.',
+  manifest_unavailable: 'רשימת הקבצים לא נקראה, ולכן אין מסקנה.',
+  archive_not_opened: 'הייצוא התחיל ונעצר מיד. תוכן הארכיון לא נבדק.',
+  read_from_export: 'נקרא מתוך ייצוא ההעשרה.',
+  export_not_mapped: 'הקואורדינטות בייצוא הן של מצלמת הסצנה, ולא של תמונת הייחוס.',
+  normalized_coordinates: 'קואורדינטות מנורמלות של משטח (Marker Mapper), ולא פיקסלים של תמונת ייחוס.',
+  columns_not_recognized: 'הקובץ נקרא, אך העמודות הנדרשות לא זוהו.',
+  no_rows_for_recording: 'הקובץ נקרא, ואין בו שורות של ההקלטה שנבחרה.',
+  none_defined: 'התקבלה רשימה ריקה.',
+  not_processed: 'Pupil Cloud מדווח שעיבוד ההקלטה לא הושלם.',
+  processing_unknown: 'מצב העיבוד לא דווח.',
+  enrichment_id_needed: 'יש להזין מזהה העשרה.',
+  examples_not_requested: 'לא נבדק: הבדיקה המורחבת לא סומנה.',
+  no_documented_method: 'המפרט אינו כולל קריאה של צורות ה-AOI.',
+  address_not_found: 'הכתובת לא נמצאה או שהמזהה שגוי. אין ללמוד מכך שהנתון חסר.',
+  access_denied: 'לאסימון שבשרת אין הרשאה לנתון.',
+  redirected: 'התקבלה הפניה לכתובת אחרת. ההפניה לא נפתחה.',
+  too_large: 'גדול מהמגבלה של האבחון; התוכן לא נבדק.',
+  unexpected_answer: 'התקבלה תשובה במבנה שאינו מוכר.',
+  timeout: 'לא התקבלה תשובה בזמן.',
+  rate_limited: 'Pupil Cloud הגביל זמנית את מספר הבקשות.',
+  service_error: 'Pupil Cloud החזיר שגיאה.',
+  not_attempted: 'האבחון נעצר לפני בדיקה זו.',
+};
+
+export const DIAGNOSTIC_FILE_CATEGORY_LABELS: Record<DiagnosticFileCategory, string> = {
+  fixations: 'קיבועים',
+  gaze: 'מבט',
+  scene_video: 'וידאו הסצנה',
+  eye_video: 'וידאו העיניים',
+  eye_state: 'מצב העין',
+  blinks: 'מצמוצים',
+  worn: 'זיהוי הרכבה',
+  motion: 'חיישן תנועה',
+  events: 'אירועים',
+  calibration: 'כיול',
+  metadata: 'מטא־נתונים',
+  other: 'קבצים אחרים',
+};
+
+export const DIAGNOSTIC_COORDINATE_LABELS: Record<NonNullable<DiagnosticExportFile['coordinates']>, string> = {
+  reference_image_px: 'ממופה: פיקסלים של תמונת הייחוס',
+  surface_normalized: 'ממופה: משטח, ערכים מנורמלים',
+  scene_camera_px: 'גולמי: פיקסלים של מצלמת הסצנה',
 };
 
 /** ממצא על הקלטה שנמצאה. */

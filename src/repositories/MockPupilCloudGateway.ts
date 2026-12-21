@@ -3,11 +3,14 @@ import type {
   PupilCloudFailure,
   PupilCloudFeatures,
   PupilCloudStatus,
+  PupilDiagnostics,
+  PupilDiagnosticsRequest,
   RecordingDiscovery,
   RecordingSyncRequest,
   RecordingSyncResult,
   StudyDataset,
 } from '../models';
+import { buildDemoDiagnostics } from './demoDiagnostics';
 import {
   EMPTY_PUPIL_CLOUD_STATUS,
   PupilCloudError,
@@ -40,6 +43,7 @@ export class MockPupilCloudGateway implements PupilCloudGateway {
     connectionTest: true,
     discovery: true,
     serverSync: false,
+    diagnostics: true,
   };
   private lastSyncedAt: string | null = null;
   private checkedAt: string | null = null;
@@ -116,6 +120,11 @@ export class MockPupilCloudGateway implements PupilCloudGateway {
 
   synchronize(_request: RecordingSyncRequest): Promise<RecordingSyncResult> {
     return Promise.reject(new PupilCloudError('not_enabled'));
+  }
+
+  async diagnoseRecording(request: PupilDiagnosticsRequest): Promise<PupilDiagnostics> {
+    await this.settle();
+    return buildDemoDiagnostics(request, new Date().toISOString());
   }
 
   async recordSynchronization(): Promise<void> {

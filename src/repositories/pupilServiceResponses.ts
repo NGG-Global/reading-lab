@@ -43,6 +43,7 @@ export const SERVICE_REASONS = [
   'not_authenticated',
   'not_member',
   'not_writer',
+  'not_admin',
   'study_archived',
   'wrong_study',
   'token_rejected',
@@ -61,6 +62,8 @@ export const SERVICE_REASONS = [
   'study_not_authorized',
   'invalid_request',
   'recording_refused',
+  'recording_not_in_project',
+  'recording_unavailable',
   'metadata_unavailable',
   'migration_missing',
   'study_data_unavailable',
@@ -69,7 +72,7 @@ export const SERVICE_REASONS = [
   'save_outcome_unknown',
 ] as const satisfies readonly PupilServiceReason[];
 
-const SCOPE_FAILURE_STATES = [
+export const SCOPE_FAILURE_STATES = [
   'unauthorized',
   'not_configured',
   'project_not_verified',

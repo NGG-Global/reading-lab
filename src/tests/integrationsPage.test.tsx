@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type {
   DiscoveredRecording,
   PupilCloudStatus,
+  PupilDiagnosticsRequest,
   RecordingDiscovery,
   RecordingSyncRequest,
   RecordingSyncResult,
@@ -18,6 +19,7 @@ import {
   type EdgeFunctionResponse,
   type PupilCloudGateway,
 } from '../repositories';
+import { buildDemoDiagnostics } from '../repositories/demoDiagnostics';
 import { listChildren } from '../services/participants';
 import { child, conditionsFor, datasetOf, recording, session } from './fixtures';
 import { renderApp } from './renderApp';
@@ -221,7 +223,7 @@ describe('integrations page (demo)', () => {
 /** שער "חי" לבדיקות: מחזיר גילוי ותוצאת סנכרון מדומים. */
 class FakeLiveGateway implements PupilCloudGateway {
   readonly mode = 'live';
-  readonly features = { connectionTest: true, discovery: true, serverSync: true };
+  readonly features = { connectionTest: true, discovery: true, serverSync: true, diagnostics: true };
   status: PupilCloudStatus = { ...EMPTY_PUPIL_CLOUD_STATUS, connection: 'connected' };
   discovery: RecordingDiscovery = liveDiscovery([]);
   failure: PupilCloudError | null = null;
@@ -240,6 +242,10 @@ class FakeLiveGateway implements PupilCloudGateway {
         items: request.recordings.map((entry) => ({ recordingId: entry.recordingId, outcome: 'created' as const, issue: null })),
       },
     ),
+  );
+
+  readonly diagnoseRecording = vi.fn((request: PupilDiagnosticsRequest) =>
+    this.failure ? Promise.reject(this.failure) : Promise.resolve(buildDemoDiagnostics(request, '2026-12-21T10:00:00.000Z')),
   );
 
   getStatus() {

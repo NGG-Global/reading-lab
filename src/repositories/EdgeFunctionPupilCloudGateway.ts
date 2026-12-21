@@ -3,6 +3,8 @@ import type {
   DiscoveryStopReason,
   PupilCloudFeatures,
   PupilCloudStatus,
+  PupilDiagnostics,
+  PupilDiagnosticsRequest,
   PupilServiceReason,
   RecordingDiscovery,
   RecordingSyncRequest,
@@ -18,6 +20,7 @@ import {
   interpretConnectionTestResponse,
   type EdgeFunctionResponse,
 } from './pupilConnectionResponse';
+import { parseDiagnosticsBody } from './pupilDiagnosticsResponse';
 import {
   DISCOVERY_BATCH_SIZE,
   parseDiscoveryBody,
@@ -29,6 +32,7 @@ import {
 export const PUPIL_CONNECTION_TEST_FUNCTION = 'pupil-connection-test';
 export const PUPIL_DISCOVER_FUNCTION = 'pupil-discover-recordings';
 export const PUPIL_SYNC_FUNCTION = 'pupil-sync-recordings';
+export const PUPIL_DIAGNOSTICS_FUNCTION = 'pupil-data-diagnostics';
 
 /** קריאה לפונקציית Edge Function עם ההתחברות הנוכחית. הגוף – JSON בלבד. */
 export type EdgeFunctionInvoker = (
@@ -37,7 +41,7 @@ export type EdgeFunctionInvoker = (
 ) => Promise<EdgeFunctionResponse>;
 
 /**
- * השער החי: פונה רק לשלוש הפונקציות בפרויקט Supabase של המחקר, עם אסימון
+ * השער החי: פונה רק לארבע הפונקציות בפרויקט Supabase של המחקר, עם אסימון
  * ההתחברות של המשתמש. הגוף כולל את מזהה המחקר, מיקום בגילוי, או מזהי הקלטות
  * והחלטות שיוך בסנכרון; סביבת העבודה, פרויקט המחקר ואסימון Pupil Cloud מוגדרים
  * בצד השרת בלבד, והשרת קורא מחדש את פרטי ההקלטות לפני כל שמירה.
@@ -48,6 +52,7 @@ export class EdgeFunctionPupilCloudGateway implements PupilCloudGateway {
     connectionTest: true,
     discovery: true,
     serverSync: true,
+    diagnostics: true,
   };
   private status: PupilCloudStatus = EMPTY_PUPIL_CLOUD_STATUS;
   private readonly invoke: EdgeFunctionInvoker;
@@ -198,6 +203,18 @@ export class EdgeFunctionPupilCloudGateway implements PupilCloudGateway {
         : null;
     if (parsed?.kind === 'result') return parsed.result;
     throw serviceError(response, parsed?.kind === 'failure' ? parsed : null);
+  }
+
+  async diagnoseRecording(request: PupilDiagnosticsRequest): Promise<PupilDiagnostics> {
+    const response = await this.call(PUPIL_DIAGNOSTICS_FUNCTION, {
+      studyId: this.studyId,
+      recordingId: request.recordingId,
+      enrichmentId: request.enrichmentId,
+      includeExampleEndpoints: request.includeExampleEndpoints,
+    });
+    const parsed = response.kind === 'response' ? parseDiagnosticsBody(response.body) : null;
+    if (parsed?.kind === 'report') return parsed.report;
+    throw serviceError(response, parsed);
   }
 
   recordSynchronization(): Promise<void> {

@@ -3,6 +3,8 @@ import type {
   PupilCloudFailure,
   PupilCloudFeatures,
   PupilCloudStatus,
+  PupilDiagnostics,
+  PupilDiagnosticsRequest,
   PupilServiceReason,
   RecordingDiscovery,
   RecordingSyncRequest,
@@ -50,6 +52,11 @@ export interface PupilCloudGateway {
    * תוצאה – הרשאה, הגדרות, תקלה – נדחית ב-`PupilCloudError`.
    */
   synchronize(request: RecordingSyncRequest): Promise<RecordingSyncResult>;
+  /**
+   * אבחון הנתונים של הקלטה אחת (שלב 18A): אילו נתונים Pupil Cloud מציע לה בפועל.
+   * קודים, ספירות ושמות עמודות מתועדים בלבד. אינו שומר דבר.
+   */
+  diagnoseRecording(request: PupilDiagnosticsRequest): Promise<PupilDiagnostics>;
   /** מתעד סנכרון שהושלם בהפעלה זו (מועד הסנכרון האחרון). אינו שולח דבר. */
   recordSynchronization(): Promise<void>;
 }
@@ -107,6 +114,7 @@ export class NotConfiguredPupilCloudGateway implements PupilCloudGateway {
     connectionTest: false,
     discovery: false,
     serverSync: false,
+    diagnostics: false,
   };
 
   getStatus(): Promise<PupilCloudStatus> {
@@ -122,6 +130,10 @@ export class NotConfiguredPupilCloudGateway implements PupilCloudGateway {
   }
 
   synchronize(_request: RecordingSyncRequest): Promise<RecordingSyncResult> {
+    return Promise.reject(new PupilCloudError('not_configured'));
+  }
+
+  diagnoseRecording(_request: PupilDiagnosticsRequest): Promise<PupilDiagnostics> {
     return Promise.reject(new PupilCloudError('not_configured'));
   }
 
