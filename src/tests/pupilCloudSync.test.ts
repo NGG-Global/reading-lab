@@ -154,7 +154,12 @@ describe('participant matching by wearer name', () => {
       manual: false,
     });
     expect(entry.reviewRequired).toBe(false);
-    expect(entry.sessions[0]?.resolution).toEqual({ kind: 'existing', sessionId: 'S-1', manual: false });
+    expect(entry.sessions[0]?.resolution).toEqual({
+      kind: 'existing',
+      sessionId: 'S-1',
+      manual: false,
+      storedDate: 'same',
+    });
     expect(entry.sessions[0]?.recordings[0]).toMatchObject({ ready: true, safe: true, selected: false });
   });
 
@@ -215,7 +220,12 @@ describe('participant matching by wearer name', () => {
     const result = plan(buildStudy(), recordings, decide({ assignments: new Map([[key, 'RL-C-001']]) }));
     const [entry] = result.participants;
     expect(entry?.resolution).toEqual({ kind: 'existing', childId: 'RL-C-001', code: '0123', manual: true });
-    expect(entry?.sessions[0]?.resolution).toEqual({ kind: 'existing', sessionId: 'S-1', manual: false });
+    expect(entry?.sessions[0]?.resolution).toEqual({
+      kind: 'existing',
+      sessionId: 'S-1',
+      manual: false,
+      storedDate: 'same',
+    });
     expect(entry?.sessions[0]?.recordings[0]).toMatchObject({ ready: true, manual: true, safe: false });
   });
 
@@ -247,7 +257,7 @@ describe('participant matching by wearer name', () => {
 });
 
 describe('sessions and recordings', () => {
-  it('groups several recordings of one child and date into one session, in chronological order', () => {
+  it('groups recordings by date, in chronological order, and proposes one experiment on the earliest date', () => {
     const result = plan(EMPTY_STUDY, [
       found(3, { recordedAt: '2026-03-10T08:40:00Z', localTime: '10:40:00' }),
       found(1, { recordedAt: '2026-03-10T08:15:30Z' }),
@@ -261,7 +271,11 @@ describe('sessions and recordings', () => {
       cloudId(2),
       cloudId(3),
     ]);
-    expect(result.counters).toMatchObject({ newRecordings: 4, proposedSessions: 2, newParticipants: 1 });
+    // כל ילד/ה משתתף/ת בניסוי אחד: ניסוי חדש מוצע רק בתאריך ההקלטה המוקדמת, והקלטות
+    // מתאריך אחר ממתינות לסנכרון הבא, שבו יצורפו לאותו ניסוי.
+    expect(entry.sessions[1]?.resolution).toEqual({ kind: 'blocked', reason: 'other_date' });
+    expect(entry.sessions[1]?.recordings[0]).toMatchObject({ ready: false, safe: false });
+    expect(result.counters).toMatchObject({ newRecordings: 4, proposedSessions: 1, newParticipants: 1 });
   });
 
   it('keeps an interrupted recording and its continuation as separate, unclassified candidates', () => {
@@ -276,15 +290,49 @@ describe('sessions and recordings', () => {
     expect(JSON.stringify(result)).not.toMatch(/condition/i);
   });
 
-  it('proposes a session for an existing participant without one on that date, after approval only', () => {
-    const recordings = [found(1, { participantCode: '0123', localDate: '2026-03-20' })];
-    const pending = group(plan(buildStudy(), recordings), '0123');
+  it('proposes an experiment for an existing participant without one, after approval only', () => {
+    const recordings = [found(1, { participantCode: '9558A', localDate: '2026-03-20' })];
+    const pending = group(plan(buildStudy(), recordings), '9558A');
     expect(pending.sessions[0]?.resolution).toEqual({ kind: 'awaiting_approval', localDate: '2026-03-20' });
     expect(pending.sessions[0]?.recordings[0]).toMatchObject({ ready: false, safe: true });
 
-    const key = 'code:0123|2026-03-20';
-    const approved = group(plan(buildStudy(), recordings, decide({ approvedSessions: new Set([key]) })), '0123');
+    const key = 'code:9558A|2026-03-20';
+    const approved = group(plan(buildStudy(), recordings, decide({ approvedSessions: new Set([key]) })), '9558A');
     expect(approved.sessions[0]?.resolution).toEqual({ kind: 'create', localDate: '2026-03-20' });
+  });
+
+  it('joins a recording from another date to the only experiment, flagged and never selected automatically', () => {
+    const recordings = [found(1, { participantCode: '0123', localDate: '2026-03-20' })];
+    const result = plan(buildStudy(), recordings);
+    const entry = group(result, '0123');
+    // אין הצעה לניסוי שני: ההקלטה מצורפת לניסוי היחיד, והתאריך השונה מסומן.
+    expect(entry.sessions[0]?.resolution).toEqual({
+      kind: 'existing',
+      sessionId: 'S-1',
+      manual: false,
+      storedDate: 'other',
+    });
+    expect(entry.sessions[0]?.recordings[0]).toMatchObject({ ready: true, safe: false, manual: false });
+    expect(result.counters.proposedSessions).toBe(0);
+    expect(selectAllSafe(result, EMPTY_ONBOARDING_DECISIONS).selected.size).toBe(0);
+  });
+
+  it('joins recordings to an experiment documented without a date, as a safe match', () => {
+    const study = buildStudy();
+    const undated = {
+      ...study,
+      sessions: study.sessions.map((item) =>
+        item.id === 'S-1' ? { ...item, experimentDate: null } : item,
+      ),
+    };
+    const entry = group(plan(undated, [found(1, { participantCode: '0123', localDate: '2026-03-20' })]), '0123');
+    expect(entry.sessions[0]?.resolution).toEqual({
+      kind: 'existing',
+      sessionId: 'S-1',
+      manual: false,
+      storedDate: 'none',
+    });
+    expect(entry.sessions[0]?.recordings[0]).toMatchObject({ ready: true, safe: true });
   });
 
   it('requires a manual choice when the participant has several sessions on the date', () => {
@@ -298,7 +346,12 @@ describe('sessions and recordings', () => {
       plan(buildStudy(), recordings, decide({ sessionChoices: new Map([['code:4410|2026-03-12', 'S-3']]) })),
       '4410',
     );
-    expect(chosen.sessions[0]?.resolution).toEqual({ kind: 'existing', sessionId: 'S-3', manual: true });
+    expect(chosen.sessions[0]?.resolution).toEqual({
+      kind: 'existing',
+      sessionId: 'S-3',
+      manual: true,
+      storedDate: 'same',
+    });
     expect(chosen.sessions[0]?.recordings[0]).toMatchObject({ ready: true, manual: true });
   });
 
@@ -461,19 +514,23 @@ describe('buildSyncBatches', () => {
     expect(JSON.stringify(batches)).not.toMatch(/condition|story|language|durationSeconds|recordedAt/i);
   });
 
-  it('refers to existing participants and sessions by identifier', () => {
+  it('refers to existing participants and experiments by identifier, never creating a second one', () => {
     const recordings = [
       found(1, { participantCode: '0123', localDate: '2026-03-11' }),
       found(2, { participantCode: '0123', localDate: '2026-03-25' }),
     ];
-    const decisions = selectAllSafe(plan(buildStudy(), recordings), EMPTY_ONBOARDING_DECISIONS);
+    const decisions = decide({
+      selected: new Set([cloudIdKey(cloudId(1)), cloudIdKey(cloudId(2))]),
+    });
     const [batch] = buildSyncBatches(buildStudy(), plan(buildStudy(), recordings, decisions));
+    // ההקלטה מתאריך אחר נשלחת כשיוך מפורש לניסוי היחיד, כי השרת בודק את התאריך רק
+    // בשיוך שאינו ידני.
     expect(batch).toEqual({
       participants: [],
-      sessions: [{ ref: 's1', participant: { id: 'RL-C-001' }, localDate: '2026-03-25' }],
+      sessions: [],
       recordings: [
         { recordingId: cloudId(1), session: { id: 'S-1' }, manual: false },
-        { recordingId: cloudId(2), session: { ref: 's1' }, manual: false },
+        { recordingId: cloudId(2), session: { id: 'S-1' }, manual: true },
       ],
     });
   });
@@ -518,12 +575,13 @@ describe('buildOnboardingChanges (demo workspace)', () => {
     ]);
   });
 
-  it('numbers a new session after the existing sessions of the participant', () => {
+  it('adds a recording from another date to the existing experiment, never a second session', () => {
     const recordings = [found(1, { participantCode: '0123', localDate: '2026-03-25' })];
-    const decisions = selectAllSafe(plan(buildStudy(), recordings), EMPTY_ONBOARDING_DECISIONS);
+    const decisions = decide({ selected: new Set([cloudIdKey(cloudId(1))]) });
     const changes = buildOnboardingChanges(buildStudy(), plan(buildStudy(), recordings, decisions));
     expect(changes.participants).toBeUndefined();
-    expect(changes.sessions?.[0]).toMatchObject({ childId: 'RL-C-001', sequence: 2 });
+    expect(changes.sessions ?? []).toEqual([]);
+    expect(changes.recordings?.map((entry) => entry.sessionId)).toEqual(['S-1']);
   });
 
   it('counts unclassified references and cloud links without archived records', () => {

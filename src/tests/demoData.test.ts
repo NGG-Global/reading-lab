@@ -25,6 +25,7 @@ import { listEditionSlots } from '../services/stimulusLibrary';
 import { DEFAULT_SECOND_STORY_TITLE_EN } from '../services/studyProtocol';
 import { sha256HexSync } from '../utils/sha256';
 import { isIsoDate } from '../utils/dates';
+import { buildExperimentDates } from '../services/experimentDate';
 import { AS_OF, at } from './fixtures';
 
 const dataset = generateDemoDataset({ referenceDate: AS_OF });
@@ -175,18 +176,16 @@ describe('generateDemoDataset', () => {
   });
 
   it('keeps dates chronologically consistent', () => {
+    // כל ניסוי בהדגמה כבר התקיים: אין מפגשים מתוכננים, ותאריך הניסוי אינו אחרי יום הייחוס.
     for (const session of dataset.sessions) {
       const date = session.experimentDate ?? '';
+      expect(session.status).toBe('completed');
       expect(isIsoDate(date)).toBe(true);
-      if (session.status === 'scheduled') {
-        expect(date > AS_OF).toBe(true);
-      } else {
-        expect(date <= AS_OF).toBe(true);
-      }
+      expect(date <= AS_OF).toBe(true);
     }
+    // הרישום מתנהל במערכת אחרת: להדגמה אין תאריכי רישום.
     for (const participant of dataset.participants) {
-      expect(isIsoDate(participant.registeredOn ?? '')).toBe(true);
-      expect((participant.registeredOn ?? '') < AS_OF).toBe(true);
+      expect(participant.registeredOn).toBeNull();
     }
     for (const questionnaire of dataset.questionnaires) {
       expect(questionnaire.completedOn === null).toBe(questionnaire.status !== 'completed');
@@ -250,27 +249,26 @@ describe('synthetic edge cases', () => {
     expect(children.filter((participant) => participant.familyId !== null)).toHaveLength(2);
   });
 
-  it('includes a child who refused the glasses and returned for a second session', () => {
-    const [first, second] = sessionsOf(DEMO_SCENARIOS.refusedGlassesThenReturned);
-    expect(first).toMatchObject({
+  it('includes a child who refused the glasses, in their one experiment', () => {
+    const sessions = sessionsOf(DEMO_SCENARIOS.refusedGlasses);
+    expect(sessions).toHaveLength(1);
+    const [only] = sessions;
+    expect(only).toMatchObject({
       sequence: 1,
       status: 'completed',
       participation: 'none',
       completionReason: 'not_started',
       interruptionReasons: ['refused_glasses'],
     });
-    expect(second).toMatchObject({ sequence: 2, status: 'completed', participation: 'full' });
-    if (!first || !second) throw new Error('expected two sessions');
+    if (!only) throw new Error('expected one session');
 
-    expect((first.experimentDate ?? '') < (second.experimentDate ?? '')).toBe(true);
-    expect((second.ageMonths ?? 0) > (first.ageMonths ?? 0)).toBe(true);
-    expect(conditionsOf(first).map((condition) => condition.participation)).toEqual([
+    expect(conditionsOf(only).map((condition) => condition.participation)).toEqual([
       'none',
       'none',
       'none',
     ]);
-    expect(dataset.recordings.filter((recording) => recording.sessionId === first.id)).toEqual([]);
-    expect(overviewOf(first).slots).toHaveLength(3);
+    expect(dataset.recordings.filter((recording) => recording.sessionId === only.id)).toEqual([]);
+    expect(overviewOf(only).slots).toHaveLength(3);
   });
 
   it('includes a session with partial participation and a structured interruption reason', () => {
@@ -404,22 +402,13 @@ describe('synthetic edge cases', () => {
     expect(deriveObservedOrder(conditionsOf(session))).toBeNull();
   });
 
-  it('includes cancelled sessions with structured reasons, one of them rescheduled', () => {
-    const [cancelled, rescheduled] = sessionsOf(DEMO_SCENARIOS.cancelledThenRescheduled);
-    expect(cancelled).toMatchObject({
-      status: 'cancelled',
-      participation: 'none',
-      completionReason: 'illness',
-    });
-    expect(rescheduled).toMatchObject({
-      sequence: 2,
-      status: 'scheduled',
-      participation: 'unknown',
-      completionReason: null,
-    });
-    expect(sessionsOf(DEMO_SCENARIOS.noShow).map((session) => session.completionReason)).toEqual([
-      'no_show',
-    ]);
+  it('includes a child with no experiment yet and a child who withdrew before one', () => {
+    // הזימון מתנהל במערכת אחרת: אין בהדגמה מפגשים מתוכננים, מבוטלים או שלא הגיעו אליהם.
+    expect(sessionsOf(DEMO_SCENARIOS.noExperimentYet)).toEqual([]);
+    expect(childAt(DEMO_SCENARIOS.noExperimentYet).status).not.toBe('withdrawn');
+    expect(sessionsOf(DEMO_SCENARIOS.withdrawnBeforeExperiment)).toEqual([]);
+    expect(childAt(DEMO_SCENARIOS.withdrawnBeforeExperiment).status).toBe('withdrawn');
+    expect(dataset.sessions.some((session) => session.status !== 'completed')).toBe(false);
   });
 
   it('includes exactly the two scripted protocol deviations, left as observed', () => {
@@ -446,18 +435,21 @@ describe('synthetic edge cases', () => {
     expect(observed).not.toBe(deviating.assignedOrder);
   });
 
-  it('includes children with more than one session', () => {
+  it('gives every child at most one experiment, dated by its recordings', () => {
     const sessionCounts = children.map(
       (participant) =>
         dataset.sessions.filter((session) => session.childId === participant.id).length,
     );
-    expect(sessionCounts.filter((count) => count > 1).length).toBeGreaterThanOrEqual(2);
+    expect(sessionCounts.every((count) => count <= 1)).toBe(true);
     expect(sessionCounts.filter((count) => count === 0).length).toBeGreaterThan(0);
-    for (const participant of children) {
-      const sequences = dataset.sessions
-        .filter((session) => session.childId === participant.id)
-        .map((session) => session.sequence);
-      expect(sequences).toEqual(sequences.map((_, index) => index + 1));
+    for (const session of dataset.sessions) expect(session.sequence).toBe(1);
+
+    // תאריך הניסוי הוא תאריך ההקלטה: בהדגמה התאריך השמור זהה לתאריך ההקלטות בשעון ישראל.
+    const dates = buildExperimentDates(dataset);
+    for (const session of dataset.sessions) {
+      const derived = dates.get(session.id);
+      expect(derived?.storedDiffers).toBe(false);
+      expect(derived?.recordingDates.length ?? 0).toBeLessThanOrEqual(1);
     }
   });
 });
@@ -594,7 +586,7 @@ describe('synthetic H3 adjudication (Phase 10C)', () => {
     });
   });
 
-  it('flags the two coders, the missed start, the two sessions and the assisted first action', () => {
+  it('flags the two coders, the missed start, the presentation and the assisted first action', () => {
     expect(assessmentOf(DEMO_SCENARIOS.pageTurnTwoCoders)).toMatchObject({
       childFlags: ['conflicting_observations'],
       decision: null,
@@ -604,10 +596,11 @@ describe('synthetic H3 adjudication (Phase 10C)', () => {
     expect(missedStart.observations[0]?.flags).toEqual(['start_not_captured']);
     expect(missedStart.outcome).toMatchObject({ status: 'excluded', reason: 'needs_adjudication' });
 
-    const twoSessions = assessmentOf(DEMO_SCENARIOS.h3TwoSessions);
-    expect(twoSessions.observations.map((entry) => entry.session.sequence)).toEqual([1, 2]);
-    expect(twoSessions.childFlags).toContain('multiple_sessions');
-    expect(twoSessions.outcome).toMatchObject({ status: 'excluded', reason: 'needs_adjudication' });
+    const notOpenAtMiddle = assessmentOf(DEMO_SCENARIOS.h3NotOpenAtMiddle);
+    expect(notOpenAtMiddle.observations).toHaveLength(1);
+    expect(notOpenAtMiddle.observations[0]?.flags).toContain('non_standard_presentation');
+    expect(notOpenAtMiddle.childFlags).not.toContain('multiple_sessions');
+    expect(notOpenAtMiddle.outcome).toMatchObject({ status: 'excluded', reason: 'needs_adjudication' });
 
     const assisted = assessmentOf(DEMO_SCENARIOS.h3AssistedFirstTwoClips);
     expect(assisted.observations.map((entry) => [entry.firstTurn, entry.clipPosition])).toEqual([
@@ -629,24 +622,27 @@ describe('synthetic post-session coding queue (Phase 10B.1)', () => {
   const recordingsOf = (sessionId: string) =>
     dataset.recordings.filter((recording) => recording.sessionId === sessionId);
 
-  it('leaves every clip of the recent session pending, without a condition, flag included', () => {
-    const [, recent] = sessionsOf(DEMO_SCENARIOS.postSessionCodingQueue);
-    if (!recent) throw new Error('expected a recent session');
-    const clips = recordingsOf(recent.id);
-    expect(clips).toHaveLength(5);
-    expect(clips.every((clip) => clip.classificationStatus === 'pending' && clip.conditionId === null)).toBe(true);
+  it('leaves the clips of the one experiment pending, without a condition, flag included', () => {
+    const sessions = sessionsOf(DEMO_SCENARIOS.postSessionCodingQueue);
+    expect(sessions).toHaveLength(1);
+    const [only] = sessions;
+    if (!only) throw new Error('expected one session');
+    const clips = recordingsOf(only.id);
+    expect(clips).toHaveLength(7);
+    const pending = clips.filter((clip) => clip.classificationStatus === 'pending');
+    expect(pending).toHaveLength(5);
+    expect(pending.every((clip) => clip.conditionId === null)).toBe(true);
     // קטע שנקטע נשאר ממתין כמו האחרים: הדגל אינו הוצאה מהמחקר.
-    expect(clips.filter((clip) => clip.qualityFlags.includes('recording_interrupted'))).toHaveLength(1);
+    expect(pending.filter((clip) => clip.qualityFlags.includes('recording_interrupted'))).toHaveLength(1);
     expect(clips.every((clip) => clip.recordedAt !== null)).toBe(true);
   });
 
-  it('keeps a test clip and an undeterminable clip of the earlier session without a condition', () => {
-    const [earlier] = sessionsOf(DEMO_SCENARIOS.postSessionCodingQueue);
-    if (!earlier) throw new Error('expected an earlier session');
-    const statuses = recordingsOf(earlier.id).map((clip) => [clip.classificationStatus, clip.conditionId === null]);
+  it('keeps a test clip and an undeterminable clip of the same experiment without a condition', () => {
+    const [only] = sessionsOf(DEMO_SCENARIOS.postSessionCodingQueue);
+    if (!only) throw new Error('expected one session');
+    const statuses = recordingsOf(only.id).map((clip) => [clip.classificationStatus, clip.conditionId === null]);
     expect(statuses).toContainEqual(['test_clip', true]);
     expect(statuses).toContainEqual(['cannot_determine', true]);
-    expect(statuses).toContainEqual(['verified', false]);
   });
 
   it('verifies the other available clips with the book and language documented for their condition', () => {

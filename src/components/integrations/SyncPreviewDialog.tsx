@@ -27,7 +27,7 @@ import { OnboardingImportSummary } from './OnboardingImportSummary';
 import { OnboardingParticipantList } from './OnboardingParticipantList';
 import { OnboardingSessionList } from './OnboardingSessionList';
 
-const STEPS = ['גילוי הקלטות', 'זיהוי נבדקים', 'שיוך למפגשים', 'אישור וייבוא'] as const;
+const STEPS = ['גילוי הקלטות', 'זיהוי נבדקים', 'שיוך לניסוי', 'אישור וייבוא'] as const;
 
 interface SyncPreviewDialogProps {
   discovery: RecordingDiscovery;
@@ -50,7 +50,7 @@ interface SyncPreviewDialogProps {
 }
 
 /**
- * אשף הסנכרון והקליטה הראשונית: גילוי הקלטות, זיהוי נבדקים, שיוך למפגשים, ואישור
+ * אשף הסנכרון והקליטה הראשונית: גילוי הקלטות, זיהוי נבדקים, שיוך לניסוי, ואישור
  * וייבוא. האשף מציע בלבד; דבר אינו נשמר לפני אישור מפורש בשלב האחרון. סיווג הספר
  * והשפה אינו חלק מהאשף: כל הקלטה מיובאת ללא תנאי וממתינה לסיווג ידני.
  */
@@ -107,7 +107,7 @@ export function SyncPreviewDialog({
       title="סנכרון הקלטות מ-Pupil Cloud"
       description={
         canDecide
-          ? 'ארבעה שלבים: גילוי, זיהוי נבדקים, שיוך למפגשים, ואישור וייבוא. דבר אינו נשמר לפני האישור.'
+          ? 'ארבעה שלבים: גילוי, זיהוי נבדקים, שיוך לניסוי, ואישור וייבוא. דבר אינו נשמר לפני האישור.'
           : 'תצוגה לקריאה בלבד: התפקיד שלך במחקר אינו מתיר שיוך הקלטות.'
       }
       onClose={() => {
@@ -118,7 +118,7 @@ export function SyncPreviewDialog({
         <>
           <p className="me-auto text-sm text-ink-2" role="status">
             נבחרו {formatNumber(selection.recordings)} הקלטות · {formatNumber(selection.participants)}{' '}
-            נבדקים חדשים · {formatNumber(selection.sessions)} מפגשים חדשים
+            נבדקים חדשים · {formatNumber(selection.sessions)} ניסויים חדשים
           </p>
           <Button
             disabled={step === 0 || isRunning}
@@ -208,7 +208,7 @@ export function SyncPreviewDialog({
             { label: 'נבדקים ייחודיים שזוהו', value: counters.uniqueParticipants },
             { label: 'נבדקים חדשים', value: counters.newParticipants },
             { label: 'נבדקים קיימים', value: counters.existingParticipants },
-            { label: 'מפגשים מוצעים', value: counters.proposedSessions },
+            { label: 'ניסויים מוצעים', value: counters.proposedSessions },
             { label: 'הקלטות ללא שיוך', value: counters.unassignedRecordings },
             { label: 'הקלטות הממתינות לסיווג', value: unclassifiedCount },
             { label: 'כפילויות אפשריות', value: counters.possibleDuplicates },
@@ -238,8 +238,9 @@ export function SyncPreviewDialog({
               ניקוי בחירת ההקלטות
             </Button>
             <p className="text-xs text-ink-2">
-              התאמה בטוחה: קוד זהה תו לתו, ללא קוד דומה וללא כמה Wearers, ותאריך עם מפגש יחיד או
-              ללא מפגש. הבחירה כוללת את אישור יצירת הנבדקים והמפגשים החדשים שלה, וניתן לבטל כל פריט.
+              התאמה בטוחה: קוד זהה תו לתו, ללא קוד דומה וללא כמה Wearers, ותאריך ידוע – הניסוי
+              היחיד של הנבדק/ת באותו תאריך או ללא תאריך שמור, או ניסוי חדש בתאריך ההקלטה המוקדמת.
+              הבחירה כוללת את אישור יצירת הנבדקים והניסויים החדשים שלה, וניתן לבטל כל פריט.
             </p>
           </div>
         ) : null}

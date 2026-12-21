@@ -44,7 +44,7 @@ export function WorkflowProgressCard({
     <Card
       headingId="workflow-progress-heading"
       title="התקדמות לפי שלב"
-      description={`מצב ${formatNumber(childCount)} הילדים הרשומים בכל אחד משלבי העבודה`}
+      description={`מצב ${formatNumber(childCount)} הילדים במחקר בכל אחד משלבי העבודה`}
       actions={
         <SegmentedControl
           label="אופן הצגת ההתקדמות"

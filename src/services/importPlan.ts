@@ -39,10 +39,11 @@ export function isBlockingIssue(code: ImportIssueCode): boolean {
 export interface ImportPreviewRow extends ParsedImportRow {
   status: ImportRowStatus;
   /**
-   * המפגש שיווצר לנבדק/ת חדש/ה: `completed` כאשר שדות הניסוי מלאים,
-   * `scheduled` כאשר הם ריקים.
+   * רשומת הניסוי שתיווצר לנבדק/ת חדש/ה: `completed` – ניסוי שהתקיים, כאשר יש בשורה
+   * שדה ניסוי; `none` – שדות הניסוי ריקים, ונוצר הנבדק/ת בלבד. הזימון והרישום מתנהלים
+   * במערכת אחרת, ולכן לא נוצרים מפגשים מתוכננים.
    */
-  suggestedSession: 'completed' | 'scheduled';
+  suggestedSession: 'completed' | 'none';
   /** לנבדק/ת קיים/ת: האם כבר רשום מפגש. */
   existingHasSession: boolean;
 }
@@ -103,7 +104,7 @@ export function buildImportPreview(
     );
     const base = {
       ...parsed,
-      suggestedSession: hasExperimentData(parsed) ? ('completed' as const) : ('scheduled' as const),
+      suggestedSession: hasExperimentData(parsed) ? ('completed' as const) : ('none' as const),
       existingHasSession: false,
     };
     const { code } = parsed;
@@ -198,9 +199,10 @@ export interface BuiltImport {
  * בונה את השינויים לייבוא הרשומות החדשות. רשומות קיימות אינן משתנות.
  *
  * מה שאינו מופיע בקובץ אינו מומצא:
- * - תאריך הרישום ותאריך המפגש נשארים `null`.
- * - מפגש עם שדות ניסוי מלאים נרשם כמפגש שהתקיים, ומידת ההשתתפות בו אינה ידועה.
- *   שדות ניסוי ריקים – מפגש מתוכנן. התאריך הנוכחי אינו משמש להסקה.
+ * - תאריך הרישום ותאריך הניסוי נשארים `null`; תאריך הניסוי נקבע לפי ההקלטה.
+ * - שורה עם שדה ניסוי נרשמת כניסוי שהתקיים, ומידת ההשתתפות בו אינה ידועה.
+ *   שדות ניסוי ריקים – נוצר הנבדק/ת בלבד, ללא רשומת ניסוי. התאריך הנוכחי אינו
+ *   משמש להסקה.
  * - לא נוצרת הפניה להקלטה: ספר שמופיע בגיליון אינו ראיה לקיום הקלטה או לאיכותה.
  * - שאלון שמולא נרשם כהושלם, ללא תאריך וללא ציונים. לתשובה "לא" או לתא ריק
  *   לא נוצרת רשומת שאלון, משום שלא ידוע אם השאלון נשלח.
@@ -246,33 +248,35 @@ export function buildImportChanges(
     importedCount += 1;
 
     const [child, caregiver] = buildDyad(allocateDyadNumber(), {
-      ...createChildDraft(null, ''),
+      ...createChildDraft(null),
       code: row.code,
       sex: row.sex,
     });
     changes.participants.push(child, caregiver);
 
-    const sessionId = allocateSessionId();
-    const session: Session = {
-      id: sessionId,
-      childId: child.id,
-      sequence: 1,
-      status: row.suggestedSession,
-      experimentDate: null,
-      ageMonths: row.ageMonths,
-      researcherId: null,
-      protocolVersion: null,
-      assignedOrder: null,
-      participation: 'unknown',
-      completionReason: null,
-      interruptionReasons: [],
-    };
-    const conditions = createUnobservedConditions(sessionId, allocateConditionId);
-    const usedLanguages = new Set<string>();
-    applyBook(conditions, row.firstBook, FIRST_STORYBOOK_POSITION, usedLanguages);
-    applyBook(conditions, row.secondBook, FIRST_STORYBOOK_POSITION + 1, usedLanguages);
-    changes.sessions.push(session);
-    changes.conditions.push(...conditions);
+    if (row.suggestedSession === 'completed') {
+      const sessionId = allocateSessionId();
+      const session: Session = {
+        id: sessionId,
+        childId: child.id,
+        sequence: 1,
+        status: 'completed',
+        experimentDate: null,
+        ageMonths: row.ageMonths,
+        researcherId: null,
+        protocolVersion: null,
+        assignedOrder: null,
+        participation: 'unknown',
+        completionReason: null,
+        interruptionReasons: [],
+      };
+      const conditions = createUnobservedConditions(sessionId, allocateConditionId);
+      const usedLanguages = new Set<string>();
+      applyBook(conditions, row.firstBook, FIRST_STORYBOOK_POSITION, usedLanguages);
+      applyBook(conditions, row.secondBook, FIRST_STORYBOOK_POSITION + 1, usedLanguages);
+      changes.sessions.push(session);
+      changes.conditions.push(...conditions);
+    }
 
     if (row.questionnaire === 'completed') {
       const questionnaire: Questionnaire = {

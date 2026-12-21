@@ -1,25 +1,22 @@
-import type {
-  MappingStatus,
-  ParticipantStatus,
-  ParticipationStatus,
-  QualityReviewStatus,
-} from '../../models';
-import { NO_RESEARCHER, type ParticipantFilters } from '../../services/participantTable';
+import type { MappingStatus, ParticipationStatus, QualityReviewStatus } from '../../models';
+import {
+  NO_RESEARCHER,
+  type ParticipantFilters,
+  type WithdrawalFilter,
+} from '../../services/participantTable';
 import {
   MAPPING_STATUS_LABELS,
-  PARTICIPANT_STATUS_LABELS,
   PARTICIPATION_STATUS_LABELS,
   QUALITY_REVIEW_LABELS,
   QUESTIONNAIRE_STATUS_LABELS,
-  SESSION_STATUS_LABELS,
 } from '../../utils/labels';
 import { CheckboxGroup } from '../ui/CheckboxGroup';
 import { toOptions } from './formHelpers';
 
 const SESSION_STATUS_OPTIONS: { value: ParticipantFilters['sessionStatuses'][number]; label: string }[] =
   [
-    ...toOptions(SESSION_STATUS_LABELS, ['scheduled', 'completed', 'cancelled']),
-    { value: 'no_session', label: 'ללא מפגש' },
+    { value: 'completed', label: 'תועד ניסוי' },
+    { value: 'no_session', label: 'טרם תועד ניסוי' },
   ];
 
 const QUESTIONNAIRE_OPTIONS: {
@@ -36,12 +33,10 @@ const PARTICIPATION_OPTIONS = toOptions<ParticipationStatus>(PARTICIPATION_STATU
   'none',
   'unknown',
 ]);
-const REGISTRATION_OPTIONS = toOptions<ParticipantStatus>(PARTICIPANT_STATUS_LABELS, [
-  'registered',
-  'active',
-  'completed',
-  'withdrawn',
-]);
+const WITHDRAWAL_OPTIONS: { value: WithdrawalFilter; label: string }[] = [
+  { value: 'participating', label: 'לא פרש/ה' },
+  { value: 'withdrawn', label: 'פרש/ה מהמחקר' },
+];
 const QUALITY_OPTIONS = toOptions<QualityReviewStatus>(QUALITY_REVIEW_LABELS, [
   'not_reviewed',
   'requires_review',
@@ -96,7 +91,7 @@ export function ParticipantFiltersPanel({
         }}
       />
       <CheckboxGroup
-        legend="סטטוס המפגש"
+        legend="תיעוד הניסוי"
         options={SESSION_STATUS_OPTIONS}
         values={filters.sessionStatuses}
         onChange={(sessionStatuses) => {
@@ -104,7 +99,7 @@ export function ParticipantFiltersPanel({
         }}
       />
       <CheckboxGroup
-        legend="מידת ההשתתפות במפגש"
+        legend="מידת ההשתתפות בניסוי"
         options={PARTICIPATION_OPTIONS}
         values={filters.participation}
         onChange={(participation) => {
@@ -112,11 +107,11 @@ export function ParticipantFiltersPanel({
         }}
       />
       <CheckboxGroup
-        legend="סטטוס הרישום"
-        options={REGISTRATION_OPTIONS}
-        values={filters.registrationStatuses}
-        onChange={(registrationStatuses) => {
-          onChange({ ...filters, registrationStatuses });
+        legend="פרישה מהמחקר"
+        options={WITHDRAWAL_OPTIONS}
+        values={filters.withdrawal}
+        onChange={(withdrawal) => {
+          onChange({ ...filters, withdrawal });
         }}
       />
       <CheckboxGroup

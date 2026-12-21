@@ -18,6 +18,7 @@ import type {
   RecordingDiscovery,
   RecordingSyncRequest,
   Session,
+  SessionDateMatch,
   SessionResolution,
   SimilarCodeReason,
   StudyDataset,
@@ -44,7 +45,10 @@ export const PUPIL_CLOUD_PROJECT_NAME = 'daniel test';
 /** המספר המרבי של הקלטות, נבדקים חדשים ומפגשים חדשים בבקשת סנכרון אחת (כמו בשרת). */
 export const SYNC_BATCH_LIMIT = 25;
 
-/** מצב נבדק/ת שנוצר/ה בסנכרון: נרשם/ה, ללא תאריך רישום – דבר אינו מנוחש. */
+/**
+ * הסטטוס השמור של נבדק/ת שנוצר/ה בסנכרון, כמו בשרת (`pupil-sync-recordings`), ללא
+ * תאריך רישום – דבר אינו מנוחש. הממשק מציג רק אם הילד/ה פרש/ה, ולכן ערך זה אינו מוצג.
+ */
 const CREATED_PARTICIPANT_STATUS: ParticipantStatus = 'registered';
 
 /**
@@ -200,49 +204,104 @@ function resolveParticipant(
   }
 }
 
+function dateMatchOf(session: Session, localDate: IsoDate): SessionDateMatch {
+  if (session.experimentDate === null) return 'none';
+  return session.experimentDate === localDate ? 'same' : 'other';
+}
+
+/**
+ * הניסוי של תאריך אחד. כל ילד/ה משתתף/ת בניסוי אחד (מפגש אחד), ותאריך הניסוי הוא
+ * תאריך ההקלטה:
+ * - בחירה ידנית תקפה – הניסוי שנבחר;
+ * - ניסוי קיים יחיד באותו תאריך – אוטומטי;
+ * - לנבדק/ת ניסוי אחד בלבד, ללא תאריך שמור או בתאריך אחר – ההקלטות מצורפות אליו
+ *   אוטומטית, ותאריך שונה מסומן (`storedDate`); המועד הלא ידוע והמפגשים הקודמים
+ *   (כמה מפגשים) דורשים בחירה ידנית;
+ * - אין ניסוי – ניסוי חדש מוצע רק בתאריך ההקלטה המוקדמת של הנבדק/ת (`firstDate`);
+ *   הקלטות מתאריכים אחרים ממתינות (`other_date`) ומצורפות לאותו ניסוי בסנכרון הבא.
+ * `automatic` – השיוך ללא בחירה ידנית, לקביעת השיוך הבטוח.
+ */
 function resolveSession(
   lookup: Lookup,
   sessionKey: string,
   localDate: IsoDate | null,
+  firstDate: IsoDate | null,
   participant: ParticipantResolution,
   decisions: OnboardingDecisions,
-): { resolution: SessionResolution; existingOnDate: string[] } {
+): { resolution: SessionResolution; automatic: SessionResolution; existingOnDate: string[] } {
+  const proposeNew = (): SessionResolution => {
+    if (localDate === null) return { kind: 'blocked', reason: 'date_unknown' };
+    if (localDate !== firstDate) return { kind: 'blocked', reason: 'other_date' };
+    return decisions.approvedSessions.has(sessionKey)
+      ? { kind: 'create', localDate }
+      : { kind: 'awaiting_approval', localDate };
+  };
   if (participant.kind === 'existing') {
     const sessions = lookup.sessionsByChild.get(participant.childId) ?? [];
     const onDate =
       localDate === null ? [] : sessions.filter((session) => session.experimentDate === localDate);
     const existingOnDate = onDate.map((session) => session.id);
-    const choice = decisions.sessionChoices.get(sessionKey);
-    if (choice !== undefined && sessions.some((session) => session.id === choice)) {
-      return { resolution: { kind: 'existing', sessionId: choice, manual: true }, existingOnDate };
-    }
-    if (localDate === null || onDate.length > 1) {
-      return { resolution: { kind: 'choose' }, existingOnDate };
-    }
+    let automatic: SessionResolution;
+    const [only] = sessions;
     const [single] = onDate;
-    if (single) {
-      return { resolution: { kind: 'existing', sessionId: single.id, manual: false }, existingOnDate };
+    if (sessions.length === 0) {
+      automatic = proposeNew();
+    } else if (localDate === null) {
+      automatic = { kind: 'choose' };
+    } else if (onDate.length === 1 && single) {
+      automatic = { kind: 'existing', sessionId: single.id, manual: false, storedDate: 'same' };
+    } else if (sessions.length === 1 && only) {
+      automatic = {
+        kind: 'existing',
+        sessionId: only.id,
+        manual: false,
+        storedDate: dateMatchOf(only, localDate),
+      };
+    } else {
+      automatic = { kind: 'choose' };
     }
-    return {
-      resolution: decisions.approvedSessions.has(sessionKey)
-        ? { kind: 'create', localDate }
-        : { kind: 'awaiting_approval', localDate },
-      existingOnDate,
-    };
+    const choiceId = decisions.sessionChoices.get(sessionKey);
+    const chosen = choiceId === undefined ? undefined : sessions.find((session) => session.id === choiceId);
+    if (chosen) {
+      return {
+        resolution: {
+          kind: 'existing',
+          sessionId: chosen.id,
+          manual: true,
+          storedDate: localDate === null ? 'other' : dateMatchOf(chosen, localDate),
+        },
+        automatic,
+        existingOnDate,
+      };
+    }
+    return { resolution: automatic, automatic, existingOnDate };
   }
   if (participant.kind === 'create' || participant.kind === 'awaiting_approval') {
-    // מפגש של נבדק/ת חדש/ה נוצר בתאריך ההקלטות בלבד.
-    if (localDate === null) {
-      return { resolution: { kind: 'blocked', reason: 'date_unknown' }, existingOnDate: [] };
-    }
-    return {
-      resolution: decisions.approvedSessions.has(sessionKey)
-        ? { kind: 'create', localDate }
-        : { kind: 'awaiting_approval', localDate },
-      existingOnDate: [],
-    };
+    // ניסוי של נבדק/ת חדש/ה נוצר בתאריך ההקלטה המוקדמת בלבד.
+    const resolution = proposeNew();
+    return { resolution, automatic: resolution, existingOnDate: [] };
   }
-  return { resolution: { kind: 'pending_participant' }, existingOnDate: [] };
+  const pending: SessionResolution = { kind: 'pending_participant' };
+  return { resolution: pending, automatic: pending, existingOnDate: [] };
+}
+
+/**
+ * שיוך בטוח של תאריך: ידוע, ונקבע ללא החלטה ידנית לניסוי היחיד של הנבדק/ת (באותו
+ * תאריך או ללא תאריך שמור) או לניסוי חדש בתאריך ההקלטה המוקדמת.
+ */
+function isSafeSession(localDate: IsoDate | null, automatic: SessionResolution): boolean {
+  if (localDate === null) return false;
+  switch (automatic.kind) {
+    case 'existing':
+      return automatic.storedDate !== 'other';
+    case 'create':
+    case 'awaiting_approval':
+      return true;
+    case 'choose':
+    case 'pending_participant':
+    case 'blocked':
+      return false;
+  }
 }
 
 function recordingState(lookup: Lookup, recording: DiscoveredRecording): OnboardingRecording['state'] {
@@ -320,19 +379,17 @@ export function buildOnboardingPlan(
     const dates = [...byDate.keys()].sort((a, b) =>
       a === '-' ? 1 : b === '-' ? -1 : a.localeCompare(b),
     );
+    const firstDate = dates[0] === undefined || dates[0] === '-' ? null : dates[0];
 
     const sessions: OnboardingSession[] = dates.map((dateKey) => {
       const localDate = dateKey === '-' ? null : dateKey;
       const sessionKey = sessionKeyOf(key, localDate);
-      const { resolution: sessionResolution, existingOnDate } = resolveSession(
-        lookup,
-        sessionKey,
-        localDate,
-        resolution,
-        decisions,
-      );
-      const sessionSafe =
-        localDate !== null && (match.kind === 'new' || existingOnDate.length <= 1);
+      const {
+        resolution: sessionResolution,
+        automatic,
+        existingOnDate,
+      } = resolveSession(lookup, sessionKey, localDate, firstDate, resolution, decisions);
+      const sessionSafe = isSafeSession(localDate, automatic);
       const ready =
         (resolution.kind === 'existing' || resolution.kind === 'create') &&
         (sessionResolution.kind === 'existing' || sessionResolution.kind === 'create');
@@ -502,7 +559,14 @@ interface SyncUnit {
   participant:
     | { kind: 'existing'; childId: string }
     | { kind: 'create'; code: string };
-  session: { kind: 'existing'; sessionId: string } | { kind: 'create'; localDate: IsoDate };
+  /**
+   * `dateOverride` – הניסוי הקיים אינו שמור בתאריך ההקלטות (ללא תאריך או בתאריך אחר).
+   * השרת בודק את התאריך רק בשיוך שאינו ידני, ולכן ההקלטות נשלחות כשיוך מפורש
+   * לניסוי היחיד של הנבדק/ת.
+   */
+  session:
+    | { kind: 'existing'; sessionId: string; dateOverride: boolean }
+    | { kind: 'create'; localDate: IsoDate };
   recordings: OnboardingRecording[];
 }
 
@@ -521,7 +585,11 @@ function listSyncUnits(plan: OnboardingPlan): SyncUnit[] {
       if (recordings.length === 0) continue;
       const target =
         session.resolution.kind === 'existing'
-          ? ({ kind: 'existing', sessionId: session.resolution.sessionId } as const)
+          ? ({
+              kind: 'existing',
+              sessionId: session.resolution.sessionId,
+              dateOverride: session.resolution.storedDate !== 'same',
+            } as const)
           : session.resolution.kind === 'create'
             ? ({ kind: 'create', localDate: session.resolution.localDate } as const)
             : null;
@@ -594,7 +662,7 @@ export function buildSyncBatches(
       current.recordings.push({
         recordingId: cloudIdKey(entry.recording.cloudId),
         session,
-        manual: entry.manual,
+        manual: entry.manual || (unit.session.kind === 'existing' && unit.session.dateOverride),
       });
     }
   }
@@ -657,12 +725,11 @@ export function buildOnboardingChanges(dataset: StudyDataset, plan: OnboardingPl
       if (known) {
         childId = known;
       } else {
-        const [child, caregiver] = buildDyad(allocateDyad(), {
-          ...createChildDraft(null, ''),
-          code,
-          status: CREATED_PARTICIPANT_STATUS,
-        });
-        participants.push(child, caregiver);
+        const [child, caregiver] = buildDyad(allocateDyad(), { ...createChildDraft(null), code });
+        participants.push(
+          { ...child, status: CREATED_PARTICIPANT_STATUS },
+          { ...caregiver, status: CREATED_PARTICIPANT_STATUS },
+        );
         childIdByCode.set(code, child.id);
         childId = child.id;
       }

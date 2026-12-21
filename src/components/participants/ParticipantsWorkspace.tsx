@@ -161,7 +161,7 @@ export function ParticipantsWorkspace({ dataset }: ParticipantsWorkspaceProps) {
               ? 'אפשר לשנות את החיפוש או לנקות את הסינונים.'
               : canEdit
                 ? 'אפשר להוסיף נבדק באמצעות הכפתור "הוספת נבדק".'
-                : 'במחקר זה עדיין אין נבדקים רשומים.'}
+                : 'במחקר זה עדיין אין נבדקים.'}
           </p>
         </div>
       ) : (

@@ -142,10 +142,11 @@ describe('missing recordings', () => {
 
   it('counts missing recordings in the data-quality report, for completed sessions only', () => {
     const dataset = datasetOf({
-      participants: [child('RL-C-001')],
+      participants: [child('RL-C-001'), child('RL-C-002', { code: '002' })],
       sessions: [
         current,
-        session('S2', 'RL-C-001', { sequence: 2, status: 'scheduled', participation: 'unknown' }),
+        // רשומה מהמבנה הקודם של מפגש שלא התקיים: אינה נספרת.
+        session('S2', 'RL-C-002', { status: 'scheduled', participation: 'unknown' }),
       ],
       conditions: [...conditions, ...unobservedConditionsFor('S2', 'unknown')],
       recordings: [recording('R1', 'S1', 'S1:hebrew')],

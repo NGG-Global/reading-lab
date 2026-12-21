@@ -93,7 +93,7 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
       </th>
       <td className={cn(BODY_CELL, 'whitespace-nowrap')}>
         {row.experimentDate === null ? (
-          <Missing label="התאריך לא תועד" />
+          <Missing label="טרם קושרה הקלטה עם מועד ידוע" />
         ) : (
           <LtrText>{formatDate(row.experimentDate)}</LtrText>
         )}
@@ -104,7 +104,7 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
         ) : (
           <span className="flex flex-col">
             <LtrText>{row.startTime}</LtrText>
-            {/* תאריך ההקלטה מוצג רק כשהוא שונה מתאריך המפגש ששויכה אליו. */}
+            {/* תאריך ההקלטה מוצג רק כשהוא שונה מתאריך הניסוי (תאריך ההקלטה המוקדמת של המפגש). */}
             {row.startDate !== null && row.startDate !== row.experimentDate ? (
               <span className="text-2xs text-ink-3">
                 <LtrText>{formatDate(row.startDate)}</LtrText>

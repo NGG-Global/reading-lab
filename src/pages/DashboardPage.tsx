@@ -54,8 +54,8 @@ function DashboardContent({ dataset }: { dataset: StudyDataset }) {
   const active = useMemo(() => excludeArchived(dataset), [dataset]);
   const summary = useMemo(() => computeStudySummary(active), [active]);
   const weeks = useMemo(
-    () => computeWeeklySessions(active.sessions, active.asOf),
-    [active.sessions, active.asOf],
+    () => computeWeeklySessions(active, active.asOf),
+    [active],
   );
   const stages = useMemo(() => computeRecordingStages(active.recordings), [active.recordings]);
   const dataQuality = useMemo(() => computeDataQualityReport(active), [active]);
@@ -125,7 +125,7 @@ function DashboardContent({ dataset }: { dataset: StudyDataset }) {
           הנתונים נכונים לתאריך <LtrText>{formatDate(dataset.asOf)}</LtrText>
         </span>
         <span aria-hidden="true">·</span>
-        <span>{formatNumber(rows.length)} ילדים רשומים במחקר</span>
+        <span>{formatNumber(rows.length)} ילדים במחקר</span>
       </p>
 
       <MetricsPanel
@@ -181,7 +181,7 @@ export function DashboardPage() {
   return (
     <div className="space-y-5 md:space-y-6">
       <PageIntro>
-        תמונת מצב של המחקר: גיוס נבדקים, מפגשי קריאה, שאלונים ועיבוד הקלטות מעקב העיניים.
+        תמונת מצב של המחקר: ניסויים שתועדו, שאלונים ועיבוד הקלטות מעקב העיניים.
       </PageIntro>
       <DataStatusGate emptyLead="מדדי המחקר יוצגו כאן לאחר טעינת נתונים.">
         {(dataset) => <DashboardContent dataset={dataset} />}

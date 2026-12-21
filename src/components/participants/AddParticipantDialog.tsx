@@ -3,7 +3,7 @@ import { useReportUnsaved } from '../../hooks/useReportUnsaved';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
-import type { CounterbalancingOrder, StudyDataset, ValidationErrors } from '../../models';
+import type { StudyDataset, ValidationErrors } from '../../models';
 import {
   buildCreateChildChanges,
   createChildDraft,
@@ -12,20 +12,13 @@ import {
   validateFirstSessionDraft,
 } from '../../services/participantEditing';
 import { hasErrors } from '../../services/validationErrors';
-import { toIsoDate } from '../../utils/dates';
-import { COUNTERBALANCING_ORDER_LABELS } from '../../utils/labels';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { Modal } from '../ui/Modal';
-import { SelectInput } from '../ui/SelectInput';
+import { BookOrderChoice } from './BookOrderChoice';
 import { ChildFields } from './ChildFields';
-import { errorText, focusFirstInvalidField, toOptions, withEmptyOption } from './formHelpers';
-
-const ORDER_OPTIONS = withEmptyOption(
-  toOptions<CounterbalancingOrder>(COUNTERBALANCING_ORDER_LABELS, ['A', 'B', 'C', 'D']),
-  'טרם נקבע',
-);
+import { errorText, focusFirstInvalidField } from './formHelpers';
 
 interface AddParticipantDialogProps {
   dataset: StudyDataset;
@@ -34,7 +27,10 @@ interface AddParticipantDialogProps {
   onCreated: (childId: string) => void;
 }
 
-/** טופס הוספת נבדק/ת: ילד/ה חדש/ה, ואם רוצים – תיאום מפגש ראשון. */
+/**
+ * טופס הוספת נבדק/ת: ילד/ה חדש/ה, ואם רוצים – תיעוד הניסוי (חוקר/ת וסדר הספרים).
+ * רישום הנבדקים וזימונם מתנהלים במערכת אחרת; תאריך הניסוי נקבע לפי ההקלטה.
+ */
 export function AddParticipantDialog({
   dataset,
   researcherIds,
@@ -45,7 +41,7 @@ export function AddParticipantDialog({
   const { save, failure, isBusy } = useSaveAction();
   // במסד הנתונים: רק קודי חוקרים פעילים במחקר.
   const researcherOptions = researcherCodes ?? researcherIds;
-  const initialDraft = useMemo(() => createChildDraft(null, toIsoDate(new Date())), []);
+  const initialDraft = useMemo(() => createChildDraft(null), []);
   const [draft, setDraft] = useState(initialDraft);
   const [withSession, setWithSession] = useState(false);
   const [sessionDraft, setSessionDraft] = useState(createFirstSessionDraft);
@@ -83,7 +79,7 @@ export function AddParticipantDialog({
   return (
     <Modal
       title="הוספת נבדק"
-      description="רישום ילד/ה חדש/ה למחקר. אין להזין שם או פרטים מזהים."
+      description="הוספת ילד/ה לתיעוד הנתונים, לפי קוד הנבדק בלבד. אין להזין שם או פרטים מזהים."
       onClose={() => {
         guard(onClose);
       }}
@@ -113,7 +109,7 @@ export function AddParticipantDialog({
         <ChildFields draft={draft} errors={errors} onChange={setDraft} />
 
         <fieldset className="min-w-0 border-t border-line pt-5">
-          <legend className="sr-only">תיאום מפגש</legend>
+          <legend className="sr-only">תיעוד הניסוי</legend>
           <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
             <input
               type="checkbox"
@@ -123,31 +119,19 @@ export function AddParticipantDialog({
               }}
               className="size-5 accent-navy-800"
             />
-            תיאום מפגש ראשון
+            תיעוד הניסוי כבר עכשיו
           </label>
+          <p className="ms-7.5 text-xs leading-relaxed text-ink-2">
+            כל ניסוי מתקיים במפגש אחד. תאריך הניסוי ייקבע לפי ההקלטה, כשתקושר הקלטה.
+          </p>
 
           {withSession ? (
-            <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <Field
-                label="תאריך המפגש"
-                error={errorText(errors, 'session.experimentDate')}
-              >
-                {(control) => (
-                  <input
-                    {...control}
-                    type="date"
-                    value={sessionDraft.experimentDate}
-                    onChange={(event) => {
-                      setSessionDraft({ ...sessionDraft, experimentDate: event.target.value });
-                    }}
-                    className={INPUT_CLASS}
-                  />
-                )}
-              </Field>
+            <div className="mt-3 space-y-4">
               <Field
                 label="מזהה חוקר/ת (לא חובה)"
                 error={errorText(errors, 'session.researcherId')}
                 hint="מזהה בלבד, ללא שם."
+                className="sm:max-w-sm"
               >
                 {(control) => (
                   <>
@@ -171,18 +155,13 @@ export function AddParticipantDialog({
                   </>
                 )}
               </Field>
-              <Field label="סדר האיזון שהוקצה">
-                {(control) => (
-                  <SelectInput
-                    {...control}
-                    value={sessionDraft.assignedOrder}
-                    options={ORDER_OPTIONS}
-                    onChange={(assignedOrder) => {
-                      setSessionDraft({ ...sessionDraft, assignedOrder });
-                    }}
-                  />
-                )}
-              </Field>
+              <BookOrderChoice
+                value={sessionDraft.assignedOrder}
+                stories={dataset.stories}
+                onChange={(assignedOrder) => {
+                  setSessionDraft({ ...sessionDraft, assignedOrder });
+                }}
+              />
             </div>
           ) : null}
         </fieldset>

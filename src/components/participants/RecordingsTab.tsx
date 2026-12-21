@@ -144,7 +144,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
   if (!view) {
     return (
       <p className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-2">
-        לא נרשמו מפגשים, ולכן אין הקלטות להצגה. מפגש נוצר בלשונית "מהלך הניסוי".
+        טרם תועד ניסוי, ולכן אין הקלטות להצגה. הניסוי מתועד בלשונית "מהלך הניסוי".
       </p>
     );
   }

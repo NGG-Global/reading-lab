@@ -75,8 +75,6 @@ export interface StudySummary {
   sessions: {
     total: number;
     completed: number;
-    scheduled: number;
-    cancelled: number;
     /** התפלגות מידת ההשתתפות במפגשים שהתקיימו. */
     participation: Record<ParticipationStatus, number>;
   };
@@ -172,6 +170,12 @@ export type DataIssueCode =
   | 'aoi_set_image_mismatch'
   /** יותר מגרסה מאושרת אחת, או יותר מגרסה פתוחה אחת, של אותה תמונה; או מספר גרסה כפול. */
   | 'aoi_set_version_conflict'
+  /** לילד/ה יותר מרשומת ניסוי אחת. כל ילד/ה משתתף/ת בניסוי אחד (מפגש אחד). */
+  | 'several_experiments'
+  /** הקלטות הניסוי הוקלטו בכמה תאריכים (בשעון ירושלים). */
+  | 'recordings_on_several_dates'
+  /** תאריך הניסוי השמור שונה מתאריך ההקלטה המוקדמת. */
+  | 'experiment_date_differs'
   | 'invalid_value'
   | 'inconsistent_status';
 
@@ -215,7 +219,6 @@ export type ResearchStatus =
   | 'archived'
   | 'withdrawn'
   | 'awaiting_session'
-  | 'session_scheduled'
   | 'needs_attention'
   | 'in_processing'
   | 'data_complete';
@@ -223,7 +226,7 @@ export type ResearchStatus =
 export type ResearchStatusReason =
   | 'no_participation'
   | 'participation_unknown'
-  | 'session_cancelled'
+  | 'session_not_completed'
   | 'missing_recording'
   | 'mapping_failed'
   | 'questionnaire_pending'

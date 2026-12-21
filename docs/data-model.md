@@ -19,9 +19,17 @@ Each child takes part in three experimental conditions in one session:
 | 2–3   | `hebrew`           | Shared reading, narrated in Hebrew                | Hebrew            |
 | 2–3   | `english`          | Shared reading, narrated in Hebrew                | English           |
 
-The fictional-script book always comes first. The two storybooks ("לא משנה מה" /
-*No Matter What* and "החיבוק הכי שווה") follow in a counterbalanced order. After
-the session the child's mother completes a CDI-III questionnaire.
+The fictional-script book always comes first, presented open at the middle.
+The two storybooks ("לא משנה מה" / *No Matter What* and "החיבוק הכי שווה")
+follow in a counterbalanced order: the second book is one storybook in Hebrew or
+in English, and the third is always the other storybook in the other language.
+After the session the child's mother completes a CDI-III questionnaire.
+
+Since Phase 17 the application documents and analyses the study only.
+Registration and scheduling of participants happen in another system, so the
+interface has no registration date, no registration statuses and no planned
+appointments. Every experiment takes place in one session, and the experiment
+date is the date of its recording.
 
 ## Entity relationship diagram
 
@@ -176,18 +184,57 @@ discriminated union on `role`.
   regard to letter case, so `007` and `7` are reported as ambiguous while `012A`
   and `012B` remain distinct. The stored values are not changed.
 
-### Sessions: an appointment is not participation
+### Sessions: one experiment per child, dated by its recording (Phase 17)
 
-- `status` describes the appointment (`scheduled`, `completed`, `cancelled`).
-  `participation` describes what the child actually did (`unknown`, `none`,
-  `partial`, `full`). A completed appointment with `participation: 'none'` is a
+- **A session record is the child's experiment.** Every experiment takes place
+  in one session, so the interface creates a session only for a child who has
+  none (from the participant card, together with a new participant, through
+  the CSV import or through the Pupil Cloud synchronisation). A second session
+  cannot be created. A child with more than one session (an older record) is
+  left as it is and reported (`several_experiments`).
+- **The experiment date is the recording date.** `deriveExperimentDate`
+  (`services/experimentDate.ts`) returns the local date, in `Asia/Jerusalem`,
+  of the earliest recording of the session with a known `recordedAt`
+  (`source: 'recording'`). Without such a recording it shows a stored date only
+  as `source: 'stored'`, and otherwise nothing (`'none'`, "טרם קושרה הקלטה").
+  The date is never entered by hand and never changed automatically. Saving
+  the experiment form – an explicit action, announced in the form beforehand –
+  stores the recording date in `Session.experimentDate` in place of a
+  different stored date; nothing else redates a record. A stored date that differs from the recording date
+  (`experiment_date_differs`) and recordings of one session on several local
+  dates (`recordings_on_several_dates`) are reported, not corrected. Every
+  screen, table, export and the weekly chart of the dashboard use the derived
+  date (`buildExperimentDates`).
+- `participation` describes what the child actually did (`unknown`, `none`,
+  `partial`, `full`). A documented experiment with `participation: 'none'` is a
   valid record – for example a child who refused to wear the glasses.
-- `completionReason` holds one structured reason for how the session ended or
-  why it did not take place. `interruptionReasons` lists everything that
-  interrupted the experiment.
+- `status` is kept in the model and the database for older records
+  (`scheduled`, `completed`, `cancelled`). Every new session is `completed`,
+  meaning that the experiment took place; the field is shown only on a record
+  whose status is something else, so that it can be corrected
+  (`session_not_completed` in the research status).
+- `completionReason` holds one structured reason for how the experiment ended.
+  New records are offered `protocol_completed`, `ended_early` and
+  `not_started` only; a reason about an appointment that did not take place
+  (`no_show`, `illness`, `family_cancelled`, `lab_cancelled`) is shown and kept
+  on an older record. `interruptionReasons` lists everything that interrupted
+  the experiment.
 - `ageMonths` is recorded per session with decimal precision. No birth date is
   stored, so the age is entered, not calculated.
-- A child may have any number of sessions; `sequence` orders them.
+- `sequence` is 1 for every new session; older records keep their numbers.
+
+### Withdrawal (Phase 17)
+
+The interface records one fact about a child's place in the study: whether the
+child withdrew ("פרש/ה מהמחקר", yes or no). The model and the database keep
+`Participant.status` and `registeredOn`; `statusForWithdrawal`
+(`services/participantEditing.ts`) maps the choice: withdrawn → `withdrawn`;
+not withdrawn → `active` for a new child or a child whose withdrawal was
+removed, and otherwise the stored value unchanged. Children created by the
+Pupil Cloud synchronisation keep the status `registered` that the server sets.
+New records get `registeredOn: null`. The participant filters group children by
+withdrawal only, and the dashboard counts children in the study and withdrawn
+children, with no registration or scheduling figures.
 
 ### Experimental conditions
 
@@ -1129,6 +1176,12 @@ precedes both storybooks in every order.
 - `Session.assignedOrder` stores the plan. The condition records store what was
   observed. `deriveObservedOrder` recovers the observed order, or returns `null`
   when it cannot be determined.
+- **The order is chosen by its sequence (Phase 17).** `BookOrderChoice` shows
+  each order as the full sequence – the fictional-script book (open at the
+  middle), then "2. book · language", then "3. book · language"
+  (`bookOrderSteps`, `bookOrderText`) – with the letter as a small secondary
+  tag, plus "טרם נקבע". The letter alone is never the only description of an
+  order on screen.
 - The English display name of the second storybook is configurable
   (`createStoryCatalogue({ secondStoryTitleEn })`, `renameStory`). Story
   identifiers never change, so renaming does not affect stored conditions.
@@ -1148,6 +1201,11 @@ rejects or removes a record, and the repository stores data exactly as given.
   referenced as a child, missing or duplicate condition records, a recording
   attached to a condition of another session, a questionnaire attached to
   another child's session, impossible values and contradictory statuses.
+  Since Phase 17 also a child with more than one session
+  (`several_experiments`), recordings of one session on more than one local
+  date (`recordings_on_several_dates`) and a stored experiment date that
+  differs from the recording date (`experiment_date_differs`). Nothing is
+  merged, moved or redated.
 
 `computeDataQualityReport` summarises both, together with presented conditions
 that have no available recording, for the dashboard.
@@ -1211,9 +1269,8 @@ research variable, and its rules are provisional:
 | ------------------- | ------------------------------------------------------------------------------------------------------ |
 | `archived`          | The record was archived.                                                                               |
 | `withdrawn`         | The child withdrew from the study.                                                                     |
-| `awaiting_session`  | No session has been recorded.                                                                          |
-| `session_scheduled` | No session with participation yet, and one is scheduled.                                               |
-| `needs_attention`   | A session was cancelled or had no documented participation, a presented condition has no available recording, or mapping failed. |
+| `awaiting_session`  | No experiment has been documented ("טרם תועד ניסוי").                                                  |
+| `needs_attention`   | The experiment had no participation or none was documented, an older record is not marked as completed (`session_not_completed`), a presented condition has no available recording, or mapping failed. |
 | `in_processing`     | The child took part; the questionnaire, quality review or mapping is still pending.                    |
 | `data_complete`     | Recordings are available and approved, mapping is complete and the questionnaire was completed.         |
 
@@ -1308,12 +1365,14 @@ rules:
   `null`, never zero. The user chooses whether flagged rows are imported.
 - **No dates are invented.** The lab's sheet has no date column, so
   `registeredOn` and `experimentDate` are `null` for imported records; both
-  fields became nullable for this reason. The current date is never used to
-  decide whether a session took place.
-- **Session status comes from the row.** When the experiment fields (age,
-  books) hold content, a `completed` session is created with participation
-  `unknown`. When they are empty, a `scheduled` session without a date is
-  created, even if the questionnaire was completed.
+  fields became nullable for this reason. The experiment date appears once a
+  recording is linked (Phase 17). The current date is never used to decide
+  whether a session took place.
+- **An experiment is created only from experiment data (Phase 17).** When the
+  experiment fields (age, books) hold content, a `completed` session is created
+  with participation `unknown`. When they are empty, only the child is created
+  (`suggestedSession: 'none'`), even if the questionnaire was completed; no
+  planned session is created.
 - **Books.** A book cell is read as a Hebrew title followed by the printed
   language in parentheses. The book is assigned to the condition of its printed
   language. "ספר ראשון" and "ספר שני" are stored as presentation positions 2 and
@@ -1328,12 +1387,14 @@ rules:
 - **Questionnaire.** "כן" creates a `completed` CDI-III record with no date
   and no scores. "לא", an empty cell or an unrecognised value creates no
   record, because the sheet does not say whether the questionnaire was sent.
-- Imported children get the status `registered`.
+- Imported children get the status `active` (not withdrawn, Phase 17).
 
 ### CSV export
 
-Four files are built by `services/exportCsv.ts`: participant summary, sessions
-(with the three conditions of each session), recordings and questionnaires.
+Four files are built by `services/exportCsv.ts`: participant summary (with
+"פרש/ה מהמחקר" and the derived experiment date), experiments (one row per
+session record, with the recording date and the three conditions),
+recordings and questionnaires.
 They use Hebrew headers and Hebrew value labels, ISO dates and empty cells for
 missing values, and include archived records. Files start with a UTF-8 byte
 order mark so that Excel displays Hebrew correctly. A text cell that starts
@@ -1394,18 +1455,23 @@ restored.
 
 `generateDemoDataset` is deterministic for a given reference date and seed. It
 produces a valid dataset (no data issues) that deliberately contains the
-situations listed in `DEMO_SCENARIOS`: a refusal to wear the glasses followed by
-a second session, partial participation, twins, a restarted recording, a
+situations listed in `DEMO_SCENARIOS`: a refusal to wear the glasses, partial
+participation, twins, a restarted recording, a
 condition without a recording, missing, untransferred and corrupted files, a
 failed mapping, two protocol deviations, a child without a questionnaire record,
 unknown sex and unreported exposure percentages, an undocumented session,
-cancellations, a questionnaire score of zero and scores that were not entered.
+a child with no experiment yet, a child who withdrew before an experiment, a
+questionnaire score of zero and scores that were not entered. Since Phase 17
+every child has at most one experiment, every session is `completed`, the
+stored dates equal the local dates of the recordings, no child has a
+registration date, and there are no scheduled or cancelled appointments.
 Since Phase 11 it also contains page-turn observations for about 70% of the
 completed sessions in which the fictional-script book was presented, including a
 condition observed by two reviewers with different directions and a condition
 without a page turn. Since Phase 10C the observations use coding version 2, and
 three scripted children cover the cases that need adjudication: a start that was
-not captured, observations from two sessions, and an assisted first action
+not captured, a book not presented open at the middle (observations from two
+sessions until Phase 17), and an assisted first action
 followed by an independent turn in a later clip. Demo H3 decisions approve some
 single, unflagged observations (always the no-turn one); every flagged case
 stays undecided. The observations and decisions use separate random sequences,
@@ -1464,8 +1530,9 @@ These points were decided provisionally and should be confirmed:
 13. **"First book" and "second book".** Stored as presentation positions 2 and
     3, assuming the fictional-script book always comes first. Confirm.
 14. **Session status on import.** A row with age or book content becomes a
-    session that took place with unknown participation; a row without becomes
-    a scheduled session. Confirm that this reading of the sheet is correct.
+    session that took place with unknown participation; since Phase 17 a row
+    without creates the child only (no planned session). Confirm that this
+    reading of the sheet is correct.
 15. **Questionnaire column.** "לא" and an empty cell create no questionnaire
     record. Confirm whether "לא" should instead be recorded as sent and not
     yet completed.
@@ -1622,6 +1689,19 @@ These points were decided provisionally and should be confirmed:
     image with the same dimensions as the PNG library image may be compared
     (`confirmed_dimensions`, marked); and the provisional limits (300 regions,
     500 vertices, 2 MiB JSON files).
+38. **One experiment per child and the recording date (Phase 17).** Whether a
+    recording from a later date should always join the child's one experiment
+    (today it does, flagged and never preselected, and the synchronisation
+    sends it as a manual association); whether a new experiment should be
+    proposed only on the earliest recording date (today a later date of the
+    same child is blocked until the experiment exists); whether the earliest
+    recording's local date is the right experiment date when the recordings
+    span midnight; what to do with older records that have two sessions or a
+    `scheduled`/`cancelled` status (today they are reported and kept); whether
+    the stored `status` and `registeredOn` should eventually be dropped from
+    the schema (not done: no migration in Phase 17); and whether children
+    created by the synchronisation should be `active` rather than
+    `registered` (the server is unchanged).
 
 ## מילון נתונים
 
@@ -1639,8 +1719,8 @@ These points were decided provisionally and should be confirmed:
 | `role`             | `child`          | כן   | תפקיד הרשומה. ילד/ה הוא/היא הנבדק/ת במחקר.                                                  |
 | `sex`              | ערך מרשימה       | כן   | `male` – בן, `female` – בת, `unknown` – לא ידוע.                                            |
 | `languageExposure` | רשימה            | כן   | חשיפה לשפות. רשימה ריקה – לא דווח.                                                          |
-| `status`           | ערך מרשימה       | כן   | סטטוס הרישום: `registered` – רשום/ה, `active` – בתהליך, `completed` – סיים/ה, `withdrawn` – פרש/ה. |
-| `registeredOn`     | תאריך או `null`  | לא   | תאריך הרישום למחקר, בתבנית `YYYY-MM-DD`. `null` – התאריך לא תועד (למשל ברשומה שיובאה מקובץ). |
+| `status`           | ערך מרשימה       | כן   | בממשק מוצגת רק פרישה מהמחקר (`withdrawn`, כן/לא). שאר הערכים (`registered`, `active`, `completed`) נשמרים ברשומות קיימות בלבד; הרישום מתנהל במערכת אחרת (שלב 17). |
+| `registeredOn`     | תאריך או `null`  | לא   | תאריך רישום מרשומות קודמות. אינו מוצג ואינו מוזן; ברשומות חדשות `null` (שלב 17). |
 
 המודל אינו כולל שם, תאריך לידה, טלפון, כתובת או הערות חופשיות.
 
@@ -1672,9 +1752,9 @@ These points were decided provisionally and should be confirmed:
 | --------------------- | ---------------- | ---- | ------------------------------------------------------------------------------------------------------- |
 | `id`                  | מחרוזת           | כן   | מזהה המפגש, למשל `RL-S-0042`.                                                                           |
 | `childId`             | מחרוזת           | כן   | המזהה הפנימי של הילד/ה.                                                                                 |
-| `sequence`            | מספר שלם         | כן   | המספר הסידורי של המפגש עבור הילד/ה (1, 2, …).                                                           |
-| `status`              | ערך מרשימה       | כן   | מצב הפגישה: `scheduled` – מתוכנן, `completed` – הושלם, `cancelled` – בוטל.                              |
-| `experimentDate`      | תאריך או `null`  | לא   | תאריך הניסוי, או התאריך המתוכנן. `null` – התאריך לא תועד או טרם נקבע.                                   |
+| `sequence`            | מספר שלם         | כן   | המספר הסידורי של המפגש. כל ניסוי מתקיים במפגש אחד, ולכן בכל רשומה חדשה הערך 1.                          |
+| `status`              | ערך מרשימה       | כן   | `completed` – הניסוי התקיים (כל רשומה חדשה). `scheduled` ו-`cancelled` קיימים רק ברשומות קודמות ומדווחים. |
+| `experimentDate`      | תאריך או `null`  | לא   | תאריך שמור. התאריך המוצג נגזר מההקלטה המוקדמת (שעון ירושלים); תאריך שמור שונה מדווח ואינו נדרס.         |
 | `ageMonths`           | מספר או `null`   | לא   | גיל הילד/ה בחודשים ביום הניסוי, בדיוק עשרוני (למשל 33.4).                                               |
 | `researcherId`        | מחרוזת או `null` | לא   | מזהה החוקר/ת שערך/ה את המפגש. מזהה בלבד, ללא שם.                                                        |
 | `protocolVersion`     | מחרוזת או `null` | לא   | גרסת פרוטוקול הניסוי.                                                                                   |
@@ -1683,12 +1763,12 @@ These points were decided provisionally and should be confirmed:
 | `completionReason`    | ערך או `null`    | לא   | כיצד הסתיים המפגש או מדוע לא התקיים (ראו להלן).                                                         |
 | `interruptionReasons` | רשימה            | כן   | הסיבות שבגללן הניסוי הופסק או לא הושלם. רשימה ריקה – ללא הפרעה.                                         |
 
-מפגש שהושלם אינו מעיד על השתתפות: ייתכן מפגש במצב `completed` שמידת ההשתתפות בו `none`.
+רשומת ניסוי אינה מעידה על השתתפות: ייתכן ניסוי במצב `completed` שמידת ההשתתפות בו `none`.
 
 **ערכי `completionReason`:** `protocol_completed` – הפרוטוקול הושלם; `ended_early` –
-המפגש הופסק לפני סיומו; `not_started` – הניסוי לא התחיל; `no_show` – המשפחה לא
-הגיעה; `illness` – מחלה; `family_cancelled` – בוטל על ידי המשפחה; `lab_cancelled` –
-בוטל על ידי המעבדה.
+המפגש הופסק לפני סיומו; `not_started` – הניסוי לא התחיל. ברשומות קודמות בלבד (אינם
+מוצעים מאז שלב 17): `no_show` – המשפחה לא הגיעה; `illness` – מחלה;
+`family_cancelled` – בוטל על ידי המשפחה; `lab_cancelled` – בוטל על ידי המעבדה.
 
 **סיבות הפסקה (`InterruptionReason`):** `refused_glasses` – סירוב להרכיב את המשקפיים;
 `removed_glasses` – הסרת המשקפיים במהלך הניסוי; `child_distress` – אי־נוחות או בכי;

@@ -211,6 +211,28 @@ export. Acceptance checklist
 `docs/acceptance-phase16.md`. Read `docs/data-model.md` ("Visual AOI
 definitions") before changing it.
 
+Phase 17 aligns data entry with how the study runs: the application documents
+and analyses only, and registration and scheduling of participants happen in
+another system. The interface records whether a child withdrew (yes or no)
+instead of registration statuses and dates; there are no planned, cancelled or
+"no-show" appointments; every child has **one experiment** (a second session
+cannot be created); the **experiment date is the date of the recording**
+(`services/experimentDate.ts`, earliest `recordedAt` in Israel time), shown
+read-only everywhere and never entered by hand; and the book order is chosen
+by its full sequence (fictional script open at the middle, then book and
+language, then the other book in the other language) with the letter A–D as a
+small secondary tag (`BookOrderChoice`). The synchronisation joins a recording
+from another date to the child's one experiment with a flag, never
+preselected and sent as a manual association, so no Edge Function changed.
+Older records (two sessions, a scheduled or cancelled status, a stored date
+that differs from the recording) are kept and reported as findings. No
+migration was added: the database keeps `participants.status`,
+`registered_on`, `sessions.status` and `experiment_date`. It was developed on
+synthetic data and mocks only; acceptance checklist
+`docs/acceptance-phase17.md`. Read `docs/data-model.md` ("Sessions: one
+experiment per child", "Withdrawal" and "Counterbalancing") before changing
+it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -335,6 +357,7 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase10c.md`, `acceptance-phase12.md`,
                   `acceptance-phase13b.md`, `acceptance-phase14.md`,
                   `acceptance-phase15.md`, `acceptance-phase16.md`,
+                  `acceptance-phase17.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -361,9 +384,38 @@ The rules below are binding.
 - **Identifiers.** `id` is the internal identifier; a child's `code` is the
   research participant code, always a string. Never parse, pad or trim it:
   leading zeros and letter suffixes (`007`, `012A`) are significant.
+- **Documentation, not scheduling (Phase 17).** Registration and scheduling
+  happen in another system. The interface shows and edits withdrawal only
+  ("פרש/ה מהמחקר"); `statusForWithdrawal` maps it to `Participant.status`
+  (withdrawn → `withdrawn`; otherwise `active` for a new or un-withdrawn child,
+  else the stored value unchanged). New records get `registeredOn: null`; no
+  screen shows a registration date or status. Never add scheduling, planned
+  dates or appointment reminders.
+- **One experiment per child (Phase 17).** Every experiment takes place in one
+  session. The interface creates a session only for a child with none
+  (`status: 'completed'`, `sequence` 1); a second session is never created.
+  `Session.status` is kept for older records and shown only when it is not
+  `completed`. A child with several sessions is reported
+  (`several_experiments`) and never merged or changed.
+- **The experiment date is the recording date (Phase 17).**
+  `deriveExperimentDate` / `buildExperimentDates` (`services/experimentDate.ts`)
+  give the local date in `Asia/Jerusalem` of the session's earliest recording
+  with a known `recordedAt`; without one, a stored date is shown as such, and
+  otherwise "טרם קושרה הקלטה". The date is never entered by hand and never
+  changed automatically: only an explicit save of the experiment form, which
+  announces it, stores the recording date in place of a different stored
+  `experimentDate`; a difference
+  (`experiment_date_differs`) and recordings on several dates
+  (`recordings_on_several_dates`) are findings. Every table, export and chart
+  uses the derived date, never `Session.experimentDate` directly.
+- **Book order is shown as a sequence (Phase 17).** `BookOrderChoice` and
+  `bookOrderSteps` describe an order as fictional script (open at the middle)
+  → book · language → the other book · the other language; the letter A–D is a
+  small secondary tag only, never the sole description.
 - **An appointment is not participation.** `Session.status` (scheduled /
-  completed / cancelled) and `Session.participation` (unknown / none / partial /
-  full) are separate. A completed session may have no participation.
+  completed / cancelled, older records) and `Session.participation` (unknown /
+  none / partial / full) are separate. A completed session may have no
+  participation.
 - **Three conditions per session.** Every session has one
   `ExperimentalCondition` per type (`fictional_script`, `hebrew`, `english`),
   including conditions that were not presented. A condition may have several
@@ -634,8 +686,13 @@ The rules below are binding.
   A code similar to a registered one (case, leading zeros, twin suffix) or
   carried by several wearers is marked for manual review and never chosen
   automatically. A new participant or session is created only after explicit
-  approval, with nothing invented (sex unknown, no age, no questionnaire). A
-  date with several sessions requires a manual choice. `selectAllSafe` selects
+  approval, with nothing invented (sex unknown, no age, no questionnaire).
+  Since Phase 17 a new experiment is proposed only for a child with no
+  session, on that child's earliest recording date (a later date is blocked,
+  `other_date`); a child with exactly one session gets every recording joined
+  to it, and a different stored date is flagged, not safe, and sent with
+  `manual: true`; a date with several sessions (older records) requires a
+  manual choice. `selectAllSafe` selects
   only safe, unsynchronised recordings; every item can be deselected; the last
   step lists exactly what will be created and requires a confirmation.
 - **Synchronisation is server-side and idempotent.** `pupil-sync-recordings`
@@ -1510,6 +1567,22 @@ or analysis exports.
   findings in `datasetValidation.test.ts`; backup version 9 in
   `importExport.test.ts`; migration 0013 in `rls-tests.sql` (1700–1743).
   Tests and browser checks use synthetic images only.
+- Data entry (Phase 17): the derived experiment date (earliest recording,
+  Israel date across midnight, stored date kept and reported, no recording)
+  in `experimentDate.test.ts`; the weekly chart by recording date in
+  `studySummary.test.ts`; one-experiment findings (several sessions, several
+  dates, a differing stored date, nothing mutated) in
+  `datasetValidation.test.ts`; withdrawal drafts, `statusForWithdrawal` and the
+  first experiment created as `completed` with no date and the chosen order in
+  `editing.test.ts`; the session resolution (`storedDate`, `other_date`,
+  joining the one experiment, `manual: true` for a different or missing
+  stored date) in `pupilCloudSync.test.ts`; the flagged recording from another
+  date in the wizard in `integrationsPage.test.tsx`; the import of a row
+  without experiment data (child only) in `importExport.test.ts` and
+  `importExportPage.test.tsx`; the add dialog with the sequence choice and no
+  date field in `participantsPage.test.tsx`; and the demo (at most one
+  experiment per child, no scheduled sessions, no registration dates, stored
+  dates equal to recording dates) in `demoData.test.ts`.
 
 ### Developing without real data
 
@@ -1569,6 +1642,7 @@ branch for review. Nothing is merged automatically.
 | 14    | Persistent analysis runs, resumable reviews, controlled JASP exports, migration 0012, backup version 8 | In review |
 | 15    | Remote playback feasibility (infeasible), export-folder scene videos with content-verified association, player controls | In review |
 | 16    | Visual AOI editor, versioned AOI geometry, local AOI comparison, JSON geometry files, migration 0013, backup version 9 | In review |
+| 17    | Data entry: withdrawal only, one experiment per child, experiment date from the recording, book order as a sequence (no migration) | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1636,7 +1710,10 @@ the project owner reported running 0013 on the Supabase project and instructed
 merging Phase 16 into `main`; the results of the verification query and of
 `rls-tests.sql` on the project were not reported, and the manual acceptance
 checklist of Phase 16 has not been completed. The current `rls-tests.sql`
-assumes all thirteen migrations.
+assumes all thirteen migrations. Phase 17 added no migration, no Edge Function
+change and no backup version; it changes what the interface offers and
+derives, on synthetic data only (acceptance checklist
+`docs/acceptance-phase17.md`).
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1783,6 +1860,13 @@ These were decided provisionally in Phase 1 and should be confirmed:
   top-left, not documented), EXIF orientation, comparing a JPEG export image
   with a PNG library image by dimensions, and the provisional limits (see
   `docs/data-model.md`, open question 37).
+- Data entry (Phase 17): joining a later recording to the child's one
+  experiment with a flag, proposing a new experiment only on the earliest
+  date, the earliest recording's local date as the experiment date, keeping
+  older two-session and scheduled or cancelled records as findings, whether
+  `status` and `registeredOn` should eventually leave the schema, and the
+  `registered` status the synchronisation still sets (see
+  `docs/data-model.md`, open question 38).
 - Research analysis: the open questions in
   `docs/research-analysis-specification.md`, section 9 (`PA_mean` with one
   condition missing, valid fixations, approved spreads, the CDI-III expressive

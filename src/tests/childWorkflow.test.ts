@@ -38,8 +38,8 @@ const approved = (
  * 001 – השתתפות מלאה; שלוש הקלטות אושרו ומופו; שאלון הושלם.
  * 002 – השתתפות מלאה; הקלטה אחת טרם נבדקה, אחת אושרה וממתינה למיפוי, ולתנאי השלישי
  *       אין הקלטה; שאלון נשלח.
- * 003 – רשום ללא מפגשים; שאלון טרם נשלח.
- * 004 – מפגש מתוכנן; אין רשומת שאלון.
+ * 003 – טרם תועד ניסוי; שאלון טרם נשלח.
+ * 004 – רשומה מהמבנה הקודם של מפגש מתוכנן (לא התקיים); אין רשומת שאלון.
  * 005 – הקלטה שנקטעה (לא שמישה) ואחריה הקלטה שאושרה ומיפויה נכשל; לתנאי אחר הקלטה
  *       יחידה שאינה שמישה; שאלון הושלם.
  * 006 – פרש לאחר מפגש שבוטל; אינו מסומן לטיפול.
@@ -133,8 +133,9 @@ describe('buildChildWorkflows', () => {
       mapping: 'none',
       cdi: 'todo',
     });
+    // רשומה ישנה של מפגש שלא התקיים דורשת החלטה: אינה ניסוי שהתקיים.
     expect(stagesOf('004')).toEqual({
-      session: 'active',
+      session: 'issue',
       recordings: 'none',
       quality: 'none',
       mapping: 'none',
@@ -189,7 +190,7 @@ describe('computeAttentionItems', () => {
       { key: 'mapping_failed', count: 1, children: 1 },
       { key: 'mapping_waiting', count: 1, children: 1 },
       { key: 'cdi_incomplete', count: 1, children: 1 },
-      { key: 'unscheduled', count: 1, children: 1 },
+      { key: 'no_experiment', count: 1, children: 1 },
       { key: 'tasks_due', count: 2, children: 0 },
     ]);
   });
@@ -215,7 +216,7 @@ describe('computeAttentionItems', () => {
       ),
     });
     expect(computeAttentionItems(withdrawn, [], AS_OF)).toEqual([
-      { key: 'unscheduled', count: 1, children: 1 },
+      { key: 'no_experiment', count: 1, children: 1 },
     ]);
   });
 });
@@ -223,21 +224,19 @@ describe('computeAttentionItems', () => {
 describe('countStageStates and groupWorkflowsByStatus', () => {
   it('counts how many children are in each state, per stage', () => {
     const counts = countStageStates(workflows);
-    expect(counts.session).toEqual({ done: 3, active: 1, todo: 1, issue: 0, none: 1 });
+    expect(counts.session).toEqual({ done: 3, active: 0, todo: 1, issue: 1, none: 1 });
     expect(counts.recordings).toEqual({ done: 2, active: 0, todo: 0, issue: 1, none: 3 });
     expect(counts.cdi).toEqual({ done: 2, active: 1, todo: 2, issue: 0, none: 1 });
   });
 
-  it('groups children by registration status, those who withdrew last', () => {
+  it('groups children by withdrawal, those who withdrew last', () => {
     expect(
       groupWorkflowsByStatus(workflows).map((group) => [
         group.status,
         group.children.map((workflow) => workflow.row.child.code),
       ]),
     ).toEqual([
-      ['active', ['001', '002']],
-      ['registered', ['003', '004']],
-      ['completed', ['005']],
+      ['participating', ['001', '002', '003', '004', '005']],
       ['withdrawn', ['006']],
     ]);
   });

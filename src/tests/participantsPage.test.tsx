@@ -56,7 +56,7 @@ async function openDetails(
 
 function registeredOnDashboard() {
   const metrics = screen.getByRole('region', { name: 'מדדי המחקר' });
-  return within(metrics).getByText('נבדקים רשומים').closest('div')?.querySelector('dd')
+  return within(metrics).getByText('נבדקים במחקר').closest('div')?.querySelector('dd')
     ?.textContent;
 }
 
@@ -193,18 +193,20 @@ describe('adding a participant', () => {
     expect(screen.getByText('שינויים זמניים.')).toBeInTheDocument();
   });
 
-  it('can schedule a first session together with the new participant', async () => {
+  it('can record the experiment and its book order together with the new participant', async () => {
     const { user, repository } = await openParticipantsPage();
     await user.click(screen.getByRole('button', { name: 'הוספת נבדק' }));
     const dialog = await screen.findByRole('dialog', { name: 'הוספת נבדק' });
 
     await user.type(within(dialog).getByRole('textbox', { name: 'קוד נבדק' }), '0102');
-    await user.click(within(dialog).getByRole('checkbox', { name: 'תיאום מפגש ראשון' }));
-    await user.click(within(dialog).getByRole('button', { name: 'שמירת הנבדק' }));
-    // בלי תאריך אי אפשר לתאם מפגש.
-    expect(within(dialog).getByLabelText('תאריך המפגש')).toHaveAccessibleDescription('שדה חובה.');
-
-    await user.type(within(dialog).getByLabelText('תאריך המפגש'), '2027-01-12');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'תיעוד הניסוי כבר עכשיו' }));
+    // אין שדה תאריך: תאריך הניסוי נגזר מההקלטה, כשתקושר.
+    expect(dialog.querySelector('input[type="date"]')).toBeNull();
+    // כל אפשרות מציגה את הרצף המלא, והאות היא קוד משני בלבד.
+    const orderC = within(dialog).getByRole('radio', { name: /סדר C$/ });
+    expect(orderC).toHaveAccessibleName(/^2\. .+ · עברית/);
+    expect(orderC).toHaveAccessibleName(/3\. .+ · אנגלית/);
+    await user.click(orderC);
     await user.click(within(dialog).getByRole('button', { name: 'שמירת הנבדק' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -214,15 +216,23 @@ describe('adding a participant', () => {
     const added = sessions.at(-1);
     expect(sessions).toHaveLength(dataset.sessions.length + 1);
     expect(added).toMatchObject({
-      status: 'scheduled',
-      experimentDate: '2027-01-12',
+      status: 'completed',
+      experimentDate: null,
       participation: 'unknown',
+      assignedOrder: 'C',
       ageMonths: null,
     });
-    expect(
-      (await repository.listConditions()).filter((c) => c.sessionId === added?.id),
-    ).toHaveLength(3);
-    expect(within(tableRegion()).getByText('0102').closest('tr')).toHaveTextContent('מפגש מתוכנן');
+    const conditions = (await repository.listConditions())
+      .filter((c) => c.sessionId === added?.id)
+      .sort((a, b) => (a.presentationOrder ?? 0) - (b.presentationOrder ?? 0));
+    expect(conditions.map((c) => [c.type, c.printedLanguage, c.presentationOrder])).toEqual([
+      ['fictional_script', 'fictional_script', 1],
+      ['hebrew', 'hebrew', 2],
+      ['english', 'english', 3],
+    ]);
+    expect(within(tableRegion()).getByText('0102').closest('tr')).toHaveTextContent(
+      'טרם קושרה הקלטה',
+    );
   });
 
   it('prevents duplicate and ambiguous participant codes, with a message in Hebrew', async () => {
@@ -455,17 +465,17 @@ describe('editing a session', () => {
     expect(age).toHaveValue('33.4');
     await user.clear(age);
     await user.type(age, 'שלושים');
-    await user.click(within(panel).getByRole('button', { name: 'שמירת המפגש' }));
+    await user.click(within(panel).getByRole('button', { name: 'שמירת הניסוי' }));
     expect(age).toHaveAccessibleDescription(/יש להזין מספר/);
     expect((await repository.listSessions())[0]?.ageMonths).toBe(33.4);
 
     await user.clear(age);
     await user.type(age, '34.2');
     await user.selectOptions(
-      within(panel).getByRole('combobox', { name: 'מידת ההשתתפות במפגש' }),
+      within(panel).getByRole('combobox', { name: 'מידת ההשתתפות בניסוי' }),
       'partial',
     );
-    await user.click(within(panel).getByRole('button', { name: 'שמירת המפגש' }));
+    await user.click(within(panel).getByRole('button', { name: 'שמירת הניסוי' }));
     await waitFor(async () => {
       expect((await repository.listSessions())[0]).toMatchObject({
         ageMonths: 34.2,
@@ -488,7 +498,7 @@ describe('editing a session', () => {
     await user.click(within(panel).getByRole('tab', { name: 'מהלך הניסוי' }));
 
     await user.clear(within(panel).getByRole('textbox', { name: 'גיל בחודשים ביום הניסוי' }));
-    await user.click(within(panel).getByRole('button', { name: 'שמירת המפגש' }));
+    await user.click(within(panel).getByRole('button', { name: 'שמירת הניסוי' }));
     await waitFor(async () => {
       expect((await repository.listSessions())[0]?.ageMonths).toBeNull();
     });

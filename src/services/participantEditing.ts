@@ -11,12 +11,11 @@ import type {
   Sex,
   StudyDataset,
 } from '../models';
-import { isIsoDate } from '../utils/dates';
 import { numberToInput, parseOptionalNumber } from '../utils/numbers';
 import { normalizeParticipantCode } from './datasetValidation';
 import { createIdAllocator } from './ids';
 import { isCaregiver, listChildren } from './participants';
-import { CONDITION_TYPES } from './studyProtocol';
+import { CONDITION_TYPES, getPlannedSequence } from './studyProtocol';
 import { checkIdentifier, type ValidationErrors } from './validationErrors';
 
 const PERCENT_TOLERANCE = 0.5;
@@ -27,31 +26,31 @@ export interface LanguageExposureDraft {
   percent: string;
 }
 
-/** מצב הטופס של פרטי ילד/ה. שדות מספריים נשמרים כטקסט עד לבדיקה. */
+/**
+ * מצב הטופס של פרטי ילד/ה. שדות מספריים נשמרים כטקסט עד לבדיקה.
+ * רישום הנבדקים וזימונם מתנהלים במערכת אחרת: הטופס אינו כולל סטטוס רישום או תאריך
+ * רישום, אלא רק את הפרישה מהמחקר, שקובעת את ההחרגה מהניתוחים.
+ */
 export interface ChildDraft {
   code: string;
   sex: Sex;
   familyId: string;
-  status: ParticipantStatus;
-  registeredOn: string;
+  withdrawn: boolean;
   languageExposure: LanguageExposureDraft[];
 }
 
-/** תיאום מפגש ראשון בעת הוספת נבדק/ת. */
+/** תיעוד הניסוי בעת הוספת נבדק/ת. תאריך הניסוי נקבע לפי ההקלטה, ולכן אינו נשאל. */
 export interface FirstSessionDraft {
-  experimentDate: string;
   researcherId: string;
   assignedOrder: CounterbalancingOrder | '';
 }
 
-export function createChildDraft(child: ChildParticipant | null, today: IsoDate): ChildDraft {
+export function createChildDraft(child: ChildParticipant | null): ChildDraft {
   return {
     code: child?.code ?? '',
     sex: child?.sex ?? 'unknown',
     familyId: child?.familyId ?? '',
-    status: child?.status ?? 'registered',
-    // ברשומה קיימת, תאריך שלא תועד נשאר ריק; בנבדק/ת חדש/ה מוצע התאריך של היום.
-    registeredOn: child ? (child.registeredOn ?? '') : today,
+    withdrawn: child?.status === 'withdrawn',
     languageExposure: (child?.languageExposure ?? []).map((entry) => ({
       language: entry.language,
       percent: numberToInput(entry.percent),
@@ -59,8 +58,21 @@ export function createChildDraft(child: ChildParticipant | null, today: IsoDate)
   };
 }
 
+/**
+ * הסטטוס שנשמר לפי הפרישה: `withdrawn`, ואחרת הסטטוס הקיים. ילד/ה חדש/ה, או ילד/ה
+ * שסימון הפרישה הוסר ממנו/ה, נשמר/ת כ-`active`. ערכי סטטוס הרישום הישנים
+ * (`registered`, `completed`) אינם מוצגים, ונשמרים כפי שהם כל עוד הפרישה לא השתנתה.
+ */
+export function statusForWithdrawal(
+  current: ParticipantStatus | null,
+  withdrawn: boolean,
+): ParticipantStatus {
+  if (withdrawn) return 'withdrawn';
+  return current === null || current === 'withdrawn' ? 'active' : current;
+}
+
 export function createFirstSessionDraft(): FirstSessionDraft {
-  return { experimentDate: '', researcherId: '', assignedOrder: '' };
+  return { researcherId: '', assignedOrder: '' };
 }
 
 /**
@@ -141,11 +153,6 @@ export function validateChildDraft(
     if (familyError) errors.familyId = familyError;
   }
 
-  // תאריך רישום ריק פירושו שהתאריך לא תועד.
-  if (draft.registeredOn.trim() !== '' && !isIsoDate(draft.registeredOn)) {
-    errors.registeredOn = 'invalid_date';
-  }
-
   return { ...errors, ...validateLanguageExposure(draft.languageExposure) };
 }
 
@@ -154,11 +161,6 @@ export function validateFirstSessionDraft(
   allowedResearchers: readonly string[] | null = null,
 ): ValidationErrors {
   const errors: ValidationErrors = {};
-  if (draft.experimentDate.trim() === '') {
-    errors['session.experimentDate'] = 'required';
-  } else if (!isIsoDate(draft.experimentDate)) {
-    errors['session.experimentDate'] = 'invalid_date';
-  }
   const researcherId = draft.researcherId.trim();
   if (researcherId !== '') {
     const researcherError = checkIdentifier(researcherId);
@@ -220,7 +222,7 @@ export function buildDyad(
   number: string,
   draft: ChildDraft,
 ): [ChildParticipant, CaregiverParticipant] {
-  const registeredOn = draft.registeredOn.trim() === '' ? null : draft.registeredOn;
+  const status = statusForWithdrawal(null, draft.withdrawn);
   const dyadId = `RL-D-${number}`;
   const familyId = draft.familyId.trim() === '' ? null : draft.familyId.trim();
   return [
@@ -232,8 +234,8 @@ export function buildDyad(
       code: draft.code.trim(),
       sex: draft.sex,
       languageExposure: toLanguageExposure(draft.languageExposure),
-      status: draft.status,
-      registeredOn,
+      status,
+      registeredOn: null,
       archivedOn: null,
     },
     {
@@ -241,8 +243,8 @@ export function buildDyad(
       dyadId,
       familyId,
       role: 'caregiver',
-      status: draft.status,
-      registeredOn,
+      status,
+      registeredOn: null,
       archivedOn: null,
     },
   ];
@@ -250,7 +252,9 @@ export function buildDyad(
 
 /**
  * בונה את השינויים להוספת ילד/ה: רשומת הילד/ה, רשומת ההורה המלווה של הצמד,
- * ואם התבקש – מפגש מתוכנן עם שלושת תנאי הניסוי הצפויים.
+ * ואם התבקש – רשומת הניסוי עם שלושת התנאים. הניסוי נרשם כניסוי שהתקיים, ללא תאריך
+ * (התאריך נקבע לפי ההקלטה) וללא השתתפות ידועה; כשנבחר סדר ספרים, הספר, שפת
+ * ההדפסה והמקום בסדר של כל תנאי ממולאים לפיו.
  * יש לקרוא לפונקציה רק לאחר שהטופס עבר בדיקה.
  */
 export function buildCreateChildChanges(
@@ -272,9 +276,8 @@ export function buildCreateChildChanges(
       id: sessionId,
       childId,
       sequence: 1,
-      status: 'scheduled',
-      experimentDate: firstSession.experimentDate,
-      // הגיל נרשם ביום הניסוי עצמו; במפגש מתוכנן הוא עדיין אינו ידוע.
+      status: 'completed',
+      experimentDate: null,
       ageMonths: null,
       researcherId: firstSession.researcherId.trim() === '' ? null : firstSession.researcherId.trim(),
       protocolVersion: null,
@@ -284,7 +287,7 @@ export function buildCreateChildChanges(
       interruptionReasons: [],
     };
     changes.sessions = [session];
-    changes.conditions = createUnobservedConditions(
+    const conditions = createUnobservedConditions(
       sessionId,
       createIdAllocator(
         'X',
@@ -292,6 +295,18 @@ export function buildCreateChildChanges(
         dataset.conditions.map((condition) => condition.id),
       ),
     );
+    const planned = session.assignedOrder ? getPlannedSequence(session.assignedOrder) : [];
+    changes.conditions = conditions.map((condition) => {
+      const plan = planned.find((candidate) => candidate.type === condition.type);
+      return plan
+        ? {
+            ...condition,
+            storyId: plan.storyId,
+            printedLanguage: plan.printedLanguage,
+            presentationOrder: plan.presentationOrder,
+          }
+        : condition;
+    });
   }
 
   return { changes, childId };
@@ -317,10 +332,10 @@ export function buildUpdateChildChanges(
 ): DatasetChanges {
   const child = findChild(dataset, childId);
   const familyId = draft.familyId.trim() === '' ? null : draft.familyId.trim();
+  // תאריך הרישום אינו נערך כאן ונשמר כפי שהוא.
   const shared = {
     familyId,
-    status: draft.status,
-    registeredOn: draft.registeredOn.trim() === '' ? null : draft.registeredOn,
+    status: statusForWithdrawal(child.status, draft.withdrawn),
   };
 
   return {

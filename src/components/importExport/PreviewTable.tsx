@@ -67,13 +67,13 @@ function describeOutcome(
 ): string {
   if (row.status === 'existing') {
     if (mode !== 'create') return describeCompletion(completions?.get(row.lineNumber));
-    return row.existingHasSession ? 'לא ייווצר דבר – כבר רשום מפגש' : 'לא ייווצר דבר';
+    return row.existingHasSession ? 'לא ייווצר דבר – כבר תועד ניסוי' : 'לא ייווצר דבר';
   }
   if (row.status !== 'ready' && row.status !== 'review') return 'לא ייווצר דבר';
   if (mode === 'complete') return 'לא ייווצר דבר – נבחרה השלמה בלבד';
   return row.suggestedSession === 'completed'
-    ? 'נבדק ומפגש שהתקיים, השתתפות לא ידועה'
-    : 'נבדק ומפגש מתוכנן, ללא תאריך';
+    ? 'נבדק וניסוי שהתקיים, השתתפות לא ידועה'
+    : 'נבדק בלבד – ללא נתוני ניסוי';
 }
 
 interface PreviewTableProps {

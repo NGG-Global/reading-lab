@@ -24,7 +24,7 @@ export function ProcessingTab({ row, view, onSelectSession }: ProcessingTabProps
   if (!view) {
     return (
       <p className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-2">
-        לא נרשמו מפגשים, ולכן אין נתוני עיבוד להצגה.
+        טרם תועד ניסוי, ולכן אין נתוני עיבוד להצגה.
       </p>
     );
   }

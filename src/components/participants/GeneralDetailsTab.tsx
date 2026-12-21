@@ -39,7 +39,7 @@ export function GeneralDetailsTab({ dataset, row, onDirtyChange }: GeneralDetail
   const { versions } = useStudyData();
   const { save, failure, isBusy, reloadLatest } = useSaveAction();
   const archive = useSaveAction();
-  const source = useMemo(() => createChildDraft(child, ''), [child]);
+  const source = useMemo(() => createChildDraft(child), [child]);
   // רשומת הילד/ה ורשומת ההורה המלווה מתעדכנות יחד, ולכן שתיהן נבדקות בשמירה.
   const dyadIds = useMemo(
     () => [

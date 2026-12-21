@@ -12,6 +12,7 @@ import type {
 } from '../models';
 import { recordedAtInstant } from '../utils/researchTime';
 import { excludeArchived } from './archive';
+import { deriveExperimentDate } from './experimentDate';
 import { listClassificationTargets, QUALITY_FLAGS } from './recordingEditing';
 import { isChild } from './participants';
 import type { ValidationErrors } from './validationErrors';
@@ -360,7 +361,7 @@ export function buildClassificationQueue(
       childId: child.id,
       participantCode: child.code,
       sessionSequence: session.sequence,
-      experimentDate: session.experimentDate,
+      experimentDate: deriveExperimentDate(session, recordings).date,
       clips,
     });
   }

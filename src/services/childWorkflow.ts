@@ -1,7 +1,6 @@
 import type {
   AttentionKey,
   IsoDate,
-  ParticipantStatus,
   Questionnaire,
   Recording,
   ResearchTask,
@@ -16,6 +15,7 @@ import {
   type ParticipantFilters,
   type ParticipantTableRow,
   type SessionView,
+  type WithdrawalFilter,
 } from './participantTable';
 
 /** סדר השלבים בממשק. */
@@ -44,8 +44,7 @@ function awaitsReview(recording: Recording): boolean {
 function sessionState(row: ParticipantTableRow, attended: SessionView | null): StageState {
   if (attended) return 'done';
   if (row.child.status === 'withdrawn') return 'none';
-  if (row.sessions.some((view) => view.session.status === 'scheduled')) return 'active';
-  // מפגשים שבוטלו, או שהתקיימו ללא השתתפות או ללא תיעוד שלה.
+  // ניסוי שתועד ללא השתתפות או ללא תיעוד שלה, או רשומה ישנה של מפגש שלא התקיים.
   if (row.sessions.length > 0) return 'issue';
   return 'todo';
 }
@@ -124,30 +123,32 @@ export function buildChildWorkflows(rows: readonly ParticipantTableRow[]): Child
   });
 }
 
-/** סדר הקבוצות במפת ההתקדמות: ילדים בתהליך תחילה, ילדים שפרשו בסוף. */
-const STATUS_ORDER: Record<ParticipantStatus, number> = {
-  active: 0,
-  registered: 1,
-  completed: 2,
-  withdrawn: 3,
+/** סדר הקבוצות במפת ההתקדמות: ילדים במחקר תחילה, ילדים שפרשו בסוף. */
+const GROUP_ORDER: Record<WithdrawalFilter, number> = {
+  participating: 0,
+  withdrawn: 1,
 };
 
 const codeCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 export interface ChildWorkflowGroup {
-  status: ParticipantStatus;
+  status: WithdrawalFilter;
   children: ChildWorkflow[];
 }
 
-/** מקבץ את הילדים לפי סטטוס הרישום; בתוך כל קבוצה – לפי קוד הנבדק. */
+/**
+ * מקבץ את הילדים לילדים במחקר ולילדים שפרשו; בתוך כל קבוצה – לפי קוד הנבדק.
+ * הרישום והזימון מתנהלים במערכת אחרת, ולכן אין כאן קבוצות לפי שלב רישום.
+ */
 export function groupWorkflowsByStatus(workflows: readonly ChildWorkflow[]): ChildWorkflowGroup[] {
-  const groups = new Map<ParticipantStatus, ChildWorkflow[]>();
+  const groups = new Map<WithdrawalFilter, ChildWorkflow[]>();
   for (const workflow of workflows) {
-    const { status } = workflow.row.child;
+    const status: WithdrawalFilter =
+      workflow.row.child.status === 'withdrawn' ? 'withdrawn' : 'participating';
     groups.set(status, [...(groups.get(status) ?? []), workflow]);
   }
   return [...groups.entries()]
-    .sort(([a], [b]) => STATUS_ORDER[a] - STATUS_ORDER[b])
+    .sort(([a], [b]) => GROUP_ORDER[a] - GROUP_ORDER[b])
     .map(([status, children]) => ({
       status,
       children: children.sort((a, b) =>
@@ -182,11 +183,9 @@ export function countStageStates(
 /* ---------- רשימת "דורש טיפול" ---------- */
 
 /** ילדים שפרשו אינם מסומנים לטיפול. */
-const OPEN_REGISTRATION: ParticipantStatus[] = ['registered', 'active', 'completed'];
-
 const OPEN_FILTERS: ParticipantFilters = {
   ...EMPTY_FILTERS,
-  registrationStatuses: OPEN_REGISTRATION,
+  withdrawal: ['participating'],
 };
 
 /**
@@ -205,7 +204,7 @@ export const ATTENTION_FILTER_PRESETS: Record<AttentionKey, ParticipantFilters> 
     participation: ['full', 'partial'],
     questionnaireStatuses: ['no_record', 'not_sent', 'sent'],
   },
-  unscheduled: { ...OPEN_FILTERS, sessionStatuses: ['no_session'] },
+  no_experiment: { ...OPEN_FILTERS, sessionStatuses: ['no_session'] },
 };
 
 const ATTENTION_ORDER: readonly AttentionKey[] = [
@@ -215,7 +214,7 @@ const ATTENTION_ORDER: readonly AttentionKey[] = [
   'mapping_failed',
   'mapping_waiting',
   'cdi_incomplete',
-  'unscheduled',
+  'no_experiment',
 ];
 
 export interface AttentionItem {
@@ -255,7 +254,7 @@ export function computeAttentionItems(
         findLatestAttendedSession(row.sessions) !== null &&
         row.questionnaire?.status !== 'completed',
     ).length,
-    unscheduled: open.filter((row) => row.sessions.length === 0).length,
+    no_experiment: open.filter((row) => row.sessions.length === 0).length,
   };
 
   const items: AttentionItem[] = ATTENTION_ORDER.map((key) => ({

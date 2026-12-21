@@ -31,13 +31,18 @@ import { Field, INPUT_CLASS } from '../ui/Field';
 import { Modal } from '../ui/Modal';
 import { SelectInput } from '../ui/SelectInput';
 
-const CATEGORY_OPTIONS = toOptions<TaskCategory>(TASK_CATEGORY_LABELS, [
-  'recruitment',
-  'sessions',
-  'questionnaires',
-  'quality_review',
-  'mapping',
-]);
+/**
+ * הקטגוריות המוצעות. גיוס נבדקים מתנהל במערכת אחרת, ולכן אינו מוצע; משימה ישנה
+ * בקטגוריה זו מציגה אותה ונשמרת כפי שהיא.
+ */
+const CATEGORIES: readonly TaskCategory[] = ['sessions', 'questionnaires', 'quality_review', 'mapping'];
+
+function categoryOptions(current: TaskCategory) {
+  return toOptions<TaskCategory>(
+    TASK_CATEGORY_LABELS,
+    CATEGORIES.includes(current) ? CATEGORIES : [...CATEGORIES, current],
+  );
+}
 const STATUS_OPTIONS = toOptions<TaskStatus>(TASK_STATUS_LABELS, ['open', 'in_progress', 'done']);
 
 interface TaskFormDialogProps {
@@ -184,7 +189,7 @@ export function TaskFormDialog({ dataset, task, onClose }: TaskFormDialogProps) 
               <SelectInput
                 {...control}
                 value={draft.category}
-                options={CATEGORY_OPTIONS}
+                options={categoryOptions(draft.category)}
                 onChange={(category) => {
                   setDraft({ ...draft, category });
                 }}

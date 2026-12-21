@@ -56,7 +56,7 @@ export function ParticipantsTable({
             <SortableHeader label="קוד נבדק" sortKey="code" isPinned {...sortProps} />
             <SortableHeader label="גיל (חודשים)" sortKey="ageMonths" {...sortProps} />
             <SortableHeader label="מין" sortKey="sex" {...sortProps} />
-            <SortableHeader label="תאריך המפגש" sortKey="sessionDate" {...sortProps} />
+            <SortableHeader label="תאריך הניסוי" sortKey="sessionDate" {...sortProps} />
             <th scope="col" className={HEADER_CELL}>
               כתב מומצא
             </th>
@@ -132,10 +132,10 @@ export function ParticipantsTable({
                         </option>
                       ))}
                     </select>
-                  ) : view.session.experimentDate === null ? (
-                    <Missing label="התאריך לא תועד" />
+                  ) : view.date.date === null ? (
+                    <Missing label="טרם קושרה הקלטה" />
                   ) : (
-                    <LtrText>{formatDate(view.session.experimentDate)}</LtrText>
+                    <LtrText>{formatDate(view.date.date)}</LtrText>
                   )}
                 </td>
                 {view

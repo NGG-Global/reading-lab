@@ -71,7 +71,7 @@ describe('dashboard – workflow progress and coverage map', () => {
     const { code } = at(rows, 0).child;
     const initialUrl = window.location.href;
     const opener = await screen.findByRole('button', {
-      name: new RegExp(`^נבדק ${code}, .+ – פתיחת פרטים$`),
+      name: new RegExp(`^נבדק ${code}(, פרש/ה)? – פתיחת פרטים$`),
     });
     await user.click(opener);
 

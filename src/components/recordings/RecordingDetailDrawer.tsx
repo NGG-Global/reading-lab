@@ -15,6 +15,7 @@ import { useStudyData } from '../../hooks/useStudyData';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { useCanEdit } from '../../hooks/useWorkspace';
 import type { QualityFlag, QualityReviewStatus, Recording, StudyDataset } from '../../models';
+import { deriveExperimentDate } from '../../services/experimentDate';
 import { listChildren } from '../../services/participants';
 import {
   buildQualityReviewChanges,
@@ -377,6 +378,8 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
     ? (listChildren(dataset.participants).find((candidate) => candidate.id === session.childId) ??
       null)
     : null;
+  // תאריך הניסוי הוא תאריך ההקלטה המוקדמת של המפגש, לא תאריך שהוזן.
+  const experimentDate = session ? deriveExperimentDate(session, dataset.recordings).date : null;
   const condition =
     recording?.conditionId == null
       ? null
@@ -479,10 +482,10 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
                 <>
                   מפגש {formatNumber(session.sequence)}
                   {' · '}
-                  {session.experimentDate === null ? (
-                    <NotRecorded text="התאריך לא תועד" />
+                  {experimentDate === null ? (
+                    <NotRecorded text="מועד ההקלטה לא ידוע" />
                   ) : (
-                    <LtrText>{formatDate(session.experimentDate)}</LtrText>
+                    <LtrText>{formatDate(experimentDate)}</LtrText>
                   )}
                 </>
               ) : (

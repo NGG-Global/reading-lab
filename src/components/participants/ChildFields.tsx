@@ -1,24 +1,14 @@
 import { Plus, Trash2 } from 'lucide-react';
-import type { ParticipantStatus, Sex, ValidationErrors } from '../../models';
+import type { Sex, ValidationErrors } from '../../models';
 import type { ChildDraft, LanguageExposureDraft } from '../../services/participantEditing';
-import {
-  getLanguageLabel,
-  LANGUAGE_LABELS,
-  PARTICIPANT_STATUS_LABELS,
-  SEX_LABELS,
-} from '../../utils/labels';
+import { getLanguageLabel, LANGUAGE_LABELS, SEX_LABELS } from '../../utils/labels';
 import { Button } from '../ui/Button';
+import { CheckboxField } from '../ui/CheckboxField';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { SelectInput } from '../ui/SelectInput';
 import { errorText, toOptions } from './formHelpers';
 
 const SEX_OPTIONS = toOptions<Sex>(SEX_LABELS, ['female', 'male', 'unknown']);
-const STATUS_OPTIONS = toOptions<ParticipantStatus>(PARTICIPANT_STATUS_LABELS, [
-  'registered',
-  'active',
-  'completed',
-  'withdrawn',
-]);
 
 interface ChildFieldsProps {
   draft: ChildDraft;
@@ -95,36 +85,17 @@ export function ChildFields({ draft, errors, onChange }: ChildFieldsProps) {
           )}
         </Field>
 
-        <Field label="סטטוס הרישום">
-          {(control) => (
-            <SelectInput
-              {...control}
-              value={draft.status}
-              options={STATUS_OPTIONS}
-              onChange={(status) => {
-                onChange({ ...draft, status });
-              }}
-            />
-          )}
-        </Field>
-
-        <Field
-          label="תאריך הרישום"
-          error={errorText(errors, 'registeredOn')}
-          hint="שדה ריק – התאריך לא תועד."
-        >
-          {(control) => (
-            <input
-              {...control}
-              type="date"
-              value={draft.registeredOn}
-              onChange={(event) => {
-                onChange({ ...draft, registeredOn: event.target.value });
-              }}
-              className={INPUT_CLASS}
-            />
-          )}
-        </Field>
+        <div className="sm:col-span-2">
+          <CheckboxField
+            checked={draft.withdrawn}
+            onChange={(withdrawn) => {
+              onChange({ ...draft, withdrawn });
+            }}
+            hint="ילד/ה שפרש/ה מהמחקר אינו/ה נכלל/ת בניתוחי H1, H2 ו-H3. הנתונים עצמם נשמרים."
+          >
+            הילד/ה פרש/ה מהמחקר
+          </CheckboxField>
+        </div>
       </div>
 
       <fieldset className="min-w-0">

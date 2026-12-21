@@ -2,7 +2,6 @@ import type {
   ChildParticipant,
   ConditionType,
   MappingStatus,
-  ParticipantStatus,
   ParticipationStatus,
   QualityReviewStatus,
   Questionnaire,
@@ -14,6 +13,7 @@ import type {
   SessionStatus,
   StudyDataset,
 } from '../models';
+import { deriveExperimentDate, type ExperimentDate } from './experimentDate';
 import { listChildren } from './participants';
 import {
   buildSessionConditionOverview,
@@ -25,16 +25,21 @@ import { codeCollator } from '../utils/collation';
 /** מפגש אחד של ילד/ה, עם שלושת תנאי הניסוי וההקלטות שלו. */
 export interface SessionView {
   session: Session;
+  /** תאריך הניסוי, כפי שנגזר מהקלטות המפגש (`deriveExperimentDate`). */
+  date: ExperimentDate;
   slots: ConditionSlot[];
   recordings: Recording[];
   /** תנאים שהוצגו ואין להם קובץ הקלטה זמין. */
   missingRecordingTypes: ConditionType[];
 }
 
-/** שורה בטבלת הנבדקים: ילד/ה אחד/ת וכל המפגשים שלו/ה. */
+/**
+ * שורה בטבלת הנבדקים: ילד/ה אחד/ת ומפגש הניסוי שלו/ה. כל ניסוי מתקיים במפגש אחד;
+ * יותר ממפגש אחד הוא רשומה ישנה או טעות, ומדווח כממצא (`validateDataset`).
+ */
 export interface ParticipantTableRow {
   child: ChildParticipant;
-  /** כל המפגשים, לפי המספר הסידורי. */
+  /** כל המפגשים, לפי המספר הסידורי. בדרך כלל אחד לכל היותר. */
   sessions: SessionView[];
   /** המפגש המוצג כברירת מחדל. `null` – אין מפגשים. */
   relevantSessionId: string | null;
@@ -56,23 +61,17 @@ function latestBy<T>(items: readonly T[], key: (item: T) => string | null): T | 
   );
 }
 
+function dateOf(view: SessionView): string | null {
+  return view.date.date;
+}
+
 /**
- * המפגש הרלוונטי להצגה: המפגש האחרון שהתקיים; אם אין – המפגש המתוכנן הקרוב;
- * אם אין – המפגש האחרון שנרשם.
+ * המפגש הרלוונטי להצגה: מפגש הניסוי. ברשומות ישנות עם יותר ממפגש אחד – המפגש האחרון
+ * שהתקיים, ואם אין – המפגש האחרון שנרשם.
  */
 export function findRelevantSession(sessions: readonly SessionView[]): SessionView | null {
-  const date = (view: SessionView) => view.session.experimentDate;
   const completed = sessions.filter((view) => view.session.status === 'completed');
-  if (completed.length > 0) return latestBy(completed, date);
-  const scheduled = sessions.filter((view) => view.session.status === 'scheduled');
-  if (scheduled.length > 0) {
-    // המפגש המתוכנן הקרוב; מפגש שתאריכו טרם נקבע בא אחרי מפגשים מתוארכים.
-    const sortKey = (view: SessionView) => date(view) ?? '9999-12-31';
-    return scheduled.reduce((earliest, view) =>
-      sortKey(view) < sortKey(earliest) ? view : earliest,
-    );
-  }
-  return latestBy(sessions, date);
+  return latestBy(completed.length > 0 ? completed : sessions, dateOf);
 }
 
 /**
@@ -80,7 +79,7 @@ export function findRelevantSession(sessions: readonly SessionView[]): SessionVi
  * זהו המפגש שלפיו נקבעים הסטטוס המחקרי ושלבי העיבוד.
  */
 export function findLatestAttendedSession(sessions: readonly SessionView[]): SessionView | null {
-  return latestBy(sessions.filter(attended), (view) => view.session.experimentDate);
+  return latestBy(sessions.filter(attended), dateOf);
 }
 
 function deriveResearchStatus(
@@ -98,15 +97,13 @@ function deriveResearchStatus(
 
   const latestAttended = findLatestAttendedSession(sessions);
   if (!latestAttended) {
-    if (sessions.some((view) => view.session.status === 'scheduled')) {
-      return { researchStatus: 'session_scheduled', researchStatusReasons: [] };
-    }
     const latestCompleted = latestBy(
       sessions.filter((view) => view.session.status === 'completed'),
-      (view) => view.session.experimentDate,
+      dateOf,
     );
+    // רשומה ישנה שסומנה כמפגש מתוכנן או מבוטל: זימון מפגשים אינו חלק מהמערכת.
     const reason: ResearchStatusReason = !latestCompleted
-      ? 'session_cancelled'
+      ? 'session_not_completed'
       : latestCompleted.session.participation === 'unknown'
         ? 'participation_unknown'
         : 'no_participation';
@@ -152,10 +149,14 @@ export function buildParticipantTableRows(dataset: StudyDataset): ParticipantTab
           dataset.conditions,
           dataset.recordings,
         );
+        const recordings = dataset.recordings.filter(
+          (recording) => recording.sessionId === session.id,
+        );
         return {
           session,
+          date: deriveExperimentDate(session, recordings),
           slots: overview.slots,
-          recordings: dataset.recordings.filter((recording) => recording.sessionId === session.id),
+          recordings,
           missingRecordingTypes:
             session.status === 'completed'
               ? findConditionsMissingRecordings(overview).map((slot) => slot.type)
@@ -179,6 +180,9 @@ export function buildParticipantTableRows(dataset: StudyDataset): ParticipantTab
 
 export const NO_RESEARCHER = '';
 
+/** פרישה מהמחקר: ילד/ה שפרש/ה, או ילד/ה שלא פרש/ה. */
+export type WithdrawalFilter = 'participating' | 'withdrawn';
+
 export interface ParticipantFilters {
   /** חיפוש לפי קוד נבדק (חלק מהקוד, ללא הבחנה בין אותיות גדולות לקטנות). */
   search: string;
@@ -186,7 +190,7 @@ export interface ParticipantFilters {
   researchers: string[];
   sessionStatuses: (SessionStatus | 'no_session')[];
   participation: ParticipationStatus[];
-  registrationStatuses: ParticipantStatus[];
+  withdrawal: WithdrawalFilter[];
   questionnaireStatuses: (QuestionnaireStatus | 'no_record')[];
   qualityReview: QualityReviewStatus[];
   mapping: MappingStatus[];
@@ -199,7 +203,7 @@ export const EMPTY_FILTERS: ParticipantFilters = {
   researchers: [],
   sessionStatuses: [],
   participation: [],
-  registrationStatuses: [],
+  withdrawal: [],
   questionnaireStatuses: [],
   qualityReview: [],
   mapping: [],
@@ -213,7 +217,7 @@ export function countActiveFilters(filters: ParticipantFilters): number {
     Number(filters.researchers.length > 0) +
     Number(filters.sessionStatuses.length > 0) +
     Number(filters.participation.length > 0) +
-    Number(filters.registrationStatuses.length > 0) +
+    Number(filters.withdrawal.length > 0) +
     Number(filters.questionnaireStatuses.length > 0) +
     Number(filters.qualityReview.length > 0) +
     Number(filters.mapping.length > 0) +
@@ -295,8 +299,8 @@ export function filterParticipantRows(
     if (!filters.includeArchived && child.archivedOn !== null) continue;
     if (search !== '' && !child.code.toLowerCase().includes(search)) continue;
     if (
-      filters.registrationStatuses.length > 0 &&
-      !filters.registrationStatuses.includes(child.status)
+      filters.withdrawal.length > 0 &&
+      !filters.withdrawal.includes(child.status === 'withdrawn' ? 'withdrawn' : 'participating')
     ) {
       continue;
     }
@@ -351,7 +355,6 @@ export const DEFAULT_SORT: ParticipantSort = { key: 'code', direction: 'asc' };
 const RESEARCH_STATUS_ORDER: readonly ResearchStatus[] = [
   'needs_attention',
   'awaiting_session',
-  'session_scheduled',
   'in_processing',
   'data_complete',
   'withdrawn',
@@ -375,7 +378,7 @@ function sortValue(entry: VisibleRow, key: ParticipantSortKey): string | number 
     case 'sex':
       return entry.row.child.sex;
     case 'sessionDate':
-      return entry.session?.session.experimentDate ?? null;
+      return entry.session?.date.date ?? null;
     case 'questionnaire':
       return QUESTIONNAIRE_ORDER.indexOf(entry.row.questionnaire?.status ?? 'no_record');
     case 'researchStatus':
@@ -434,7 +437,7 @@ export const DASHBOARD_FILTER_PRESETS: Record<DashboardMetricKey, ParticipantFil
   participating: {
     ...EMPTY_FILTERS,
     participation: ['full', 'partial'],
-    registrationStatuses: ['registered', 'active', 'completed'],
+    withdrawal: ['participating'],
   },
   sessions: { ...EMPTY_FILTERS, sessionStatuses: ['completed'] },
   questionnaires: { ...EMPTY_FILTERS, questionnaireStatuses: ['completed'] },

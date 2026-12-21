@@ -30,11 +30,13 @@ export function ConditionBadge({
 }: ConditionBadgeProps) {
   const { condition } = slot;
 
-  if (session.status === 'scheduled') {
-    return <Badge>מתוכנן</Badge>;
-  }
-  if (session.status === 'cancelled') {
-    return <Badge>בוטל</Badge>;
+  // רשומה ישנה של מפגש מתוכנן או מבוטל: זימון מפגשים אינו חלק מהמערכת.
+  if (session.status !== 'completed') {
+    return (
+      <Tooltip content="רשומה ישנה שאינה מסומנת כניסוי שהתקיים. אפשר לעדכן אותה בלשונית מהלך הניסוי.">
+        <Badge>לא התקיים</Badge>
+      </Tooltip>
+    );
   }
   if (!condition) {
     return (

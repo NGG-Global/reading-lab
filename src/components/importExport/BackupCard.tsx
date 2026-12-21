@@ -185,7 +185,7 @@ export function BackupCard({ dataset }: BackupCardProps) {
           </p>
           <p className="mt-2">
             תכולת הקובץ – ילדים: {formatNumber(listChildren(pending.dataset.participants).length)},
-            מפגשים: {formatNumber(pending.dataset.sessions.length)}, הפניות להקלטות:{' '}
+            רשומות ניסוי: {formatNumber(pending.dataset.sessions.length)}, הפניות להקלטות:{' '}
             {formatNumber(pending.dataset.recordings.length)}, שאלונים:{' '}
             {formatNumber(pending.dataset.questionnaires.length)}.
           </p>

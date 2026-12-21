@@ -11,7 +11,6 @@ const RESEARCH_STATUS_TONES: Record<ResearchStatus, BadgeTone> = {
   archived: 'neutral',
   withdrawn: 'neutral',
   awaiting_session: 'pending',
-  session_scheduled: 'info',
   needs_attention: 'danger',
   in_processing: 'info',
   data_complete: 'success',

@@ -36,7 +36,6 @@ import {
 import { STORY_IDS } from '../services/studyProtocol';
 import { numberToInput, parseOptionalNumber } from '../utils/numbers';
 import {
-  AS_OF,
   at,
   caregiver,
   child,
@@ -66,7 +65,7 @@ function baseDataset(): StudyDataset {
 }
 
 function draftOf(overrides: Partial<ChildDraft> = {}): ChildDraft {
-  return { ...createChildDraft(null, AS_OF), code: '020', ...overrides };
+  return { ...createChildDraft(null), code: '020', ...overrides };
 }
 
 describe('form number fields', () => {
@@ -182,20 +181,17 @@ describe('child form validation', () => {
     expect(validateChildDraft(draftOf(), dataset, null)).toEqual({});
   });
 
-  it('reports the registration date, family identifier and code', () => {
+  it('reports the family identifier and code, and asks for no registration date', () => {
     expect(
-      validateChildDraft(
-        draftOf({ code: '007', familyId: 'משפחה', registeredOn: '2026-02-30' }),
-        dataset,
-        null,
-      ),
+      validateChildDraft(draftOf({ code: '007', familyId: 'משפחה' }), dataset, null),
     ).toEqual({
       code: 'duplicate_code',
       familyId: 'invalid_identifier',
-      registeredOn: 'invalid_date',
     });
-    // תאריך רישום ריק פירושו שהתאריך לא תועד, ואינו שגיאה.
-    expect(validateChildDraft(draftOf({ registeredOn: '' }), dataset, null)).toEqual({});
+    // הרישום מתנהל במערכת אחרת: בטופס אין תאריך רישום ואין סטטוס רישום.
+    expect(Object.keys(draftOf()).sort()).toEqual(
+      ['code', 'familyId', 'languageExposure', 'sex', 'withdrawn'].sort(),
+    );
   });
 
   it('validates language exposure without inventing percentages', () => {
@@ -229,20 +225,10 @@ describe('child form validation', () => {
     });
   });
 
-  it('requires a date for a first session and accepts an empty researcher', () => {
+  it('asks no date for an experiment documented with a new participant, and checks the researcher code', () => {
+    expect(validateFirstSessionDraft({ researcherId: '', assignedOrder: '' })).toEqual({});
     expect(
-      validateFirstSessionDraft({
-        experimentDate: '',
-        researcherId: '',
-        assignedOrder: '',
-      }),
-    ).toEqual({ 'session.experimentDate': 'required' });
-    expect(
-      validateFirstSessionDraft({
-        experimentDate: '2026-12-30',
-        researcherId: 'שם פרטי',
-        assignedOrder: 'A',
-      }),
+      validateFirstSessionDraft({ researcherId: 'שם פרטי', assignedOrder: 'A' }),
     ).toEqual({ 'session.researcherId': 'invalid_identifier' });
   });
 });
@@ -278,8 +264,8 @@ describe('creating a participant', () => {
           { language: 'he', percent: 80 },
           { language: 'ru', percent: null },
         ],
-        status: 'registered',
-        registeredOn: AS_OF,
+        status: 'active',
+        registeredOn: null,
         archivedOn: null,
       },
       {
@@ -287,8 +273,8 @@ describe('creating a participant', () => {
         dyadId: 'RL-D-003',
         familyId: 'RL-F-009',
         role: 'caregiver',
-        status: 'registered',
-        registeredOn: AS_OF,
+        status: 'active',
+        registeredOn: null,
         archivedOn: null,
       },
     ]);
@@ -297,10 +283,17 @@ describe('creating a participant', () => {
     expect(validateDataset(result)).toEqual([]);
   });
 
-  it('optionally schedules a first session with its three expected conditions and no observed data', () => {
+  it('records a child who withdrew with the withdrawn status on both records of the dyad', () => {
+    const { changes } = buildCreateChildChanges(baseDataset(), draftOf({ withdrawn: true }), null);
+    expect(changes.participants?.map((participant) => participant.status)).toEqual([
+      'withdrawn',
+      'withdrawn',
+    ]);
+  });
+
+  it('optionally documents the experiment, undated until a recording, with the chosen book order', () => {
     const dataset = baseDataset();
     const { changes } = buildCreateChildChanges(dataset, draftOf(), {
-      experimentDate: '2026-12-30',
       researcherId: ' RA-02 ',
       assignedOrder: 'C',
     });
@@ -311,8 +304,8 @@ describe('creating a participant', () => {
         id: 'RL-S-0002',
         childId: 'RL-C-003',
         sequence: 1,
-        status: 'scheduled',
-        experimentDate: '2026-12-30',
+        status: 'completed',
+        experimentDate: null,
         ageMonths: null,
         researcherId: 'RA-02',
         protocolVersion: null,
@@ -322,10 +315,20 @@ describe('creating a participant', () => {
         interruptionReasons: [],
       },
     ]);
-    expect(changes.conditions?.map((c) => [c.id, c.type, c.participation, c.storyId])).toEqual([
-      ['RL-X-0004', 'fictional_script', 'unknown', null],
-      ['RL-X-0005', 'hebrew', 'unknown', null],
-      ['RL-X-0006', 'english', 'unknown', null],
+    // סדר C: הכתב המומצא ראשון, ואחריו הספר השני בעברית והספר האחר באנגלית.
+    expect(
+      changes.conditions?.map((c) => [
+        c.id,
+        c.type,
+        c.participation,
+        c.storyId,
+        c.printedLanguage,
+        c.presentationOrder,
+      ]),
+    ).toEqual([
+      ['RL-X-0004', 'fictional_script', 'unknown', null, 'fictional_script', 1],
+      ['RL-X-0005', 'hebrew', 'unknown', STORY_IDS.secondStory, 'hebrew', 2],
+      ['RL-X-0006', 'english', 'unknown', STORY_IDS.noMatterWhat, 'english', 3],
     ]);
     expect(changes.conditions?.every((c) => c.spreadsPresented === null)).toBe(true);
     expect(validateDataset(result)).toEqual([]);
@@ -337,9 +340,9 @@ describe('updating and archiving a participant', () => {
     const dataset = baseDataset();
     const child001 = at(listChildren(dataset.participants), 0);
     const changes = buildUpdateChildChanges(dataset, 'RL-C-001', {
-      ...createChildDraft(child001, AS_OF),
+      ...createChildDraft(child001),
       sex: 'unknown',
-      status: 'withdrawn',
+      withdrawn: true,
       familyId: 'RL-F-002',
     });
     const result = applyDatasetChanges(dataset, changes);
@@ -409,21 +412,22 @@ describe('session editing', () => {
     expect(changes.conditions?.map((c) => c.spreadsPresented)).toEqual([null, null, null]);
   });
 
-  it('creates a new scheduled session with the next sequence number and three conditions', () => {
+  it('documents a new experiment as one that took place, undated, with three conditions', () => {
     const dataset = baseDataset();
     const { changes, sessionId } = buildSessionChanges(
       dataset,
-      'RL-C-001',
+      'RL-C-002',
       null,
-      createNewSessionDraft('2027-01-05'),
+      createNewSessionDraft(''),
     );
     const result = applyDatasetChanges(dataset, changes);
 
     expect(sessionId).toBe('RL-S-0002');
     expect(at(changes.sessions ?? [], 0)).toMatchObject({
-      childId: 'RL-C-001',
-      sequence: 2,
-      status: 'scheduled',
+      childId: 'RL-C-002',
+      sequence: 1,
+      status: 'completed',
+      experimentDate: null,
       participation: 'unknown',
       ageMonths: null,
     });
@@ -508,9 +512,11 @@ describe('session editing', () => {
     const { changes } = buildSessionChanges(dataset, 'RL-C-001', 'RL-S-0001', partial);
     expect(at(changes.sessions ?? [], 0).participation).toBe('full');
 
+    // רשומה מהמבנה הקודם של מפגש מתוכנן שסומנה בה השתתפות.
     expect(
       getSessionWarnings(dataset, {
-        ...createNewSessionDraft('2027-01-05'),
+        ...createNewSessionDraft(''),
+        status: 'scheduled',
         participation: 'full',
       }),
     ).toEqual([{ kind: 'participation_without_completed_session' }]);

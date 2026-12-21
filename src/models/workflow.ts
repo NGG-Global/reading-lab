@@ -22,4 +22,4 @@ export type AttentionKey =
   | 'mapping_failed'
   | 'mapping_waiting'
   | 'cdi_incomplete'
-  | 'unscheduled';
+  | 'no_experiment';

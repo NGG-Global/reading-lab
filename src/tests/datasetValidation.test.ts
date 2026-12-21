@@ -137,7 +137,8 @@ describe('references between records', () => {
 
   it('reports a recording attached to a condition of another session', () => {
     const dataset = validDataset();
-    dataset.sessions.push(session('S2', 'RL-C-001', { sequence: 2 }));
+    dataset.participants.push(child('RL-C-002', { code: '002' }));
+    dataset.sessions.push(session('S2', 'RL-C-002'));
     dataset.conditions.push(...conditionsFor('S2', 'A'));
     dataset.recordings.push(recording('R2', 'S2', 'S1:hebrew'));
     expect(codes(dataset)).toEqual(['recording_condition_mismatch']);
@@ -172,17 +173,55 @@ describe('expected conditions', () => {
     expect(codes(dataset)).toContain('duplicate_condition_record');
   });
 
-  it('expects the three condition records for scheduled and cancelled sessions as well', () => {
+  it('expects the three condition records for a legacy scheduled session as well', () => {
     const dataset = validDataset();
     dataset.sessions.push(
       session('S2', 'RL-C-001', { sequence: 2, status: 'scheduled', participation: 'unknown' }),
     );
+    // רשומת מפגש שנייה (מהמבנה הקודם) מדווחת בנפרד: כל ילד/ה משתתף/ת בניסוי אחד.
     expect(codes(dataset)).toEqual([
+      'several_experiments',
       'missing_condition_record',
       'missing_condition_record',
       'missing_condition_record',
     ]);
     dataset.conditions.push(...unobservedConditionsFor('S2', 'unknown'));
+    expect(validateDataset(dataset)).toEqual([
+      { code: 'several_experiments', entity: 'participant', id: 'RL-C-001', detail: 'sessions' },
+    ]);
+  });
+});
+
+describe('one experiment per child, dated by its recording', () => {
+  it('reports recordings of one experiment on several dates, without changing them', () => {
+    const dataset = validDataset();
+    dataset.recordings.push(
+      recording('R2', 'S1', null, { recordedAt: '2026-12-01T09:00:00+02:00' }),
+      recording('R3', 'S1', null, { recordedAt: '2026-12-03T09:00:00+02:00' }),
+    );
+    const before = structuredClone(dataset);
+    const issues = validateDataset(dataset).filter(
+      (issue) => issue.code === 'recordings_on_several_dates',
+    );
+    expect(issues).toEqual([
+      { code: 'recordings_on_several_dates', entity: 'session', id: 'S1', detail: 'recordedAt' },
+    ]);
+    expect(dataset).toEqual(before);
+  });
+
+  it('reports a stored experiment date that differs from the recording date', () => {
+    const dataset = validDataset();
+    dataset.sessions = dataset.sessions.map((item) => ({ ...item, experimentDate: '2026-11-30' }));
+    // 00:30 בשעון ירושלים ב-1 בדצמבר, אף שב-UTC התאריך עדיין 30 בנובמבר.
+    dataset.recordings.push(recording('R2', 'S1', null, { recordedAt: '2026-11-30T22:30:00Z' }));
+    expect(codes(dataset)).toEqual(['experiment_date_differs']);
+    dataset.sessions = dataset.sessions.map((item) => ({ ...item, experimentDate: '2026-12-01' }));
+    expect(validateDataset(dataset)).toEqual([]);
+  });
+
+  it('accepts an experiment without a stored date and without recordings', () => {
+    const dataset = validDataset();
+    dataset.sessions = dataset.sessions.map((item) => ({ ...item, experimentDate: null }));
     expect(validateDataset(dataset)).toEqual([]);
   });
 });

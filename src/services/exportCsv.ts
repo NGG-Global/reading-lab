@@ -5,7 +5,6 @@ import {
   getLanguageLabel,
   INTERRUPTION_REASON_LABELS,
   MAPPING_STATUS_LABELS,
-  PARTICIPANT_STATUS_LABELS,
   PARTICIPATION_STATUS_LABELS,
   PRINTED_LANGUAGE_LABELS,
   PUPIL_CLOUD_LINK_LABELS,
@@ -20,6 +19,7 @@ import {
   SEX_LABELS,
 } from '../utils/labels';
 import { toCsv, type CsvCell } from './csv';
+import { buildExperimentDates } from './experimentDate';
 import { buildParticipantTableRows } from './participantTable';
 import { listChildren } from './participants';
 import type { RecordingRow } from './recordingTable';
@@ -62,29 +62,27 @@ export function buildParticipantsSheet(dataset: StudyDataset): CsvSheet {
       'קוד הצמד',
       'מזהה משפחה',
       'מין',
-      'סטטוס הרישום',
-      'תאריך הרישום',
+      'פרש/ה מהמחקר',
       'חשיפה לשפות',
-      'מספר מפגשים',
-      'תאריך המפגש המוצג',
-      'גיל בחודשים במפגש המוצג',
-      'השתתפות במפגש המוצג',
+      'מספר רשומות ניסוי',
+      'תאריך הניסוי',
+      'גיל בחודשים בניסוי',
+      'מידת ההשתתפות בניסוי',
       'שאלון CDI-III',
       'סטטוס מחקרי',
       'תאריך ההעברה לארכיון',
     ],
     rows: buildParticipantTableRows(dataset).map((row) => {
       const { child } = row;
-      const session =
-        row.sessions.find((view) => view.session.id === row.relevantSessionId)?.session ?? null;
+      const view = row.sessions.find((entry) => entry.session.id === row.relevantSessionId);
+      const session = view?.session ?? null;
       return [
         child.code,
         child.id,
         child.dyadId,
         child.familyId,
         SEX_LABELS[child.sex],
-        PARTICIPANT_STATUS_LABELS[child.status],
-        child.registeredOn,
+        child.status === 'withdrawn' ? 'כן' : 'לא',
         child.languageExposure.length === 0
           ? null
           : child.languageExposure
@@ -95,7 +93,7 @@ export function buildParticipantsSheet(dataset: StudyDataset): CsvSheet {
               )
               .join(LIST_SEPARATOR),
         row.sessions.length,
-        session?.experimentDate ?? null,
+        view?.date.date ?? null,
         session?.ageMonths ?? null,
         session ? PARTICIPATION_STATUS_LABELS[session.participation] : null,
         row.questionnaire ? QUESTIONNAIRE_STATUS_LABELS[row.questionnaire.status] : 'אין רשומה',
@@ -106,8 +104,12 @@ export function buildParticipantsSheet(dataset: StudyDataset): CsvSheet {
   };
 }
 
-/** מפגשים: שורה אחת לכל מפגש, עם שלושת תנאי הניסוי שלו. */
+/**
+ * מפגשים: שורה אחת לכל מפגש, עם שלושת תנאי הניסוי שלו. תאריך הניסוי הוא תאריך
+ * ההקלטה המוקדמת (`deriveExperimentDate`).
+ */
 export function buildSessionsSheet(dataset: StudyDataset): CsvSheet {
+  const experimentDates = buildExperimentDates(dataset);
   const codeByChildId = new Map(
     listChildren(dataset.participants).map((child) => [child.id, child.code]),
   );
@@ -128,7 +130,7 @@ export function buildSessionsSheet(dataset: StudyDataset): CsvSheet {
       'קוד נבדק',
       'מזהה מפגש',
       'מספר המפגש',
-      'סטטוס המפגש',
+      'סטטוס הרשומה',
       'תאריך הניסוי',
       'גיל בחודשים',
       'מזהה חוקר/ת',
@@ -144,7 +146,7 @@ export function buildSessionsSheet(dataset: StudyDataset): CsvSheet {
       session.id,
       session.sequence,
       SESSION_STATUS_LABELS[session.status],
-      session.experimentDate,
+      experimentDates.get(session.id)?.date ?? null,
       session.ageMonths,
       session.researcherId,
       session.protocolVersion,

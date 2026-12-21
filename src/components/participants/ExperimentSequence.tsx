@@ -31,8 +31,8 @@ interface ExperimentSequenceProps {
 }
 
 /**
- * רצף הניסוי של המפגש: שלושת התנאים לפי סדר ההצגה שתועד. כאשר סדר ההצגה
- * טרם תועד ויש סדר איזון שהוקצה, מוצג הרצף המתוכנן ומסומן ככזה.
+ * רצף הניסוי: שלושת התנאים לפי סדר ההצגה שתועד. ספר הכתב המומצא מוצג פתוח באמצע.
+ * כאשר סדר ההצגה טרם תועד ונבחר סדר ספרים, מוצג הרצף לפי הסדר ומסומן ככזה.
  */
 export function ExperimentSequence({ draft, stories }: ExperimentSequenceProps) {
   const hasObservedOrder = draft.conditions.some((c) => c.presentationOrder !== '');
@@ -74,10 +74,10 @@ export function ExperimentSequence({ draft, stories }: ExperimentSequenceProps) 
       </h3>
       <p className="mt-0.5 text-sm text-ink-2">
         {isPlanned && draft.assignedOrder !== ''
-          ? `רצף מתוכנן לפי ${COUNTERBALANCING_ORDER_LABELS[draft.assignedOrder]}. סדר ההצגה בפועל טרם תועד.`
+          ? `לפי סדר הספרים שנבחר (${COUNTERBALANCING_ORDER_LABELS[draft.assignedOrder]}). סדר ההצגה בפועל טרם תועד.`
           : hasObservedOrder
-            ? 'לפי סדר ההצגה שתועד במפגש.'
-            : 'סדר ההצגה טרם תועד, ולא הוקצה סדר איזון.'}
+            ? 'לפי סדר ההצגה שתועד בניסוי.'
+            : 'סדר ההצגה טרם תועד, ולא נבחר סדר ספרים.'}
       </p>
       <ol className="mt-3 flex flex-col gap-2 md:flex-row md:items-stretch">
         {steps.map((step, index) => (
@@ -109,6 +109,7 @@ export function ExperimentSequence({ draft, stories }: ExperimentSequenceProps) 
                 <p className="text-xs leading-relaxed text-ink-2">
                   {step.story ? `${step.story} · ` : null}
                   {step.language ? `מודפס ב${step.language}` : 'שפת ההדפסה לא תועדה'}
+                  {step.key === 'fictional_script' ? ' · פתוח באמצע' : null}
                 </p>
                 {step.condition ? (
                   <ParticipationBadge status={step.condition.participation} />

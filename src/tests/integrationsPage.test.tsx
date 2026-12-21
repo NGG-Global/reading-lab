@@ -205,7 +205,7 @@ describe('integrations page (demo)', () => {
     const view = await openDemo();
     const before = await view.repository.getDataset();
     const dialog = await openWizard(view);
-    await goToStep(view, dialog, 'שיוך למפגשים');
+    await goToStep(view, dialog, 'שיוך לניסוי');
     await view.user.click(within(dialog).getByRole('button', { name: /^בחירת כל ההתאמות הבטוחות/ }));
     const status = within(dialog).getByText(/^נבחרו \d+ הקלטות/);
     const selected = Number(/\d+/.exec(status.textContent)?.[0]);
@@ -400,7 +400,7 @@ describe('integrations page (database)', () => {
     await goToStep(view, dialog, 'זיהוי נבדקים');
     await view.user.click(within(dialog).getByRole('button', { name: /^בחירת כל ההתאמות הבטוחות/ }));
     await goToStep(view, dialog, 'אישור וייבוא');
-    expect(within(dialog).getByText(/^ייווצרו 1 נבדקים חדשים ו-1 מפגשים חדשים\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^ייווצרו 1 נבדקים חדשים ו-1 ניסויים חדשים\./)).toBeInTheDocument();
     await view.user.click(within(dialog).getByRole('checkbox', { name: /בדקתי את השיוך/ }));
     await view.user.click(within(dialog).getByRole('button', { name: 'ייבוא 3 הקלטות' }));
     expect(await within(dialog).findByText(/^הייבוא הושלם\./)).toBeInTheDocument();
@@ -417,9 +417,46 @@ describe('integrations page (database)', () => {
     });
     await view.user.click(within(dialog).getByRole('button', { name: 'סגירת אשף הסנכרון' }));
     expect(
-      await within(pupilCloudCard()).findByText(/^הייבוא הושלם: נוצרו 3 הפניות להקלטות, 1 נבדקים חדשים ו-1 מפגשים חדשים\./),
+      await within(pupilCloudCard()).findByText(/^הייבוא הושלם: נוצרו 3 הפניות להקלטות, 1 נבדקים חדשים ו-1 ניסויים חדשים\./),
     ).toBeInTheDocument();
     expect(rowValue(pupilCloudCard(), 'סנכרון אחרון שהצליח')).not.toBe('טרם בוצע סנכרון');
+  });
+
+  it('joins a recording from another date to the child\'s one experiment, flagged and never preselected', async () => {
+    const gateway = new FakeLiveGateway();
+    gateway.discovery = liveDiscovery([
+      liveRecording(1, {
+        participantCode: '007A',
+        wearerRef: 'bbbbbbbbbbbbbbbb',
+        recordedAt: '2026-12-08T08:15:30Z',
+        localDate: '2026-12-08',
+      }),
+    ]);
+    const view = await openDatabase('researcher', gateway, 'study');
+    const dialog = await openWizard(view);
+    await goToStep(view, dialog, 'זיהוי נבדקים');
+    await view.user.click(within(dialog).getByRole('button', { name: /^בחירת כל ההתאמות הבטוחות/ }));
+    await goToStep(view, dialog, 'שיוך לניסוי');
+
+    // אין ניסוי שני: ההקלטה מצורפת לניסוי היחיד של 007A ומסומנת.
+    expect(within(dialog).getByText('הניסוי של הנבדק/ת')).toBeInTheDocument();
+    expect(within(dialog).getByText('תאריך שונה מתאריך הניסוי')).toBeInTheDocument();
+    expect(within(dialog).getByText(/^תאריך ההקלטות שונה מתאריך הניסוי השמור\./)).toBeInTheDocument();
+    const clip = within(dialog).getByRole('checkbox', { name: /^הקלטה 1/ });
+    // התאמה עם תאריך שונה אינה בטוחה: היא נבחרת רק ידנית.
+    expect(clip).not.toBeChecked();
+    await view.user.click(clip);
+
+    await goToStep(view, dialog, 'אישור וייבוא');
+    await view.user.click(within(dialog).getByRole('checkbox', { name: /בדקתי את השיוך/ }));
+    await view.user.click(within(dialog).getByRole('button', { name: 'ייבוא 1 הקלטות' }));
+    expect(await within(dialog).findByText(/^הייבוא הושלם\./)).toBeInTheDocument();
+    expect(gateway.synchronize).toHaveBeenCalledWith({
+      participants: [],
+      sessions: [],
+      // `manual: true`: השרת אינו דורש שתאריך ההקלטה יהיה זהה לתאריך השמור.
+      recordings: [{ recordingId: '44444444-4444-4444-8444-000000000001', session: { id: 'S-1' }, manual: true }],
+    });
   });
 
   it('stops and reports a refused request without claiming success', async () => {

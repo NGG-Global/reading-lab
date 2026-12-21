@@ -104,6 +104,7 @@ import type {
   PupilServiceReason,
   RecordingClassification,
   RecordingSyncIssue,
+  SessionBlockedReason,
   SessionResolution,
   SimilarCodeReason,
 } from '../models';
@@ -262,7 +263,7 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 
 export const TASK_CATEGORY_LABELS: Record<TaskCategory, string> = {
   recruitment: 'גיוס נבדקים',
-  sessions: 'מפגשים',
+  sessions: 'תיעוד ניסויים',
   questionnaires: 'שאלונים',
   quality_review: 'בקרת איכות',
   mapping: 'מיפוי',
@@ -307,6 +308,9 @@ export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
   spread_segment_invalid_time: 'מקטע בציר הכפולות שזמניו אינם תקינים',
   aoi_set_image_mismatch: 'הגדרות AOI שאינן תואמות את תמונת הייחוס שלהן',
   aoi_set_version_conflict: 'גרסאות AOI של אותה תמונה שאינן מתיישבות זו עם זו',
+  several_experiments: 'לילד/ה נשמרה יותר מרשומת ניסוי אחת',
+  recordings_on_several_dates: 'הקלטות של ניסוי אחד מכמה תאריכים',
+  experiment_date_differs: 'תאריך הניסוי השמור שונה מתאריך ההקלטה',
   invalid_value: 'ערך שאינו תקין',
   inconsistent_status: 'סטטוסים שאינם מתיישבים זה עם זה',
 };
@@ -314,8 +318,7 @@ export const DATA_ISSUE_LABELS: Record<DataIssueCode, string> = {
 export const RESEARCH_STATUS_LABELS: Record<ResearchStatus, string> = {
   archived: 'בארכיון',
   withdrawn: 'פרש/ה',
-  awaiting_session: 'ממתין/ה לתיאום מפגש',
-  session_scheduled: 'מפגש מתוכנן',
+  awaiting_session: 'טרם תועד ניסוי',
   needs_attention: 'דורש בדיקה',
   in_processing: 'בעיבוד',
   data_complete: 'הנתונים מלאים',
@@ -324,7 +327,7 @@ export const RESEARCH_STATUS_LABELS: Record<ResearchStatus, string> = {
 export const RESEARCH_STATUS_REASON_LABELS: Record<ResearchStatusReason, string> = {
   no_participation: 'המפגש התקיים ללא השתתפות',
   participation_unknown: 'מידת ההשתתפות לא תועדה',
-  session_cancelled: 'המפגש בוטל ולא תואם מחדש',
+  session_not_completed: 'רשומת הניסוי אינה מסומנת כניסוי שהתקיים',
   missing_recording: 'חסרה הקלטה לתנאי שהוצג',
   mapping_failed: 'מיפוי של הקלטה נכשל',
   questionnaire_pending: 'שאלון CDI-III טרם הושלם',
@@ -332,11 +335,9 @@ export const RESEARCH_STATUS_REASON_LABELS: Record<ResearchStatusReason, string>
   mapping_pending: 'המיפוי טרם הושלם',
 };
 
-/** שם קבוצת ילדים לפי סטטוס הרישום – לכותרות הקבוצות במפת ההתקדמות. */
-export const PARTICIPANT_STATUS_GROUP_LABELS: Record<ParticipantStatus, string> = {
-  registered: 'רשומים',
-  active: 'בתהליך',
-  completed: 'סיימו',
+/** קבוצות מפת ההתקדמות: ילדים במחקר וילדים שפרשו. */
+export const WITHDRAWAL_GROUP_LABELS: Record<'participating' | 'withdrawn', string> = {
+  participating: 'במחקר',
   withdrawn: 'פרשו',
 };
 
@@ -370,9 +371,9 @@ export const STAGE_STATE_LABELS: Record<StageState, string> = {
 export const STAGE_STATE_DETAIL_LABELS: Record<WorkflowStage, Record<StageState, string>> = {
   session: {
     done: 'התקיים בהשתתפות הילד/ה',
-    active: 'מתוכנן',
-    todo: 'ממתין לתיאום',
-    issue: 'בוטל או התקיים ללא השתתפות מתועדת',
+    active: 'בתיעוד',
+    todo: 'טרם תועד',
+    issue: 'התקיים ללא השתתפות מתועדת',
     none: 'לא רלוונטי',
   },
   recordings: {
@@ -413,7 +414,7 @@ export const ATTENTION_LABELS: Record<AttentionKey | 'tasks_due', { title: strin
     mapping_failed: { title: 'הקלטות שהמיפוי שלהן נכשל', unit: 'הקלטות' },
     mapping_waiting: { title: 'הקלטות מאושרות הממתינות למיפוי', unit: 'הקלטות' },
     cdi_incomplete: { title: 'שאלוני CDI-III שטרם הושלמו לאחר המפגש', unit: 'ילדים' },
-    unscheduled: { title: 'ילדים רשומים שטרם תואם להם מפגש', unit: 'ילדים' },
+    no_experiment: { title: 'ילדים שטרם תועד להם ניסוי', unit: 'ילדים' },
     tasks_due: { title: 'משימות שמועד היעד שלהן קרוב או חלף', unit: 'משימות' },
   };
 
@@ -838,14 +839,21 @@ export const PARTICIPANT_RESOLUTION_LABELS: Record<ParticipantResolution['kind']
   blocked: 'הנבדק/ת הועבר/ה לארכיון',
 };
 
-/** שיוך המפגש בשלב "שיוך למפגשים". */
+/** שיוך הניסוי בשלב "שיוך לניסוי". כל ילד/ה משתתף/ת בניסוי אחד (מפגש אחד). */
 export const SESSION_RESOLUTION_LABELS: Record<SessionResolution['kind'], string> = {
-  existing: 'מפגש קיים',
-  create: 'ייווצר מפגש חדש',
-  awaiting_approval: 'מפגש חדש מוצע – ממתין לאישור',
-  choose: 'נדרשת בחירת מפגש',
+  existing: 'הניסוי של הנבדק/ת',
+  create: 'ייווצר ניסוי',
+  awaiting_approval: 'ניסוי חדש מוצע – ממתין לאישור',
+  choose: 'נדרשת בחירת ניסוי',
   pending_participant: 'ממתין לשיוך הנבדק/ת',
-  blocked: 'תאריך ההקלטה אינו ידוע – לא ניתן ליצור מפגש',
+  blocked: 'לא ניתן לשייך כעת',
+};
+
+/** מדוע אי אפשר לשייך כעת את הקלטות התאריך. */
+export const SESSION_BLOCKED_REASON_LABELS: Record<SessionBlockedReason, string> = {
+  date_unknown: 'מועד ההקלטה אינו ידוע, ולכן לא ניתן ליצור לפיו ניסוי.',
+  other_date:
+    'ניסוי חדש נוצר רק בתאריך ההקלטה המוקדמת. אחרי שיסונכרן, ההקלטות מתאריך זה יוצעו לצירוף לאותו ניסוי.',
 };
 
 export const ONBOARDING_RECORDING_STATE_LABELS: Record<OnboardingRecordingState, string> = {

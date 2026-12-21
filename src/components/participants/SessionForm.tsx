@@ -1,11 +1,10 @@
-import { ListOrdered, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useDraft } from '../../hooks/useDraft';
 import { useReportUnsaved } from '../../hooks/useReportUnsaved';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import type {
-  CounterbalancingOrder,
   InterruptionReason,
   ParticipationStatus,
   PrintedLanguage,
@@ -14,10 +13,12 @@ import type {
   StudyDataset,
   ValidationErrors,
 } from '../../models';
+import type { ExperimentDate } from '../../services/experimentDate';
 import {
   applyAssignedOrder,
   buildSessionChanges,
   getSessionWarnings,
+  SESSION_COMPLETION_REASONS,
   validateSessionDraft,
   type ConditionDraft,
   type SessionDraft,
@@ -25,9 +26,9 @@ import {
 } from '../../services/sessionEditing';
 import { hasErrors } from '../../services/validationErrors';
 import { pickVersions, withExpectedVersions } from '../../services/writePlan';
+import { formatDate, MISSING_VALUE } from '../../utils/format';
 import {
   CONDITION_TYPE_LABELS,
-  COUNTERBALANCING_ORDER_LABELS,
   INTERRUPTION_REASON_LABELS,
   PARTICIPATION_STATUS_LABELS,
   PRINTED_LANGUAGE_LABELS,
@@ -38,7 +39,9 @@ import {
 import { Button } from '../ui/Button';
 import { CheckboxGroup } from '../ui/CheckboxGroup';
 import { Field, INPUT_CLASS } from '../ui/Field';
+import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { BookOrderChoice } from './BookOrderChoice';
 import { ExperimentSequence } from './ExperimentSequence';
 import { FormActions } from './FormActions';
 import { ReadOnlyFieldset } from './ReadOnlyFieldset';
@@ -67,22 +70,18 @@ const PARTICIPATION_OPTIONS = toOptions<ParticipationStatus>(PARTICIPATION_STATU
   'partial',
   'full',
 ]);
-const ORDER_OPTIONS = withEmptyOption(
-  toOptions<CounterbalancingOrder>(COUNTERBALANCING_ORDER_LABELS, ['A', 'B', 'C', 'D']),
-  'טרם נקבע',
-);
-const COMPLETION_OPTIONS = withEmptyOption(
-  toOptions<SessionCompletionReason>(SESSION_COMPLETION_REASON_LABELS, [
-    'protocol_completed',
-    'ended_early',
-    'not_started',
-    'no_show',
-    'illness',
-    'family_cancelled',
-    'lab_cancelled',
-  ]),
-  'לא תועד',
-);
+
+/** הסיבות המוצעות, ובנוסף ערך ישן שכבר שמור ברשומה (כדי שלא יימחק בשקט). */
+function completionOptions(stored: SessionCompletionReason | '') {
+  const reasons =
+    stored !== '' && !SESSION_COMPLETION_REASONS.includes(stored)
+      ? [...SESSION_COMPLETION_REASONS, stored]
+      : SESSION_COMPLETION_REASONS;
+  return withEmptyOption(
+    toOptions<SessionCompletionReason>(SESSION_COMPLETION_REASON_LABELS, reasons),
+    'לא תועד',
+  );
+}
 const INTERRUPTION_OPTIONS = toOptions(INTERRUPTION_REASON_LABELS, INTERRUPTION_ORDER);
 const CONDITION_INTERRUPTION_OPTIONS = withEmptyOption(INTERRUPTION_OPTIONS, 'ללא הפסקה');
 const LANGUAGE_OPTIONS = withEmptyOption(
@@ -103,8 +102,42 @@ function warningText(warning: SessionWarning): string {
     case 'participation_differs_from_conditions':
       return `מידת ההשתתפות במפגש אינה תואמת את שלושת התנאים (לפי התנאים: ${PARTICIPATION_STATUS_LABELS[warning.derived]}).`;
     case 'participation_without_completed_session':
-      return 'נרשמה השתתפות במפגש שאינו מסומן כמפגש שהושלם.';
+      return 'נרשמה השתתפות ברשומה שאינה מסומנת כניסוי שהתקיים.';
   }
+}
+
+function ExperimentDateValue({ info }: { info: ExperimentDate }) {
+  const notes: string[] = [];
+  if (info.source === 'recording') {
+    notes.push('לפי מועד ההקלטה המוקדמת של המפגש (שעון ישראל).');
+    if (info.recordingDates.length > 1) {
+      notes.push(
+        `הקלטות המפגש הן מכמה תאריכים (${info.recordingDates.map(formatDate).join(', ')}). כל ניסוי מתקיים במפגש אחד, ולכן כדאי לבדוק את שיוך ההקלטות.`,
+      );
+    }
+    if (info.storedDiffers && info.storedDate !== null) {
+      notes.push(
+        `ברשומה שמור תאריך אחר (${formatDate(info.storedDate)}). בשמירת הטופס הוא יעודכן לתאריך ההקלטה.`,
+      );
+    }
+  } else if (info.source === 'stored') {
+    notes.push('תאריך שהוזן בעבר ולא אומת בהקלטה. כשתקושר הקלטה עם מועד ידוע, התאריך ייקבע לפיה.');
+  } else {
+    notes.push('ייקבע לפי ההקלטה, כשתקושר למפגש הקלטה עם מועד ידוע.');
+  }
+  return (
+    <div className="min-w-0">
+      <p className="text-sm font-medium text-ink">תאריך הניסוי</p>
+      <p className="mt-1.5 flex min-h-10 items-center rounded-md border border-line bg-surface-sunken px-3 text-sm text-ink">
+        {info.date === null ? MISSING_VALUE : <LtrText>{formatDate(info.date)}</LtrText>}
+      </p>
+      {notes.map((note) => (
+        <p key={note} className="mt-1 text-xs leading-relaxed text-ink-2">
+          {note}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 interface SessionFormProps {
@@ -113,6 +146,8 @@ interface SessionFormProps {
   /** `null` – מפגש חדש. */
   sessionId: string | null;
   source: SessionDraft;
+  /** תאריך הניסוי, כפי שנגזר מהקלטות המפגש. */
+  experimentDate: ExperimentDate;
   researcherIds: readonly string[];
   onSaved: (sessionId: string) => void;
   /** ביטול יצירת מפגש חדש. */
@@ -126,6 +161,7 @@ export function SessionForm({
   childId,
   sessionId,
   source,
+  experimentDate,
   researcherIds,
   onSaved,
   onDiscardNew,
@@ -213,37 +249,26 @@ export function SessionForm({
         <ExperimentSequence draft={draft} stories={dataset.stories} />
 
         <fieldset className="min-w-0">
-          <legend className="text-sm font-semibold text-ink">פרטי המפגש</legend>
+          <legend className="text-sm font-semibold text-ink">פרטי הניסוי</legend>
           <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Field
-              label="תאריך הניסוי"
-              error={errorText(errors, 'experimentDate')}
-              hint="שדה ריק – התאריך לא תועד או טרם נקבע."
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  type="date"
-                  value={draft.experimentDate}
-                  onChange={(event) => {
-                    setDraft({ ...draft, experimentDate: event.target.value });
-                  }}
-                  className={INPUT_CLASS}
-                />
-              )}
-            </Field>
-            <Field label="סטטוס המפגש">
-              {(control) => (
-                <SelectInput
-                  {...control}
-                  value={draft.status}
-                  options={STATUS_OPTIONS}
-                  onChange={(status) => {
-                    setDraft({ ...draft, status });
-                  }}
-                />
-              )}
-            </Field>
+            <ExperimentDateValue info={experimentDate} />
+            {source.status === 'completed' ? null : (
+              <Field
+                label="סטטוס הרשומה"
+                hint="רשומה ישנה שנוצרה כמפגש מתוכנן או מבוטל. כל רשומת ניסוי מתעדת ניסוי שהתקיים: אם הניסוי התקיים, יש לסמן 'הושלם'."
+              >
+                {(control) => (
+                  <SelectInput
+                    {...control}
+                    value={draft.status}
+                    options={STATUS_OPTIONS}
+                    onChange={(status) => {
+                      setDraft({ ...draft, status });
+                    }}
+                  />
+                )}
+              </Field>
+            )}
             <Field
               label="גיל בחודשים ביום הניסוי"
               error={errorText(errors, 'ageMonths')}
@@ -305,7 +330,7 @@ export function SessionForm({
                 />
               )}
             </Field>
-            <Field label="מידת ההשתתפות במפגש">
+            <Field label="מידת ההשתתפות בניסוי">
               {(control) => (
                 <SelectInput
                   {...control}
@@ -317,12 +342,12 @@ export function SessionForm({
                 />
               )}
             </Field>
-            <Field label="אופן סיום המפגש">
+            <Field label="אופן סיום הניסוי">
               {(control) => (
                 <SelectInput
                   {...control}
                   value={draft.completionReason}
-                  options={COMPLETION_OPTIONS}
+                  options={completionOptions(draft.completionReason)}
                   onChange={(completionReason) => {
                     setDraft({ ...draft, completionReason });
                   }}
@@ -342,36 +367,25 @@ export function SessionForm({
           </div>
         </fieldset>
 
-        <fieldset className="min-w-0">
-          <legend className="text-sm font-semibold text-ink">סדר הספרים ושפת ההדפסה</legend>
-          <div className="mt-3 flex flex-wrap items-end gap-3">
-            <Field label="סדר האיזון שהוקצה" className="w-44">
-              {(control) => (
-                <SelectInput
-                  {...control}
-                  value={draft.assignedOrder}
-                  options={ORDER_OPTIONS}
-                  onChange={(assignedOrder) => {
-                    setDraft({ ...draft, assignedOrder });
-                  }}
-                />
-              )}
-            </Field>
-            <Button
-              icon={<ListOrdered size={16} aria-hidden="true" />}
-              disabled={draft.assignedOrder === ''}
-              onClick={() => {
-                setDraft(applyAssignedOrder(draft));
-              }}
-            >
-              מילוי התנאים לפי הסדר שהוקצה
-            </Button>
-          </div>
-          <p className="mt-2 text-xs leading-relaxed text-ink-2">
-            המילוי קובע את הספר, שפת ההדפסה וסדר ההצגה בשלושת התנאים. מידת ההשתתפות אינה משתנה,
-            ואפשר לתקן כל ערך ידנית כאשר המפגש התנהל אחרת.
-          </p>
+        <BookOrderChoice
+          value={draft.assignedOrder}
+          stories={dataset.stories}
+          hint="הבחירה ממלאת את הספר, שפת ההדפסה והמקום בסדר בשלושת התנאים שלמטה."
+          onChange={(assignedOrder) => {
+            setDraft(
+              assignedOrder === ''
+                ? { ...draft, assignedOrder }
+                : applyAssignedOrder({ ...draft, assignedOrder }),
+            );
+          }}
+        />
 
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-semibold text-ink">מה הוצג בפועל</legend>
+          <p className="mt-1 text-xs leading-relaxed text-ink-2">
+            הספר, שפת ההדפסה והמקום בסדר נקבעים לפי סדר הספרים. יש לשנות אותם רק אם הניסוי
+            התנהל אחרת; ההבדל יוצג כחריגה מהפרוטוקול. מידת ההשתתפות אינה משתנה בבחירת הסדר.
+          </p>
           <div className="mt-4 space-y-4">
             {draft.conditions.map((condition) => {
               const prefix = `conditions.${condition.type}`;
@@ -523,7 +537,7 @@ export function SessionForm({
             setErrors({});
             reloadLatest(reset);
           }}
-          saveLabel={isNew ? 'שמירת המפגש החדש' : 'שמירת המפגש'}
+          saveLabel={isNew ? 'שמירת הניסוי החדש' : 'שמירת הניסוי'}
           onCancel={() => {
             setErrors({});
             if (isNew && onDiscardNew) {

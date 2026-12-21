@@ -120,9 +120,13 @@ export function ConfirmStep({
           </p>
           {importable > 0 ? (
             <ul className="mt-2 list-disc space-y-1 ps-5 text-sm text-ink-2 marker:text-ink-3">
-              <li>לכל נבדק ייווצר מפגש אחד, ללא תאריך.</li>
-              <li>מפגשים שהתקיימו (ההשתתפות לא ידועה): {formatNumber(completedSessions)}</li>
-              <li>מפגשים מתוכננים: {formatNumber(importable - completedSessions)}</li>
+              <li>
+                ניסויים שהתקיימו (ההשתתפות לא ידועה): {formatNumber(completedSessions)}. תאריך הניסוי
+                ייקבע לפי ההקלטה.
+              </li>
+              <li>
+                נבדקים ללא נתוני ניסוי – ללא רשומת ניסוי: {formatNumber(importable - completedSessions)}
+              </li>
               <li>רשומות שאלון CDI-III שהושלם, ללא ציונים: {formatNumber(questionnaires)}</li>
               <li>הפניות להקלטות: לא ייווצרו.</li>
             </ul>

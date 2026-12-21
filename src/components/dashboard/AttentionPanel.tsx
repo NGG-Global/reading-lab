@@ -15,7 +15,7 @@ const SEVERITY: Record<AttentionItem['key'], 'issue' | 'todo' | 'task'> = {
   mapping_failed: 'issue',
   mapping_waiting: 'todo',
   cdi_incomplete: 'todo',
-  unscheduled: 'todo',
+  no_experiment: 'todo',
   tasks_due: 'task',
 };
 

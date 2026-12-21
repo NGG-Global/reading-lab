@@ -132,7 +132,7 @@ describe('import wizard', () => {
     expect(at(rows, 1)).toHaveTextContent('003a');
     expect(at(rows, 1)).toHaveTextContent('סומן במקף');
     expect(at(rows, 1)).toHaveTextContent('דורש בדיקה');
-    expect(at(rows, 2)).toHaveTextContent('נבדק ומפגש מתוכנן, ללא תאריך');
+    expect(at(rows, 2)).toHaveTextContent('נבדק בלבד – ללא נתוני ניסוי');
     expect(at(rows, 3)).toHaveTextContent('חסר מספר נבדק');
     expect(at(rows, 4)).toHaveTextContent('כפול בקובץ – לא ייובא');
     expectNoSensitiveText();
@@ -153,10 +153,10 @@ describe('import wizard', () => {
       '003a',
       '003b',
     ]);
+    // שורה ללא נתוני ניסוי יוצרת את הנבדק/ת בלבד: אין מפגש מתוכנן.
     expect(dataset?.sessions.map((s) => [s.status, s.participation, s.experimentDate])).toEqual([
       ['completed', 'unknown', null],
       ['completed', 'unknown', null],
-      ['scheduled', 'unknown', null],
     ]);
     expect(dataset?.recordings).toEqual([]);
     for (const value of SENSITIVE_VALUES) {
@@ -482,7 +482,7 @@ describe('export and backup', () => {
 
   it('downloads the four CSV files with a byte order mark', async () => {
     const { user } = await openPage({ dataset: demo });
-    for (const name of ['סיכום נבדקים', 'מפגשים', 'הקלטות', 'שאלוני CDI-III']) {
+    for (const name of ['סיכום נבדקים', 'ניסויים', 'הקלטות', 'שאלוני CDI-III']) {
       await user.click(screen.getByRole('button', { name: `הורדת הקובץ ${name}` }));
     }
 
@@ -534,7 +534,7 @@ describe('export and backup', () => {
     );
     const dialog = await screen.findByRole('dialog', { name: 'שחזור מקובץ גיבוי' });
     expect(dialog).toHaveTextContent(
-      'תכולת הקובץ – ילדים: 3, מפגשים: 3, הפניות להקלטות: 0, שאלונים: 1.',
+      'תכולת הקובץ – ילדים: 3, רשומות ניסוי: 2, הפניות להקלטות: 0, שאלונים: 1.',
     );
     // עד לאישור דבר לא נטען.
     expect(await second.repository.getDataset()).toBeNull();
@@ -686,7 +686,7 @@ describe('temporary state', () => {
     await goToConfirm(user);
     await user.click(screen.getByRole('button', { name: 'אישור וייבוא של 3 נבדקים' }));
     await screen.findByText('הייבוא הושלם.');
-    await user.click(screen.getByRole('button', { name: 'הורדת הקובץ מפגשים' }));
+    await user.click(screen.getByRole('button', { name: 'הורדת הקובץ ניסויים' }));
     await user.click(screen.getByRole('button', { name: 'הורדת גיבוי מלא' }));
     const text = new TextDecoder().decode(await at(downloads, 1).blob.arrayBuffer());
     await user.upload(

@@ -153,8 +153,9 @@ describe('overall research status', () => {
     expect(statusOf('010')).toEqual(['data_complete', []]);
   });
 
-  it('follows the session state when no session has taken place', () => {
-    expect(statusOf('2')).toEqual(['session_scheduled', []]);
+  it('follows the session state when no experiment has taken place', () => {
+    // רשומה מהמבנה הקודם של מפגש מתוכנן: אינה ניסוי שהתקיים, ודורשת בדיקה.
+    expect(statusOf('2')).toEqual(['needs_attention', ['session_not_completed']]);
     expect(statusOf('003a')).toEqual(['awaiting_session', []]);
   });
 

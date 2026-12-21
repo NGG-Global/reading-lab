@@ -11,6 +11,7 @@ import {
   DISCOVERED_PROCESSING_LABELS,
   PARTICIPANT_RESOLUTION_LABELS,
   RECORDING_CLASSIFICATION_LABELS,
+  SESSION_BLOCKED_REASON_LABELS,
   SESSION_RESOLUTION_LABELS,
 } from '../../utils/labels';
 import { Badge, type BadgeTone } from '../ui/Badge';
@@ -39,15 +40,30 @@ interface OnboardingSessionListProps {
 }
 
 function sessionLabel(session: Session): string {
-  const date = session.experimentDate === null ? 'ללא תאריך' : formatDate(session.experimentDate);
+  const date =
+    session.experimentDate === null ? 'ללא תאריך שמור' : formatDate(session.experimentDate);
   return `מפגש ${String(session.sequence)} · ${date}`;
 }
 
+/** הערה על הקלטות התאריך: צירוף לניסוי היחיד, תאריך שונה או סיבת חסימה. */
+function resolutionNote(resolution: SessionResolution): string | null {
+  if (resolution.kind === 'blocked') return SESSION_BLOCKED_REASON_LABELS[resolution.reason];
+  if (resolution.kind !== 'existing') return null;
+  if (resolution.storedDate === 'other') {
+    return 'תאריך ההקלטות שונה מתאריך הניסוי השמור. כל ילד/ה משתתף/ת בניסוי אחד, ולכן הן יצורפו לאותו ניסוי ויסומנו כהקלטות מתאריך אחר.';
+  }
+  if (resolution.storedDate === 'none' && !resolution.manual) {
+    return 'יצורפו לניסוי שתועד לנבדק/ת. תאריך הניסוי ייקבע לפי ההקלטה.';
+  }
+  return null;
+}
+
 /**
- * שלב "שיוך למפגשים": ההקלטות של כל נבדק/ת מקובצות לפי התאריך המקומי בירושלים,
- * ובכל מפגש – לפי סדר כרונולוגי. מפגש יחיד באותו תאריך משויך אוטומטית; כמה מפגשים
- * או תאריך לא ידוע דורשים בחירה ידנית, ומפגש חדש נוצר רק לאחר אישור. הספר והשפה
- * אינם נקבעים כאן: כל הקלטה ממתינה לסיווג ידני.
+ * שלב "שיוך לניסוי": ההקלטות של כל נבדק/ת מקובצות לפי התאריך המקומי בירושלים,
+ * ובכל תאריך – לפי סדר כרונולוגי. כל ילד/ה משתתף/ת בניסוי אחד: הקלטות מצורפות
+ * אוטומטית לניסוי היחיד של הנבדק/ת, ותאריך שונה מתאריך הניסוי מסומן; ניסוי חדש
+ * מוצע רק בתאריך ההקלטה המוקדמת ונוצר רק לאחר אישור; כמה מפגשים קודמים או תאריך לא
+ * ידוע דורשים בחירה ידנית. הספר והשפה אינם נקבעים כאן: כל הקלטה ממתינה לסיווג ידני.
  */
 export function OnboardingSessionList({
   participants,
@@ -90,13 +106,14 @@ export function OnboardingSessionList({
                   {
                     value: AUTOMATIC,
                     label:
-                      session.existingOnDate.length === 1
-                        ? 'המפגש בתאריך ההקלטה (אוטומטי)'
+                      session.existingOnDate.length === 1 || childSessions.length === 1
+                        ? 'הניסוי של הנבדק/ת (אוטומטי)'
                         : 'ללא בחירה ידנית',
                   },
                   ...childSessions.map((entry) => ({ value: entry.id, label: sessionLabel(entry) })),
                 ];
                 const selectable = session.recordings.filter((entry) => entry.ready);
+                const note = resolutionNote(session.resolution);
                 return (
                   <li key={session.key} className="space-y-2 px-3 py-2.5">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -110,12 +127,17 @@ export function OnboardingSessionList({
                       <Badge tone={SESSION_TONES[session.resolution.kind]}>
                         {SESSION_RESOLUTION_LABELS[session.resolution.kind]}
                       </Badge>
+                      {session.resolution.kind === 'existing' &&
+                      session.resolution.storedDate === 'other' ? (
+                        <Badge tone="warning">תאריך שונה מתאריך הניסוי</Badge>
+                      ) : null}
                       {session.existingOnDate.length > 1 ? (
                         <span className="text-xs text-ink-2">
                           {formatNumber(session.existingOnDate.length)} מפגשים בתאריך זה
                         </span>
                       ) : null}
                     </div>
+                    {note === null ? null : <p className="text-xs text-ink-2">{note}</p>}
 
                     {canDecide ? (
                       <div className="grid gap-x-6 gap-y-1 md:grid-cols-2">
@@ -134,14 +156,14 @@ export function OnboardingSessionList({
                                 ),
                               });
                             }}
-                            hint="מפגש שהתקיים, בתאריך ההקלטות. מידת ההשתתפות, הגיל והחוקר/ת יישארו לא ידועים."
+                            hint="ניסוי שהתקיים, בתאריך ההקלטה. מידת ההשתתפות, הגיל, החוקר/ת וסדר הספרים יישארו לא ידועים."
                           >
-                            אישור יצירת מפגש ב-<LtrText>{formatDate(session.localDate)}</LtrText>
+                            אישור יצירת הניסוי ב-<LtrText>{formatDate(session.localDate)}</LtrText>
                           </CheckboxField>
                         ) : null}
                         {childId !== null && childSessions.length > 0 ? (
                           <label className="block text-sm">
-                            <span className="mb-1 block text-xs text-ink-2">בחירה ידנית של מפגש קיים</span>
+                            <span className="mb-1 block text-xs text-ink-2">בחירה ידנית של ניסוי קיים</span>
                             <SelectInput
                               value={choice}
                               options={options}
@@ -222,7 +244,7 @@ export function OnboardingSessionList({
                     </ol>
                     {canDecide && selectable.length === 0 ? (
                       <p className="text-xs text-ink-2">
-                        ההקלטות ניתנות לבחירה לאחר שהנבדק/ת והמפגש נקבעו.
+                        ההקלטות ניתנות לבחירה לאחר שהנבדק/ת והניסוי נקבעו.
                       </p>
                     ) : null}
                   </li>

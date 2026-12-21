@@ -12,9 +12,12 @@ import { AS_OF, caregiver, child, datasetOf, questionnaire, recording, session }
 /**
  * מערך נתונים קטן שערכיו נקבעו ידנית, כדי שהתוצאות הצפויות יהיו ברורות.
  *
- * C1 – סירב/ה למשקפיים במפגש הראשון והשתתף/ה במלואו בשני.
- * C2 – השתתפות חלקית, ומפגש נוסף מתוכנן.
- * C3 – רשום/ה, מפגש מתוכנן בלבד.
+ * הנתונים כוללים גם רשומות מהמבנה הקודם (מפגש שני, מפגש מתוכנן ומפגש שבוטל), כדי
+ * לוודא שהן נספרות נכון. רשומות חדשות הן ניסוי אחד שהתקיים לכל ילד/ה.
+ *
+ * C1 – סירב/ה למשקפיים במפגש הראשון והשתתף/ה במלואו בשני (מבנה קודם).
+ * C2 – השתתפות חלקית, ומפגש נוסף מתוכנן (מבנה קודם).
+ * C3 – מפגש מתוכנן בלבד (מבנה קודם).
  * C4 – השתתף/ה ופרש/ה.
  * C5, C6 – תאומים. C5 סירב/ה למשקפיים; ל-C6 אין מפגשים. לשניהם אין רשומת שאלון.
  */
@@ -172,8 +175,6 @@ describe('computeStudySummary', () => {
     expect(summary.sessions).toEqual({
       total: 8,
       completed: 5,
-      scheduled: 2,
-      cancelled: 1,
       participation: { unknown: 0, none: 2, partial: 1, full: 2 },
     });
   });
@@ -251,7 +252,8 @@ describe('computeStudySummary', () => {
     expect(children.registered).toBe(demo.participants.length / 2);
     expect(children.participating).toBeLessThanOrEqual(children.registered);
     expect(children.families).toBeLessThan(children.registered);
-    expect(sessions.completed + sessions.scheduled + sessions.cancelled).toBe(sessions.total);
+    // בנתוני ההדגמה אין מפגשים מתוכננים או מבוטלים: כל רשומת ניסוי היא ניסוי שהתקיים.
+    expect(sessions.completed).toBe(sessions.total);
     expect(Object.values(sessions.participation).reduce((sum, count) => sum + count, 0)).toBe(
       sessions.completed,
     );
@@ -270,8 +272,25 @@ describe('computeStudySummary', () => {
 });
 
 describe('computeWeeklySessions', () => {
+  it('places an experiment in the week of its recording, not of a stored date', () => {
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      // התאריך השמור (מבנה קודם) שונה מתאריך ההקלטה; הספירה לפי ההקלטה.
+      sessions: [session('S1', 'RL-C-001', { experimentDate: '2026-11-23' })],
+      recordings: [recording('R1', 'S1', null, { recordedAt: '2026-12-15T09:00:00+02:00' })],
+    });
+    expect(computeWeeklySessions(dataset, AS_OF, 4).map((week) => week.count)).toEqual([
+      0, 0, 0, 1,
+    ]);
+    const undated = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S1', 'RL-C-001', { experimentDate: null })],
+    });
+    expect(computeWeeklySessions(undated, AS_OF, 4).every((week) => week.count === 0)).toBe(true);
+  });
+
   it('returns consecutive Sunday-based weeks, oldest first, ending with the current week', () => {
-    const weeks = computeWeeklySessions(fixture.sessions, AS_OF, 4);
+    const weeks = computeWeeklySessions(fixture, AS_OF, 4);
     expect(weeks.map((week) => week.weekStart)).toEqual([
       '2026-11-22',
       '2026-11-29',
@@ -281,14 +300,14 @@ describe('computeWeeklySessions', () => {
   });
 
   it('counts only completed sessions inside the window, by experiment date', () => {
-    const weeks = computeWeeklySessions(fixture.sessions, AS_OF, 4);
+    const weeks = computeWeeklySessions(fixture, AS_OF, 4);
     // 20.11 מחוץ לחלון; 27.11 בוטל; 21.12 ו-22.12 מתוכננים.
     expect(weeks.map((week) => week.count)).toEqual([0, 1, 1, 2]);
   });
 
   it('includes every completed demo session in the default eight-week window', () => {
     const demo = generateDemoDataset({ referenceDate: AS_OF });
-    const weeks = computeWeeklySessions(demo.sessions, demo.asOf);
+    const weeks = computeWeeklySessions(demo, demo.asOf);
     const completed = demo.sessions.filter((item) => item.status === 'completed');
     expect(weeks).toHaveLength(8);
     expect(weeks.reduce((sum, week) => sum + week.count, 0)).toBe(completed.length);

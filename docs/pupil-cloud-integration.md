@@ -153,12 +153,26 @@ by local date, and changes nothing. Archived records are excluded.
   approval, with the code alone: sex unknown, no language exposure, no
   registration date, plus a caregiver companion record for the new dyad. The
   user may instead assign the recordings manually to an existing child.
-- **Sessions.** Recordings are grouped by local date (Asia/Jerusalem). One
-  session of the child on that date is matched; several require a manual
-  choice; none proposes a new session (completed, participation unknown, three
-  empty conditions), created only after explicit approval. An existing session
-  can be chosen manually instead. A recording without a known start time cannot
-  be placed in a session automatically.
+- **Sessions: one experiment per child (Phase 17).** Recordings are grouped by
+  local date (Asia/Jerusalem). Every experiment takes place in one session, and
+  its date is the date of its recording:
+  - a child with no session: a new experiment is proposed on the earliest
+    recording date of that child only (completed, participation unknown, three
+    empty conditions, the recording's local date as the stored date), created
+    only after explicit approval. Recordings of the same child from a later
+    date are blocked (`other_date`) until the experiment exists, and join it at
+    the next discovery;
+  - a child with exactly one session: the recordings join that session
+    whatever its stored date (`existing`, with `storedDate` `same`, `none` or
+    `other`). A different date is flagged ("תאריך שונה מתאריך הניסוי") and is
+    **not safe**: it is never preselected and is sent as a manual association
+    (`manual: true`), so the unchanged server does not require the dates to
+    match. Nothing is redated;
+  - a child with several sessions (older records): the one session on that
+    date is matched; otherwise the user chooses;
+  - a recording without a known start time cannot be placed automatically
+    (`date_unknown` for a new experiment).
+  An existing session can always be chosen manually instead.
 - **Recordings.** Every new recording is linked with `conditionId = null`.
   Within a session, recordings are listed in chronological order of
   `recordedAt`, with its duration. Duration is never used to exclude,
@@ -168,16 +182,17 @@ by local date, and changes nothing. Archived records are excluded.
   reference, in the Pupil Cloud trash, or not readable (with the issue code).
 
 A recording is **safe** when its code matches exactly with no similar code and
-one wearer, its date is known, and its session is a single match or a new
-session. `selectAllSafe` selects every safe recording that is not yet
+one wearer, its date is known, and its session is a single match with the same
+stored date or without a stored date, or a new experiment on the earliest
+date. `selectAllSafe` selects every safe recording that is not yet
 synchronised, together with the approval of the new participants and sessions
 it needs; every item can be deselected.
 
 ## 4. The onboarding wizard
 
 `SyncPreviewDialog` has four steps: **גילוי הקלטות**, **זיהוי נבדקים**,
-**שיוך למפגשים**, **אישור וייבוא**. Its counters are: הקלטות בפרויקט, נבדקים
-ייחודיים שזוהו, נבדקים חדשים, נבדקים קיימים, מפגשים מוצעים, הקלטות ללא שיוך,
+**שיוך לניסוי** (until Phase 17 "שיוך למפגשים"), **אישור וייבוא**. Its counters are: הקלטות בפרויקט, נבדקים
+ייחודיים שזוהו, נבדקים חדשים, נבדקים קיימים, ניסויים מוצעים, הקלטות ללא שיוך,
 הקלטות הממתינות לסיווג (recordings in the study without a condition) and
 כפילויות אפשריות (codes under review).
 
@@ -288,5 +303,7 @@ The header label of the connected database state is "מסד הנתונים מח�
 6. **Synchronisation history.** The last discovery and synchronisation times
    are kept in memory. A persistent record needs a server-side design.
 7. **Status of a new session.** A session created from recordings is
-   `completed` with participation `unknown`. Confirm.
+   `completed` with participation `unknown`. Confirm. Since Phase 17 a later
+   recording joins the child's one experiment with a flag (see
+   `docs/data-model.md`, open question 38).
 8. **Size limit.** Discovery processes at most 2,000 recordings per project.

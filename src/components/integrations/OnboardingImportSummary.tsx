@@ -75,7 +75,7 @@ function RunReport({
           {completed ? 'הייבוא הושלם.' : 'הייבוא נעצר.'} נוצרו{' '}
           {formatNumber(report.created.recordings)} הפניות להקלטות,{' '}
           {formatNumber(report.created.participants)} נבדקים חדשים ו-
-          {formatNumber(report.created.sessions)} מפגשים חדשים.
+          {formatNumber(report.created.sessions)} ניסויים חדשים.
         </span>
       </p>
       {report.alreadySynced > 0 ? (
@@ -157,7 +157,7 @@ export function OnboardingImportSummary({
         </p>
         <p className="mt-1">
           ייווצרו {formatNumber(selection.participants)} נבדקים חדשים ו-
-          {formatNumber(selection.sessions)} מפגשים חדשים. כל ההקלטות יישמרו ללא ספר וללא שפה,
+          {formatNumber(selection.sessions)} ניסויים חדשים. כל ההקלטות יישמרו ללא ספר וללא שפה,
           ויסומנו "ממתינה לסיווג ספר". רשומות קיימות אינן משתנות: סיווגים, דגלי איכות, מיפוי
           וסימון אזורי עניין נשארים כפי שהם.
         </p>
@@ -184,8 +184,8 @@ export function OnboardingImportSummary({
         </section>
       ) : null}
       {newSessions.length > 0 ? (
-        <section aria-label="מפגשים שייווצרו" className="text-sm">
-          <h4 className="font-medium text-ink">מפגשים שייווצרו</h4>
+        <section aria-label="ניסויים שייווצרו" className="text-sm">
+          <h4 className="font-medium text-ink">ניסויים שייווצרו</h4>
           <ul className="mt-1 space-y-0.5">
             {newSessions.map(({ group, session }) => (
               <li key={session.key}>
@@ -212,7 +212,7 @@ export function OnboardingImportSummary({
           disabled={selection.recordings === 0}
           onChange={onConfirmedChange}
         >
-          בדקתי את השיוך, ואני מאשר/ת את יצירת הנבדקים, המפגשים וההפניות המפורטים כאן.
+          בדקתי את השיוך, ואני מאשר/ת את יצירת הנבדקים, הניסויים וההפניות המפורטים כאן.
         </CheckboxField>
       ) : null}
 

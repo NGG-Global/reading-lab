@@ -11,6 +11,7 @@ import type {
 } from '../models';
 import { addDays, startOfWeek } from '../utils/dates';
 import { toPercentOrNull } from '../utils/format';
+import { buildExperimentDates } from './experimentDate';
 import { getFamilyKey, listChildren } from './participants';
 
 function wasAttended(session: Session): boolean {
@@ -71,8 +72,6 @@ export function computeStudySummary(dataset: StudyDataset): StudySummary {
     sessions: {
       total: sessions.length,
       completed: completedSessions.length,
-      scheduled: sessions.filter((session) => session.status === 'scheduled').length,
-      cancelled: sessions.filter((session) => session.status === 'cancelled').length,
       participation,
     },
     cdi: {
@@ -100,11 +99,13 @@ export function computeStudySummary(dataset: StudyDataset): StudySummary {
 }
 
 /**
- * מספר המפגשים שהושלמו בכל אחד מ-`weeks` השבועות האחרונים, מהמוקדם למאוחר.
- * השבוע האחרון הוא השבוע שבו חל `asOf`.
+ * מספר הניסויים שהתקיימו בכל אחד מ-`weeks` השבועות האחרונים, מהמוקדם למאוחר.
+ * השבוע האחרון הוא השבוע שבו חל `asOf`. תאריך הניסוי הוא תאריך ההקלטה
+ * (`buildExperimentDates`); ניסוי ללא הקלטה עם מועד ידוע וללא תאריך שמור אינו
+ * משויך לשבוע כלשהו.
  */
 export function computeWeeklySessions(
-  sessions: readonly Session[],
+  dataset: Pick<StudyDataset, 'sessions' | 'recordings'>,
   asOf: IsoDate,
   weeks = 8,
 ): WeeklySessionCount[] {
@@ -114,10 +115,11 @@ export function computeWeeklySessions(
     counts.set(addDays(lastWeekStart, -7 * offset), 0);
   }
 
-  for (const session of sessions) {
-    // מפגש שתאריכו לא תועד אינו משויך לשבוע כלשהו.
-    if (session.status !== 'completed' || session.experimentDate === null) continue;
-    const weekStart = startOfWeek(session.experimentDate);
+  const dates = buildExperimentDates(dataset);
+  for (const session of dataset.sessions) {
+    const date = dates.get(session.id)?.date ?? null;
+    if (session.status !== 'completed' || date === null) continue;
+    const weekStart = startOfWeek(date);
     const current = counts.get(weekStart);
     if (current !== undefined) {
       counts.set(weekStart, current + 1);

@@ -4,6 +4,7 @@ import type {
   DatasetChanges,
   ExperimentalCondition,
   InterruptionReason,
+  IsoDate,
   ParticipationStatus,
   PrintedLanguage,
   ProtocolDeviationCode,
@@ -61,10 +62,24 @@ function emptyConditionDraft(type: ConditionType): ConditionDraft {
   };
 }
 
-/** טופס למפגש חדש: מתוכנן, ללא נתונים שנצפו. */
+/**
+ * הסיבות לאופן סיום המפגש שמוצעות בטופס. זימון ותיאום מפגשים מתנהלים במערכת אחרת,
+ * ולכן סיבות של מפגש שלא התקיים (אי־הגעה, ביטול, מחלה) אינן מוצעות; ערך כזה שכבר
+ * שמור ברשומה ישנה מוצג ונשמר כפי שהוא.
+ */
+export const SESSION_COMPLETION_REASONS: readonly SessionCompletionReason[] = [
+  'protocol_completed',
+  'ended_early',
+  'not_started',
+];
+
+/**
+ * טופס לתיעוד ניסוי חדש. כל ניסוי מתקיים במפגש אחד, ורשומת המפגש מתעדת ניסוי
+ * שהתקיים; תאריך הניסוי נגזר מההקלטה ואינו מוזן בטופס.
+ */
 export function createNewSessionDraft(experimentDate: string): SessionDraft {
   return {
-    status: 'scheduled',
+    status: 'completed',
     experimentDate,
     ageMonths: '',
     researcherId: '',
@@ -77,14 +92,19 @@ export function createNewSessionDraft(experimentDate: string): SessionDraft {
   };
 }
 
-/** טופס לעריכת מפגש קיים. תנאי שחסרה לו רשומה מוצג ריק ואינו מושמט. */
+/**
+ * טופס לעריכת מפגש קיים. תנאי שחסרה לו רשומה מוצג ריק ואינו מושמט.
+ * `recordingDate` – תאריך ההקלטה המוקדמת של המפגש (`deriveExperimentDate`). כשהוא
+ * ידוע הוא תאריך הניסוי, ובשמירה הוא נשמר ברשומה גם אם נשמר בה קודם תאריך אחר.
+ */
 export function createSessionDraft(
   session: Session,
   conditions: readonly ExperimentalCondition[],
+  recordingDate: IsoDate | null = null,
 ): SessionDraft {
   return {
     status: session.status,
-    experimentDate: session.experimentDate ?? '',
+    experimentDate: recordingDate ?? session.experimentDate ?? '',
     ageMonths: numberToInput(session.ageMonths),
     researcherId: session.researcherId ?? '',
     protocolVersion: session.protocolVersion ?? '',

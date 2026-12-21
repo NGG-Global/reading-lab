@@ -89,7 +89,7 @@ export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
       <dl className="grid grid-cols-2 gap-px bg-line md:grid-cols-3 2xl:grid-cols-6">
         <Metric
           icon={Users}
-          label="נבדקים רשומים"
+          label="נבדקים במחקר"
           value={formatNumber(children.registered)}
           onSelect={select('registered')}
         >
@@ -104,18 +104,17 @@ export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
           suffix={`/ ${formatNumber(children.registered)}`}
           onSelect={select('participating')}
         >
-          השתתפו במפגש אחד לפחות, מתוך {formatNumber(children.registered)} רשומים
+          השתתפו בניסוי, מתוך {formatNumber(children.registered)} ילדים במחקר
         </Metric>
 
         <Metric
           icon={CalendarCheck}
-          label="מפגשים שהושלמו"
+          label="ניסויים שתועדו"
           value={formatNumber(sessions.completed)}
           onSelect={select('sessions')}
         >
           בהשתתפות מלאה: {formatNumber(sessions.participation.full)}, חלקית:{' '}
-          {formatNumber(sessions.participation.partial)}. מתוכננים:{' '}
-          {formatNumber(sessions.scheduled)}
+          {formatNumber(sessions.participation.partial)}
         </Metric>
 
         <Metric
@@ -129,7 +128,7 @@ export function MetricsPanel({ summary, onSelectMetric }: MetricsPanelProps) {
           suffix={`/ ${formatNumber(cdi.expected)}`}
           onSelect={select('questionnaires')}
         >
-          מתוך {formatNumber(cdi.expected)} ילדים רשומים
+          מתוך {formatNumber(cdi.expected)} ילדים במחקר
           {cdi.missing > 0 ? `, ל־${formatNumber(cdi.missing)} אין רשומת שאלון` : null}
         </Metric>
 

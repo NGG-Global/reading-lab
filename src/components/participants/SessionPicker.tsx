@@ -1,6 +1,5 @@
 import type { SessionView } from '../../services/participantTable';
 import { formatDate, formatNumber } from '../../utils/format';
-import { SESSION_STATUS_LABELS } from '../../utils/labels';
 import { Field } from '../ui/Field';
 import { SelectInput } from '../ui/SelectInput';
 
@@ -10,11 +9,12 @@ interface SessionPickerProps {
   onChange: (sessionId: string) => void;
 }
 
-export function getSessionLabel({ session }: SessionView): string {
-  return `מפגש ${formatNumber(session.sequence)} · ${session.experimentDate === null ? 'ללא תאריך' : formatDate(session.experimentDate)} · ${SESSION_STATUS_LABELS[session.status]}`;
+export function getSessionLabel({ session, date }: SessionView): string {
+  const status = session.status === 'completed' ? '' : ' · לא התקיים';
+  return `מפגש ${formatNumber(session.sequence)} · ${date.date === null ? 'ללא תאריך' : formatDate(date.date)}${status}`;
 }
 
-/** בחירת המפגש המוצג, לילדים שיש להם יותר ממפגש אחד. */
+/** בחירת המפגש המוצג, לילדים שנשמרה להם יותר מרשומת מפגש אחת (רשומות ישנות). */
 export function SessionPicker({ sessions, sessionId, onChange }: SessionPickerProps) {
   return (
     <Field label="מפגש" className="max-w-sm">

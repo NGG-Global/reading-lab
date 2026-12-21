@@ -372,7 +372,7 @@ export function PupilCloudCard() {
     <Card
       headingId="pupil-cloud-heading"
       title={<LtrText>Pupil Labs · Pupil Cloud</LtrText>}
-      description="גילוי הקלטות מעקב העיניים בפרויקט המחקר ב-Pupil Cloud ושיוכן לנבדקים ולמפגשים. סיווג הספר והשפה נעשה ידנית בעמוד ההקלטות."
+      description="גילוי הקלטות מעקב העיניים בפרויקט המחקר ב-Pupil Cloud ושיוכן לנבדקים ולניסויים. סיווג הספר והשפה נעשה ידנית בעמוד ההקלטות."
       icon={<PlugZap size={18} aria-hidden="true" />}
       actions={
         shownConnection ? (
@@ -582,7 +582,7 @@ export function PupilCloudCard() {
           ]}
         />
         <p className="text-xs leading-relaxed text-ink-3">
-          "הקלטות הממתינות לסיווג" נספרות מתוך נתוני המחקר: הפניות ששויכו לנבדק/ת ולמפגש וטרם
+          "הקלטות הממתינות לסיווג" נספרות מתוך נתוני המחקר: הפניות ששויכו לנבדק/ת ולניסוי וטרם
           שויכו לספר. שאר המונים מתעדכנים בכל חיפוש הקלטות.
         </p>
 
@@ -596,7 +596,7 @@ export function PupilCloudCard() {
             {run.report.status === 'completed' ? 'הייבוא הושלם' : 'הייבוא נעצר'}: נוצרו{' '}
             {formatNumber(run.report.created.recordings)} הפניות להקלטות,{' '}
             {formatNumber(run.report.created.participants)} נבדקים חדשים ו-
-            {formatNumber(run.report.created.sessions)} מפגשים חדשים.
+            {formatNumber(run.report.created.sessions)} ניסויים חדשים.
           </p>
         ) : null}
         {notice ? (

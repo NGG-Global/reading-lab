@@ -20,7 +20,7 @@ interface WeeklySessionsCardProps {
   className?: string;
 }
 
-/** מפגשים שהושלמו בכל שבוע – כתרשים עמודות או כטבלה מקבילה. */
+/** ניסויים שתועדו בכל שבוע, לפי תאריך ההקלטה – כתרשים עמודות או כטבלה מקבילה. */
 export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps) {
   const [view, setView] = useState<ViewMode>('chart');
   const total = weeks.reduce((sum, week) => sum + week.count, 0);
@@ -28,8 +28,8 @@ export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps
   return (
     <Card
       headingId="weekly-sessions-heading"
-      title="מפגשים שהושלמו לפי שבוע"
-      description={`${formatNumber(weeks.length)} השבועות האחרונים · ציר הזמן לפי תאריך תחילת השבוע (יום ראשון)`}
+      title="ניסויים לפי שבוע"
+      description={`${formatNumber(weeks.length)} השבועות האחרונים · לפי תאריך ההקלטה · ציר הזמן לפי תאריך תחילת השבוע (יום ראשון)`}
       actions={
         <SegmentedControl
           label="אופן הצגת הנתונים"
@@ -43,7 +43,7 @@ export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps
       {view === 'chart' ? (
         <figure>
           <figcaption className="sr-only">
-            תרשים עמודות: מספר המפגשים שהושלמו בכל שבוע. סך הכול {formatNumber(total)} מפגשים.
+            תרשים עמודות: מספר הניסויים שתועדו בכל שבוע, לפי תאריך ההקלטה. סך הכול {formatNumber(total)} ניסויים.
             הנתונים המלאים זמינים בתצוגת הטבלה.
           </figcaption>
           <Suspense fallback={<Skeleton className="h-60 w-full" />}>
@@ -59,7 +59,7 @@ export function WeeklySessionsCard({ weeks, className }: WeeklySessionsCardProps
                   תחילת השבוע
                 </th>
                 <th scope="col" className="py-2 ps-3 pe-1 text-start font-medium">
-                  מפגשים שהושלמו
+                  ניסויים
                 </th>
               </tr>
             </thead>

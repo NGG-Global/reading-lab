@@ -9,11 +9,11 @@ import { Card } from '../ui/Card';
 const EXPORTS: Record<CsvExportKind, { title: string; description: string }> = {
   participants: {
     title: 'סיכום נבדקים',
-    description: 'שורה לכל ילד/ה: קוד, מין, סטטוס, מפגש מוצג ומצב השאלון.',
+    description: 'שורה לכל ילד/ה: קוד, מין, פרישה מהמחקר, הניסוי ומצב השאלון.',
   },
   sessions: {
-    title: 'מפגשים',
-    description: 'שורה לכל מפגש, עם שלושת תנאי הניסוי שלו.',
+    title: 'ניסויים',
+    description: 'שורה לכל רשומת ניסוי, עם תאריך ההקלטה ושלושת התנאים שלה.',
   },
   recordings: {
     title: 'הקלטות',

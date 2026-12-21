@@ -95,7 +95,7 @@ function QueueList({ groups, activeId, withVideo, onSelect }: QueueListProps) {
             </span>
             <span className="text-xs text-ink-2">
               {group.experimentDate === null ? (
-                'התאריך לא תועד'
+                'מועד ההקלטה לא ידוע'
               ) : (
                 <LtrText>{formatDate(group.experimentDate)}</LtrText>
               )}

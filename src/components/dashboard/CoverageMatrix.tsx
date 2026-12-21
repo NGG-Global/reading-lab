@@ -7,8 +7,7 @@ import {
 import { cn } from '../../utils/cn';
 import { formatNumber } from '../../utils/format';
 import {
-  PARTICIPANT_STATUS_GROUP_LABELS,
-  PARTICIPANT_STATUS_LABELS,
+  WITHDRAWAL_GROUP_LABELS,
   RESEARCH_STATUS_LABELS,
   STAGE_STATE_DETAIL_LABELS,
   WORKFLOW_STAGE_LABELS,
@@ -84,7 +83,7 @@ export function CoverageMatrix({ workflows, onSelect, className }: CoverageMatri
                   )}
                 >
                   <span className="border-b border-line pb-1">
-                    {PARTICIPANT_STATUS_GROUP_LABELS[group.status]}{' '}
+                    {WITHDRAWAL_GROUP_LABELS[group.status]}{' '}
                     <span className="tabular-nums">{formatNumber(group.children.length)}</span>
                   </span>
                 </th>
@@ -105,7 +104,7 @@ export function CoverageMatrix({ workflows, onSelect, className }: CoverageMatri
                       onClick={() => {
                         onSelect(child.id);
                       }}
-                      aria-label={`נבדק ${child.code}, ${PARTICIPANT_STATUS_LABELS[child.status]} – פתיחת פרטים`}
+                      aria-label={`נבדק ${child.code}${child.status === 'withdrawn' ? ', פרש/ה' : ''} – פתיחת פרטים`}
                       className={cn(
                         'flex min-h-10 w-full items-end justify-center rounded-t-sm pb-1.5 text-ink-3 transition-colors duration-150 hover:text-ink',
                         inspected === child.id && 'bg-accent-soft text-accent-ink',
@@ -177,7 +176,7 @@ export function CoverageMatrix({ workflows, onSelect, className }: CoverageMatri
             <span className="font-medium text-ink">
               נבדק <LtrText mono>{inspectedWorkflow.row.child.code}</LtrText>
             </span>
-            <span>{PARTICIPANT_STATUS_LABELS[inspectedWorkflow.row.child.status]}</span>
+            {inspectedWorkflow.row.child.status === 'withdrawn' ? <span>פרש/ה</span> : null}
             <span>{RESEARCH_STATUS_LABELS[inspectedWorkflow.row.researchStatus]}</span>
             <span className="hidden h-3 w-px bg-line-strong sm:inline-block" aria-hidden="true" />
             {WORKFLOW_STAGES.map((stage) => (

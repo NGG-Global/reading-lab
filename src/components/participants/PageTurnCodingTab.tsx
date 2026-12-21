@@ -133,7 +133,7 @@ export function PageTurnCodingTab({ dataset, row, view, onSelectSession }: PageT
   if (!view) {
     return (
       <p className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-2">
-        לא נרשמו מפגשים, ולכן אין מה לקודד. מפגש נוצר בלשונית "מהלך הניסוי".
+        טרם תועד ניסוי, ולכן אין מה לקודד. הניסוי מתועד בלשונית "מהלך הניסוי".
       </p>
     );
   }

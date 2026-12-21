@@ -17,6 +17,7 @@ import type {
 import { codeCollator } from '../utils/collation';
 import { recordedAtInstant, researchLocalTime } from '../utils/researchTime';
 import { excludeArchived } from './archive';
+import { buildExperimentDates } from './experimentDate';
 import { listChildren } from './participants';
 import { buildSessionConditionOverview, findConditionsMissingRecordings } from './sessionConditions';
 import { CONDITION_TYPES } from './studyProtocol';
@@ -81,6 +82,8 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
   const children = new Map(listChildren(dataset.participants).map((child) => [child.id, child]));
   const sessions = new Map(dataset.sessions.map((session) => [session.id, session]));
   const conditions = new Map(dataset.conditions.map((condition) => [condition.id, condition]));
+  // תאריך הניסוי הוא תאריך ההקלטה המוקדמת של המפגש (בשעון ירושלים), לא תאריך שהוזן.
+  const experimentDates = buildExperimentDates(dataset);
   const rows: RecordingRow[] = [];
   const unclassifiedBySession = new Map<string, number>();
   for (const recording of dataset.recordings) {
@@ -105,7 +108,7 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
       participantCode: child.code,
       sessionId: session.id,
       sessionSequence: session.sequence,
-      experimentDate: session.experimentDate,
+      experimentDate: experimentDates.get(session.id)?.date ?? null,
       conditionId: condition?.id ?? null,
       conditionType: condition?.type ?? null,
       storyId: condition?.storyId ?? null,
@@ -144,7 +147,7 @@ export function buildRecordingRows(source: StudyDataset): RecordingRow[] {
         participantCode: child.code,
         sessionId: session.id,
         sessionSequence: session.sequence,
-        experimentDate: session.experimentDate,
+        experimentDate: experimentDates.get(session.id)?.date ?? null,
         conditionId: condition.id,
         conditionType: condition.type,
         storyId: condition.storyId,

@@ -140,7 +140,7 @@ describe('dashboard', () => {
     renderApp();
     expect(await screen.findByText('עדיין אין נתונים להצגה')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'טעינת נתוני הדגמה' })).toBeEnabled();
-    expect(screen.queryByText('נבדקים רשומים')).not.toBeInTheDocument();
+    expect(screen.queryByText('נבדקים במחקר')).not.toBeInTheDocument();
   });
 
   it('loads demonstration data and shows the six study metrics', async () => {
@@ -149,9 +149,9 @@ describe('dashboard', () => {
 
     const metrics = await screen.findByRole('region', { name: 'מדדי המחקר' });
     for (const label of [
-      'נבדקים רשומים',
+      'נבדקים במחקר',
       'ילדים משתתפים',
-      'מפגשים שהושלמו',
+      'ניסויים שתועדו',
       'הקלטות ממתינות לבקרת איכות',
       'התקדמות המיפוי',
     ]) {
@@ -173,9 +173,9 @@ describe('dashboard', () => {
     const valueOf = (label: string): string | null | undefined =>
       within(metrics).getByText(label).closest('div')?.querySelector('dd')?.textContent;
 
-    expect(valueOf('נבדקים רשומים')).toBe(String(summary.children.registered));
+    expect(valueOf('נבדקים במחקר')).toBe(String(summary.children.registered));
     expect(valueOf('ילדים משתתפים')).toBe(String(summary.children.participating));
-    expect(valueOf('מפגשים שהושלמו')).toBe(String(summary.sessions.completed));
+    expect(valueOf('ניסויים שתועדו')).toBe(String(summary.sessions.completed));
     expect(valueOf('הקלטות ממתינות לבקרת איכות')).toBe(
       String(summary.recordings.notReviewed + summary.recordings.requiresReview),
     );
@@ -186,10 +186,10 @@ describe('dashboard', () => {
     );
   });
 
-  it('counts children, not caregivers, as registered participants', async () => {
+  it('counts children, not caregivers, as participants in the study', async () => {
     renderApp({ dataset });
     const metrics = await screen.findByRole('region', { name: 'מדדי המחקר' });
-    const registered = within(metrics).getByText('נבדקים רשומים').closest('div');
+    const registered = within(metrics).getByText('נבדקים במחקר').closest('div');
     expect(registered?.querySelector('dd')?.textContent).toBe(String(DEMO_DYAD_COUNT));
     expect(registered).toHaveTextContent(`ילדים מ־${String(DEMO_DYAD_COUNT - 1)} משפחות`);
     expect(dataset.participants).toHaveLength(DEMO_DYAD_COUNT * 2);
@@ -213,9 +213,9 @@ describe('dashboard', () => {
     expect(within(card).getByText('לא נמצאו בעיות.')).toBeInTheDocument();
   });
 
-  it('offers a table view of the weekly sessions chart', async () => {
+  it('offers a table view of the weekly experiments chart', async () => {
     const { user } = renderApp({ dataset });
-    const card = await screen.findByRole('region', { name: 'מפגשים שהושלמו לפי שבוע' });
+    const card = await screen.findByRole('region', { name: 'ניסויים לפי שבוע' });
     await user.click(within(card).getByRole('button', { name: 'טבלה' }));
 
     const table = within(card).getByRole('table');

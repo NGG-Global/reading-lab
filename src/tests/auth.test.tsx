@@ -36,7 +36,7 @@ function appHeader(): HTMLElement {
 /** ממתין לממשק המחקר, לאחר שנתוני המחקר נטענו. */
 async function findResearchApp() {
   await screen.findByRole('heading', { level: 1, name: 'סקירה כללית' });
-  await screen.findByText(/ילדים רשומים במחקר/);
+  await screen.findByText(/^\d+ ילדים במחקר$/);
   return appHeader();
 }
 

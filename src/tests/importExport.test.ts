@@ -427,10 +427,10 @@ describe('import preview', () => {
     });
   });
 
-  it('suggests a scheduled session when the experiment fields are empty', () => {
+  it('suggests no experiment record when the experiment fields are empty', () => {
     const preview = previewOf(csv('1,007,,בת,,,כן', '2,008,34,בן,,,', '3,009,,,-,,'));
     expect(preview.rows.map((row) => row.suggestedSession)).toEqual([
-      'scheduled',
+      'none',
       'completed',
       'completed',
     ]);
@@ -533,7 +533,7 @@ describe('importing', () => {
         code: '007',
         sex: 'female',
         languageExposure: [],
-        status: 'registered',
+        status: 'active',
         registeredOn: null,
         archivedOn: null,
       },
@@ -542,7 +542,7 @@ describe('importing', () => {
         dyadId: 'RL-D-001',
         familyId: null,
         role: 'caregiver',
-        status: 'registered',
+        status: 'active',
         registeredOn: null,
         archivedOn: null,
       },
@@ -616,15 +616,13 @@ describe('importing', () => {
     expect(dataset.recordings).toEqual([]);
   });
 
-  it('schedules a session when the experiment fields are empty, even if the questionnaire was completed', () => {
+  it('creates the child only when the experiment fields are empty, even if the questionnaire was completed', () => {
     const dataset = importInto(emptyDataset(), csv('1,007,,בת,,,כן'));
-    // שאלון שמולא אינו ראיה לכך שהמפגש התקיים או שמעקב העיניים הצליח.
-    expect(at(dataset.sessions, 0)).toMatchObject({
-      status: 'scheduled',
-      participation: 'unknown',
-      ageMonths: null,
-      experimentDate: null,
-    });
+    // שאלון שמולא אינו ראיה לכך שהניסוי התקיים או שמעקב העיניים הצליח; הזימון
+    // מתנהל במערכת אחרת, ולכן אין מפגש מתוכנן.
+    expect(listChildren(dataset.participants).map((item) => item.code)).toEqual(['007']);
+    expect(dataset.sessions).toEqual([]);
+    expect(dataset.conditions).toEqual([]);
     expect(at(dataset.questionnaires, 0).status).toBe('completed');
     expect(dataset.recordings).toEqual([]);
     expect(validateDataset(dataset)).toEqual([]);
@@ -740,7 +738,7 @@ describe('import template', () => {
     const preview = previewOf(buildImportTemplate().content);
     expect(preview.rows.map((row) => row.code)).toEqual(['901', '902', '903a', '903b', '904']);
     expect(preview.counts).toMatchObject({ ready: 5, review: 0, missingRequired: 0 });
-    expect(at(preview.rows, 4).suggestedSession).toBe('scheduled');
+    expect(at(preview.rows, 4).suggestedSession).toBe('none');
     expect(validateDataset(importInto(emptyDataset(), buildImportTemplate().content))).toEqual([]);
   });
 });
@@ -855,27 +853,26 @@ describe('CSV exports', () => {
   it('exports one participant row per child, with missing values left empty', () => {
     const sheet = buildParticipantsSheet(dataset);
     expect(sheet.rows).toHaveLength(2);
+    // אין בקובץ סטטוס רישום ותאריך רישום: הרישום מתנהל במערכת אחרת.
     expect(at(sheet.rows, 0)).toEqual([
       '007',
       'RL-C-001',
       'RL-D-001',
       'RL-F-001',
       'בת',
-      'בתהליך',
-      '2026-11-01',
+      'לא',
       'עברית 70%; אנגלית',
       1,
       '2026-12-01',
       33.4,
       'השתתפות מלאה',
       'הושלם',
-      at(at(sheet.rows, 0), 13),
+      at(at(sheet.rows, 0), 12),
       null,
     ]);
-    expect(at(sheet.rows, 1).slice(4, 15)).toEqual([
+    expect(at(sheet.rows, 1).slice(4, 14)).toEqual([
       'לא ידוע',
-      'בתהליך',
-      null,
+      'לא',
       null,
       1,
       null,
@@ -959,7 +956,7 @@ describe('CSV exports', () => {
     const table = tableOf(buildCsvExport('participants', dataset, AS_OF).content);
     expect(at(table.headers, 0)).toBe('קוד נבדק');
     expect(at(at(table.rows, 0), 0)).toBe('007');
-    expect(at(at(table.rows, 0), 7)).toBe('עברית 70%; אנגלית');
+    expect(at(at(table.rows, 0), 6)).toBe('עברית 70%; אנגלית');
   });
 });
 

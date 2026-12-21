@@ -8,6 +8,7 @@ import type {
 import { isIsoDate } from '../utils/dates';
 import { validateAoiGeometry } from './aoiGeometry';
 import { aoiSetGeometry, aoiSetIntegrity } from './aoiSets';
+import { buildExperimentDates } from './experimentDate';
 import { isChild, listChildren } from './participants';
 import { summarizeParticipation } from './sessionConditions';
 import {
@@ -160,6 +161,22 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
       report('caregiver_referenced_as_child', entity, id, 'childId');
     }
   };
+
+  // כל ילד/ה משתתף/ת בניסוי אחד, ותאריך הניסוי הוא תאריך ההקלטה. רשומות קודמות עם
+  // כמה מפגשים, הקלטות מכמה תאריכים ותאריך שמור השונה מתאריך ההקלטה מדווחים בלבד.
+  const sessionsPerChild = new Map<string, number>();
+  for (const session of dataset.sessions) {
+    sessionsPerChild.set(session.childId, (sessionsPerChild.get(session.childId) ?? 0) + 1);
+  }
+  for (const [childId, count] of sessionsPerChild) {
+    if (count > 1) report('several_experiments', 'participant', childId, 'sessions');
+  }
+  for (const [sessionId, date] of buildExperimentDates(dataset)) {
+    if (date.recordingDates.length > 1) {
+      report('recordings_on_several_dates', 'session', sessionId, 'recordedAt');
+    }
+    if (date.storedDiffers) report('experiment_date_differs', 'session', sessionId, 'experimentDate');
+  }
 
   for (const session of dataset.sessions) {
     checkChildReference('session', session.id, session.childId);

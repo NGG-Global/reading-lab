@@ -31,14 +31,23 @@ export type ParticipantResolution =
   | { kind: 'unresolved' }
   | { kind: 'blocked'; reason: 'participant_archived' };
 
-/** המפגש שאליו ישויכו ההקלטות של תאריך אחד. */
+/**
+ * התאריך השמור של הניסוי הקיים מול תאריך ההקלטות: זהה, לא נשמר תאריך, או תאריך אחר.
+ * כל ילד/ה משתתף/ת בניסוי אחד, ולכן הקלטה מתאריך אחר מצורפת לאותו ניסוי ומסומנת.
+ */
+export type SessionDateMatch = 'same' | 'none' | 'other';
+
+/** מדוע אי אפשר לשייך כעת את הקלטות התאריך: מועד לא ידוע, או תאריך שאינו תאריך הניסוי החדש. */
+export type SessionBlockedReason = 'date_unknown' | 'other_date';
+
+/** הניסוי (המפגש) שאליו ישויכו ההקלטות של תאריך אחד. */
 export type SessionResolution =
-  | { kind: 'existing'; sessionId: string; manual: boolean }
+  | { kind: 'existing'; sessionId: string; manual: boolean; storedDate: SessionDateMatch }
   | { kind: 'create'; localDate: IsoDate }
   | { kind: 'awaiting_approval'; localDate: IsoDate }
   | { kind: 'choose' }
   | { kind: 'pending_participant' }
-  | { kind: 'blocked'; reason: 'date_unknown' };
+  | { kind: 'blocked'; reason: SessionBlockedReason };
 
 /**
  * מצב הקלטה שנמצאה מול המחקר: מועמדת לסנכרון, כבר מסונכרנת, בסל המחזור של
@@ -54,7 +63,10 @@ export interface OnboardingRecording {
   existingRecordingId: string | null;
   /** אפשר לסנכרן לפי ההחלטות הנוכחיות: הנבדק/ת והמפגש נקבעו. */
   ready: boolean;
-  /** שיוך אוטומטי חד־משמעי: קוד מדויק, ללא קוד דומה, תאריך ידוע ומפגש יחיד או חדש. */
+  /**
+   * שיוך אוטומטי חד־משמעי: קוד מדויק, ללא קוד דומה, תאריך ידוע, והניסוי היחיד של
+   * הנבדק/ת (באותו תאריך או ללא תאריך שמור) או ניסוי חדש בתאריך ההקלטה המוקדמת.
+   */
   safe: boolean;
   /** נבחרה לסנכרון ומוכנה. */
   selected: boolean;

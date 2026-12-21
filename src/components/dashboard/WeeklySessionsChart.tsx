@@ -22,7 +22,7 @@ function WeekTooltip({ active, payload }: TooltipContentProps) {
       dir="rtl"
       className="rounded-md border border-line bg-surface px-3 py-2 text-[0.8125rem] shadow-overlay"
     >
-      <p className="font-semibold text-ink">מפגשים שהושלמו: {formatNumber(point.count)}</p>
+      <p className="font-semibold text-ink">ניסויים: {formatNumber(point.count)}</p>
       <p className="text-ink-3">
         שבוע שמתחיל ב־<LtrText>{formatDate(point.weekStart)}</LtrText>
       </p>
@@ -35,7 +35,7 @@ interface WeeklySessionsChartProps {
 }
 
 /**
- * תרשים עמודות של מפגשים שהושלמו בכל שבוע.
+ * תרשים עמודות של ניסויים בכל שבוע, לפי תאריך ההקלטה.
  * ציר הזמן מוצג משמאל לימין, כמקובל בתרשימים מדעיים, ולכן המכל מוגדר `dir="ltr"`.
  * הרכיב נטען בנפרד (lazy), כדי שספריית התרשימים לא תכביד על הטעינה הראשונית.
  */
@@ -57,7 +57,7 @@ export default function WeeklySessionsChart({ weeks }: WeeklySessionsChartProps)
             allowDecimals={false}
             width={44}
             label={{
-              value: 'מפגשים',
+              value: 'ניסויים',
               angle: -90,
               position: 'insideLeft',
               offset: 10,
