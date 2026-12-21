@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router';
 import { App, type AppMode } from './App';
+import { BootSplash } from './components/brand/BootSplash';
 import './index.css';
 import { InMemoryStudyRepository } from './repositories';
 import {
@@ -23,6 +24,9 @@ function render(mode: AppMode) {
       <HashRouter>
         <App mode={mode} />
       </HashRouter>
+      {/* אנימציית הפתיחה, פעם אחת לטעינת דף: אותו מיקום בעץ בכל קריאה ל-render,
+          כך שמעבר בין מצבי האפליקציה (טעינה, כניסה) אינו מפעיל אותה מחדש. */}
+      <BootSplash />
     </StrictMode>,
   );
 }

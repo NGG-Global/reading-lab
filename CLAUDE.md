@@ -282,7 +282,8 @@ CI uses the Node.js version in `.nvmrc` (24 LTS).
 
 ```
 src/
-  main.tsx        Chooses the application mode (the only place that does).
+  main.tsx        Chooses the application mode (the only place that does) and
+                  mounts the boot animation (`BootSplash`) next to the app.
   App.tsx         Renders the mode: demo-only, configuration error, or database
                   (AuthProvider + AuthGate).
   ResearchApp.tsx The research interface (providers + routes), mounted per session.
@@ -298,7 +299,9 @@ src/
   components/     Reusable UI.
     auth/           AuthProvider, AuthGate, sign-in and access screens.
     sync/           Connection state, last synchronisation, refresh, save feedback.
-    brand/          Logo (vector paths traced from the original), loader, empty-state motif.
+    brand/          Logo (vector paths traced from the original), the boot animation
+                    (`BootSplash`, `LogoBootAnimation`, `logoBootTimeline.ts`,
+                    `logoBootPaths.ts`), loader, empty-state motif.
     layout/         App shell: sidebar, header, mobile drawer, navigation config.
     ui/             Generic primitives (Button, Card, Badge, Modal, Tabs, Field,
                     ChoiceGroup, ...).
@@ -1264,8 +1267,8 @@ The visual system is defined as tokens in `src/index.css`:
 - Light canvas, white surfaces, 1px borders, `shadow-xs` at most on resting
   surfaces. No gradients on data, no glassmorphism.
 - **Brand motifs** (fixation points, thin scanpaths, focal rings, dotted grid)
-  appear only in the logo, the active-navigation dot, the loader and empty
-  states. They are muted and carry no values, so they can
+  appear only in the logo (including its boot animation), the
+  active-navigation dot, the loader and empty states. They are muted and carry no values, so they can
   never be mistaken for gaze data. Never draw synthetic gaze visualisations.
 - **Workflow states** use one vocabulary everywhere (`StageState`): done,
   active, todo, issue, none – each with a distinct *shape* (`StageMarker`), not
@@ -1273,6 +1276,20 @@ The visual system is defined as tokens in `src/index.css`:
 - Motion: 150–250ms, `ease-out-soft`; used for entering content, dialogs,
   panels and bar growth. Everything is disabled under
   `prefers-reduced-motion`. No continuous animation except the loader.
+- **Boot animation (added 21 December 2026 at the project owner's request,
+  a deliberate exception to the durations above).** `BootSplash` plays the
+  logo animation the project owner supplied (`daniel-test-logo.js`, ported to
+  React and the Web Animations API with the same timing and easing) once per
+  page load, over the interface, which loads beneath it. It lasts 3.8 s and
+  then fades in 250 ms; a timer starts the fade after 4.3 s at the latest,
+  so it is gone within 4.55 s, under 5 s (WCAG 2.2.2). Any key or a tap skips it. Under
+  `prefers-reduced-motion` it is a 350 ms fade only. Without the Web
+  Animations API (jsdom, old browsers) it is not shown. It is decorative
+  (`aria-hidden`), keeps nothing, and does not play again on sign-in,
+  sign-out, a study switch or navigation – only on a reload. It uses the
+  colours of `logoPaths.ts` (the supplied file's hex values differed by a few
+  units), and the eye is painted in the canvas colour, like the cut-out of
+  the static logo. Do not lengthen it or make it block loading.
 - Target devices: desktop and tablets (notably a Samsung Galaxy Tab S9 Ultra in
   both orientations), with mobile supported. Touch targets are at least 40px
   high (44px for primary actions and navigation).
@@ -1583,6 +1600,12 @@ or analysis exports.
   date field in `participantsPage.test.tsx`; and the demo (at most one
   experiment per child, no scheduled sessions, no registration dates, stored
   dates equal to recording dates) in `demoData.test.ts`.
+- Boot animation: the timeline (the supplied timing, under 5 s, reduced
+  motion), every animated part present, fade-out and removal, skipping by a
+  key or a tap, the time limit when the browser never reports the end, an
+  animation that cannot start, cancelling on removal and nothing shown
+  without the Web Animations API in `bootSplash.test.tsx` (`Element.animate`
+  is stubbed, as jsdom has none).
 
 ### Developing without real data
 
