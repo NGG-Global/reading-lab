@@ -1713,7 +1713,9 @@ checklist of Phase 16 has not been completed. The current `rls-tests.sql`
 assumes all thirteen migrations. Phase 17 added no migration, no Edge Function
 change and no backup version; it changes what the interface offers and
 derives, on synthetic data only (acceptance checklist
-`docs/acceptance-phase17.md`).
+`docs/acceptance-phase17.md`). On 21 December 2026 the project owner
+instructed merging Phase 17 into `main`; the manual acceptance checklist of
+Phase 17 has not been completed.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
