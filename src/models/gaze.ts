@@ -129,6 +129,9 @@ export interface GazeCoordinateVerification
   recordId: string | null;
 }
 
+/** מה מונע אימות של קואורדינטות (שלב 18B). */
+export type VerificationProblem = 'mismatch' | 'unanswered_points' | 'opposite_points_missing' | 'checks_missing';
+
 /** ההחלטה השמורה על מקטע, כפי שנדרש לבדיקה שהאישור עדיין תקף. */
 export interface PersistedSectionRef {
   id: string;

@@ -18,6 +18,7 @@ import type {
   LocalAoiSkip,
   LocalGazeCategory,
   LocalUnknownReason,
+  VerificationProblem,
   PupilFileIssue,
   PupilFileKind,
   PupilGroupIssue,
@@ -41,6 +42,8 @@ import type {
   GazeSectionReviewStatus,
   GazeTimeUnit,
   OnReferenceAssignment,
+  CoordinateCheck,
+  ImageQuadrant,
   ImageSetIssueCode,
   ReferenceImageKind,
   AoiAnnotationStatus,
@@ -1460,6 +1463,31 @@ export const LOCAL_UNKNOWN_REASON_LABELS: Record<LocalUnknownReason, string> = {
   unresolved_overlap: 'בחפיפה בין אזורים שלא הוכרעה',
   invalid_coordinates: 'מיקום חסר או לא תקין',
   not_classified: 'לא סווג: חסר תנאי לסיווג מקומי',
+};
+
+export const IMAGE_QUADRANT_LABELS: Record<ImageQuadrant, string> = {
+  top_left: 'למעלה משמאל',
+  top_right: 'למעלה מימין',
+  bottom_left: 'למטה משמאל',
+  bottom_right: 'למטה מימין',
+};
+
+/** ההצהרות שהמאמת/ת מאשר/ת, אחת לכל בדיקה (שלב 18B). */
+export const COORDINATE_CHECK_LABELS: Record<CoordinateCheck, string> = {
+  source_format: 'הקואורדינטות הן של קיבועים שמופו לתמונת הייחוס, ולא של מצלמת הסצנה',
+  image_identity: 'התמונה המוצגת היא אותה כפולה, באותה מהדורה ובאותו חיתוך, כמו התמונה שבספרייה',
+  horizontal_orientation: 'הנקודות אינן הפוכות בציר האופקי: מה שנראה מימין בספר מופיע מימין',
+  vertical_orientation: 'הנקודות אינן הפוכות בציר האנכי: מה שנראה למעלה בספר מופיע למעלה',
+  scale: 'קנה המידה נכון: נקודות בקצוות אינן מכווצות, מתוחות או מוסטות',
+};
+
+export const VERIFICATION_PROBLEM_LABELS: Record<VerificationProblem, string> = {
+  mismatch:
+    'סומנה אי-התאמה. לא ניתן לאמת את התיקייה, והמערכת אינה מתקנת קואורדינטות. יש לבדוק את תמונת הייחוס ואת הייצוא מול מי שמטפל/ת בנתונים.',
+  unanswered_points: 'יש להשיב על כל ארבעת הרבעים.',
+  opposite_points_missing:
+    'נדרשת התאמה בשני רבעים מנוגדים (למשל למעלה משמאל ולמטה מימין). נקודות בצד אחד בלבד אינן שוללות היפוך.',
+  checks_missing: 'יש לאשר את כל סעיפי הבדיקה.',
 };
 
 export const MEASUREMENT_SOURCE_LABELS: Record<AnalysisMeasurementSource, string> = {

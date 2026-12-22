@@ -2,7 +2,7 @@ import { FileArchive, FileUp, FlaskConical, FolderOpen, Trash2 } from 'lucide-re
 import { useId, useState, type ChangeEvent } from 'react';
 import { useGazeImport } from '../../hooks/useGazeImport';
 import { useCapabilities, useReviewerCode } from '../../hooks/useWorkspace';
-import type { StudyDataset } from '../../models';
+import type { PupilGroupIssue, StudyDataset } from '../../models';
 import { buildDemoPupilExport } from '../../services/demoPupilExport';
 import {
   listAllReferenceChoices,
@@ -15,8 +15,6 @@ import {
   readPupilEntries,
   readPupilZip,
   type AddPupilGroupOutcome,
-  type PupilExportGroup,
-  type PupilExportSource,
   type PupilReadResult,
   type PupilSourceEntry,
 } from '../../services/pupilExport';
@@ -37,6 +35,8 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { CoordinateStatus } from './CoordinateStatus';
+import { PUPIL_SOURCE_LABELS, pupilGroupName } from './pupilGroupName';
 
 // מאפייני בחירת תיקייה. אינם חלק מהגדרות הטיפוסים של React, ולכן מועברים כאובייקט.
 const DIRECTORY_PICKER_PROPS: Record<string, string> = { webkitdirectory: '', directory: '' };
@@ -51,26 +51,16 @@ interface ReadMessage {
   tone: 'success' | 'warning' | 'danger';
 }
 
-const SOURCE_LABELS: Record<PupilExportSource, string> = {
-  files: 'קבצים שנבחרו יחד',
-  zip: 'קובץ ZIP',
-  folder: 'תיקייה',
-};
-
 function choiceLabel(choice: GazeReferenceChoice): string {
   return `${choice.editionCode} · ${formatSlotLabel(choice.slot)} · גרסה ${String(choice.revision)}${choice.current ? '' : ' (קודמת)'}`;
 }
 
-/** שם התיקייה במסך: התיקייה, אחרת שם הארכיון, אחרת סוג הבחירה. */
-function groupName(group: PupilExportGroup): string {
-  if (group.folder !== '') return group.folder;
-  if (group.archiveName !== null && group.archiveName !== '') return group.archiveName;
-  return SOURCE_LABELS[group.source];
-}
-
-function folderLabel(report: PupilGroupReport): string {
-  return groupName(report.group);
-}
+/** ממצאים שנוגעים רק לשיוך של Pupil Cloud. */
+const PUPIL_AOI_ISSUES: ReadonlySet<PupilGroupIssue> = new Set([
+  'aoi_fixations_missing',
+  'aoi_fixations_empty',
+  'aoi_metrics_missing',
+]);
 
 function messagesOf(read: PupilReadResult, outcomes: readonly AddPupilGroupOutcome[]): ReadMessage[] {
   const messages: ReadMessage[] = [];
@@ -82,7 +72,7 @@ function messagesOf(read: PupilReadResult, outcomes: readonly AddPupilGroupOutco
     messages.push({ text: 'הדפדפן אינו פורס קובצי ZIP. מומלץ לחלץ את הארכיון ולבחור את התיקייה.', tone: 'danger' });
   }
   for (const outcome of outcomes) {
-    const name = groupName(outcome.group);
+    const name = pupilGroupName(outcome.group);
     if (outcome.status === 'added') {
       messages.push({
         text: `${name}: נקראה ונוספה${outcome.duplicateFileCount > 0 ? `; ${formatCount(outcome.duplicateFileCount, 'קובץ אחד כפול אינו בשימוש', 'קבצים כפולים אינם בשימוש')}` : ''}.`,
@@ -107,15 +97,17 @@ function messagesOf(read: PupilReadResult, outcomes: readonly AddPupilGroupOutco
 function GroupReport({
   report,
   dataset,
+  gaze,
   canEdit,
   onRemove,
 }: {
   report: PupilGroupReport;
   dataset: StudyDataset;
+  gaze: GazeAnalysis;
   canEdit: boolean;
   onRemove: () => void;
 }) {
-  const { confirmReference } = useGazeImport();
+  const { confirmReference, measurementSource } = useGazeImport();
   const reviewerCode = useReviewerCode();
   const headingId = useId();
   const { group, analysis } = report;
@@ -132,7 +124,10 @@ function GroupReport({
   ];
   const labelConflicts = [...analysis.labels.entries()].filter(([, entry]) => entry.texts.size > 1).length;
   const problems: string[] = [
-    ...group.issues.map((issue) => PUPIL_GROUP_ISSUE_LABELS[issue]),
+    // במדידה לפי AOI מקומי היעדר קובצי ה-AOI של Pupil Cloud אינו בעיה.
+    ...group.issues
+      .filter((issue) => measurementSource !== 'local_aoi' || !PUPIL_AOI_ISSUES.has(issue))
+      .map((issue) => PUPIL_GROUP_ISSUE_LABELS[issue]),
     ...(analysis.invalidAoiRowCount > 0 ? [`${formatCount(analysis.invalidAoiRowCount, 'שורה אחת לא תקינה', 'שורות לא תקינות')} בקובץ ה-AOI.`] : []),
     ...(analysis.unmatchedAoiRowCount > 0
       ? [`${formatCount(analysis.unmatchedAoiRowCount, 'שורת AOI אחת', 'שורות AOI')} של מקטעים שאינם בקובץ הקיבועים (צירוף לא מאומת).`]
@@ -154,10 +149,10 @@ function GroupReport({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           <h3 id={headingId} className="text-sm font-semibold break-all text-ink">
-            <LtrText className="whitespace-normal break-all">{folderLabel(report)}</LtrText>
+            <LtrText className="whitespace-normal break-all">{pupilGroupName(group)}</LtrText>
           </h3>
           <p className="text-xs text-ink-2">
-            {SOURCE_LABELS[group.source]}
+            {PUPIL_SOURCE_LABELS[group.source]}
             {analysis.variant === null ? '' : ` · ${PUPIL_MAPPER_VARIANT_LABELS[analysis.variant]}`} ·{' '}
             {formatCount(report.sectionCount, 'מקטע אחד', 'מקטעים')}, מהם {formatNumber(report.countedSectionCount)} נספרים
           </p>
@@ -201,7 +196,7 @@ function GroupReport({
               <LtrText className="whitespace-normal break-all">{group.referenceImage.path.split('/').pop() ?? ''}</LtrText>
               <span className="text-xs text-ink-2">
                 {PUPIL_FILE_KIND_LABELS.reference_image} · גיבוב <LtrText mono>{group.referenceImage.sha256.slice(0, 12)}</LtrText>{' '}
-                (התמונה עצמה אינה נשמרת)
+                (התמונה מוחזקת בזיכרון לתצוגה בלבד ואינה נשמרת)
               </span>
             </li>
           )}
@@ -267,7 +262,7 @@ function GroupReport({
           <div className="flex flex-wrap items-end gap-2">
             <div className="w-72 max-w-full">
               <SelectInput
-                aria-label={`תמונת ייחוס לתיקייה ${folderLabel(report)}`}
+                aria-label={`תמונת ייחוס לתיקייה ${pupilGroupName(group)}`}
                 value={choice}
                 options={options}
                 onChange={setChoice}
@@ -301,6 +296,8 @@ function GroupReport({
           </div>
         ) : null}
       </div>
+
+      <CoordinateStatus dataset={dataset} analysis={gaze} report={report} folder={pupilGroupName(group)} />
 
       {problems.length > 0 || report.quarantineCounts.length > 0 ? (
         <div>
@@ -386,9 +383,9 @@ export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; 
     })();
   };
 
-  const loadDemo = () => {
+  const loadDemo = (withAoi: boolean) => {
     setBusy(true);
-    void readPupilEntries(buildDemoPupilExport(dataset), 'folder').then((read) => {
+    void readPupilEntries(buildDemoPupilExport(dataset, { withAoi }), 'folder').then((read) => {
       finish([read]);
     });
   };
@@ -446,9 +443,28 @@ export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; 
             />
           </label>
           {canManageLocalData ? (
-            <Button variant="ghost" icon={<FlaskConical size={16} aria-hidden="true" />} disabled={busy} onClick={loadDemo}>
-              טעינת ייצוא סינתטי להדגמה
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                icon={<FlaskConical size={16} aria-hidden="true" />}
+                disabled={busy}
+                onClick={() => {
+                  loadDemo(true);
+                }}
+              >
+                טעינת ייצוא סינתטי להדגמה
+              </Button>
+              <Button
+                variant="ghost"
+                icon={<FlaskConical size={16} aria-hidden="true" />}
+                disabled={busy}
+                onClick={() => {
+                  loadDemo(false);
+                }}
+              >
+                ייצוא סינתטי בלי AOI של Pupil Cloud
+              </Button>
+            </>
           ) : null}
         </div>
         <p className="text-xs leading-relaxed text-ink-2">
@@ -486,6 +502,7 @@ export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; 
                 key={report.group.id}
                 report={report}
                 dataset={dataset}
+                gaze={analysis}
                 canEdit={canEdit}
                 onRemove={() => {
                   removePupilGroup(report.group.id);

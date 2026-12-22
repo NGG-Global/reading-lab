@@ -34,6 +34,8 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { FixationInspectionDialog } from './FixationInspectionDialog';
+import { pupilGroupName } from './pupilGroupName';
 
 type SectionFilter = 'all' | 'pending' | 'counted' | 'not_counted';
 
@@ -182,6 +184,7 @@ function SectionRow({
   saved,
   unsaved,
   onChange,
+  onInspect,
 }: {
   dataset: StudyDataset;
   section: GazeSectionSummary;
@@ -189,6 +192,7 @@ function SectionRow({
   saved: SavedSection | undefined;
   unsaved: boolean;
   onChange: (update: Partial<GazeSectionReview>) => void;
+  onInspect: () => void;
 }) {
   const choices = section.recording === null ? [] : listReferenceChoices(dataset, section.recording);
   const imageOptions = [
@@ -234,7 +238,14 @@ function SectionRow({
             {native && section.groupFolder !== null ? section.groupFolder : section.fileName}
           </LtrText>
         </span>
-        {native ? <span className="block text-xs text-ink-3">ייצוא מקורי</span> : null}
+        {native ? (
+          <>
+            <span className="block text-xs text-ink-3">ייצוא מקורי</span>
+            <Button size="sm" variant="ghost" aria-label={`תצוגת הקיבועים של המקטע ${section.sectionId}`} onClick={onInspect}>
+              תצוגת קיבועים
+            </Button>
+          </>
+        ) : null}
       </td>
       <td className="min-w-44 px-3 py-2.5 tabular-nums">
         <span className="block">
@@ -413,6 +424,7 @@ export function GazeSectionsCard({
   const [filter, setFilter] = useState<SectionFilter>('all');
   const [bulkVersion, setBulkVersion] = useState('');
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [inspected, setInspected] = useState<GazeSectionSummary | null>(null);
 
   if (analysis.sections.length === 0) return null;
 
@@ -427,6 +439,7 @@ export function GazeSectionsCard({
   const ready = analysis.sections.filter(isReady);
   const reapprovals = ready.filter((section) => section.approvalOutdated).length;
   const outdated = analysis.sections.filter((section) => section.approvalOutdated).length;
+  const inspectedReport = analysis.pupilGroups.find((entry) => entry.group.id === inspected?.groupId);
   const isLocal = analysis.measurementSource === 'local_aoi';
   const withoutVersion = analysis.sections.filter(
     (section) => !isLocal && section.review.status !== 'rejected' && !AOI_VERSION_PATTERN.test(section.review.aoiVersion),
@@ -553,6 +566,9 @@ export function GazeSectionsCard({
                   onChange={(change) => {
                     update(section, change);
                   }}
+                  onInspect={() => {
+                    setInspected(section);
+                  }}
                 />
               ))}
             </tbody>
@@ -561,6 +577,18 @@ export function GazeSectionsCard({
         {shown.length === 0 ? <p className="text-sm text-ink-2">אין מקטעים שמתאימים לתצוגה שנבחרה.</p> : null}
       </div>
 
+      {inspected !== null && inspectedReport !== undefined ? (
+        <FixationInspectionDialog
+          dataset={dataset}
+          analysis={analysis}
+          report={inspectedReport}
+          folder={pupilGroupName(inspectedReport.group)}
+          initialSectionKey={inspected.key}
+          onClose={() => {
+            setInspected(null);
+          }}
+        />
+      ) : null}
       {confirmApprove ? (
         <ConfirmDialog
           title="אישור המקטעים המוכנים"

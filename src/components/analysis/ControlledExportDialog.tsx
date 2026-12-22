@@ -20,6 +20,7 @@ import type { CountableSection } from '../../services/printAttention';
 import { toIsoDate } from '../../utils/dates';
 import { downloadFile } from '../../utils/download';
 import { formatCount, formatNumber } from '../../utils/format';
+import { MEASUREMENT_SOURCE_LABELS } from '../../utils/labels';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
 import { CheckboxField } from '../ui/CheckboxField';
@@ -170,6 +171,8 @@ export function ControlledExportDialog({
           <dd>
             <LtrText mono>{scope.run.code}</LtrText>
           </dd>
+          <dt className="text-ink-2">מקור המדידה</dt>
+          <dd>{MEASUREMENT_SOURCE_LABELS[scope.run.measurementSource]}</dd>
           <dt className="text-ink-2">גרסת הניתוח</dt>
           <dd>
             <LtrText mono>{analysisVersionLabel(scope.run.code, stateSha256)}</LtrText>

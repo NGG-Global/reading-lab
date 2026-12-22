@@ -74,7 +74,7 @@ export const APPROVED: Partial<AoiSet> = {
 /** מקום בתמונה לפי הקטגוריה המקומית הצפויה. */
 export const PLACES = {
   print: ['text', '45', '20'],
-  illustration: ['illustration', '5', '20'],
+  illustration: ['illustration', '5', '18'],
   other_print: ['page_number', '15', '12'],
   other_page: ['page', '50', '36'],
   ignore: ['page', '5', '36'],

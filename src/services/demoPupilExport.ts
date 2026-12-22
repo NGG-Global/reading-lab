@@ -99,7 +99,11 @@ function entryOf(path: string, bytes: Uint8Array): PupilSourceEntry {
  * `fixations.csv`, `aoi_fixations.csv`, `aoi_metrics.csv`, `sections.csv`, ותמונת הייחוס
  * של הכפולה הראשונה (תמונה סינתטית מספריית ההדגמה, לבדיקת ההתאמה לפי גיבוב).
  */
-export function buildDemoPupilExport(source: StudyDataset): PupilSourceEntry[] {
+export function buildDemoPupilExport(
+  source: StudyDataset,
+  /** `false` – העשרה שלא הוגדרו לה AOI ב-Pupil Cloud: קיבועים, מקטעים ותמונה בלבד (שלב 18B). */
+  { withAoi = true }: { withAoi?: boolean } = {},
+): PupilSourceEntry[] {
   const dataset = excludeArchived(source);
   const encoder = new TextEncoder();
   const byEdition = new Map<string, ReturnType<typeof listDemoGazeRecordings>>();
@@ -183,8 +187,12 @@ export function buildDemoPupilExport(source: StudyDataset): PupilSourceEntry[] {
 
     entries.push(
       entryOf(`${folder}/fixations.csv`, encoder.encode(toCsv(FIXATION_HEADERS, fixations))),
-      entryOf(`${folder}/aoi_fixations.csv`, encoder.encode(toCsv(AOI_FIXATION_HEADERS, aoi))),
-      entryOf(`${folder}/aoi_metrics.csv`, encoder.encode(toCsv(AOI_METRICS_HEADERS, metricsRows))),
+      ...(withAoi
+        ? [
+            entryOf(`${folder}/aoi_fixations.csv`, encoder.encode(toCsv(AOI_FIXATION_HEADERS, aoi))),
+            entryOf(`${folder}/aoi_metrics.csv`, encoder.encode(toCsv(AOI_METRICS_HEADERS, metricsRows))),
+          ]
+        : []),
       entryOf(`${folder}/sections.csv`, encoder.encode(toCsv(SECTIONS_HEADERS, sections))),
     );
     const firstSpread = listEditionSlots(dataset, editionId).find((slot) => slot.kind === 'spread');

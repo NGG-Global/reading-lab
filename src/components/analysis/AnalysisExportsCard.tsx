@@ -23,6 +23,7 @@ import { Card } from '../ui/Card';
 import { Field } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { MeasurementSourceNote } from './MeasurementSourceNote';
 import { ControlledExportDialog, type ControlledExportScope } from './ControlledExportDialog';
 
 /** מספר השורות שמוצגות בתצוגה המקדימה. מספר השורות המלא מוצג תמיד. */
@@ -75,6 +76,7 @@ export function AnalysisExportsCard({
       description="UTF-8, נקודה עשרונית, יחסים בין 0 ל-1 ללא סימן אחוז, תא ריק לערך חסר. המזהה בכל הקבצים הוא קוד הנבדק/ת כטקסט."
     >
       <div className="space-y-4">
+        <MeasurementSourceNote />
         <ul className="divide-y divide-line rounded-lg border border-line">
           {tables.map((table) => (
             <li key={table.filename} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">

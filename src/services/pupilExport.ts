@@ -277,10 +277,15 @@ export interface PupilReferenceImageFile {
   format: 'png' | 'jpeg';
   /**
    * מידות התמונה לפי הכותרת שבקובץ (שלב 16), לבדיקת מערכת הצירים של הקואורדינטות.
-   * `null` – הכותרת לא נקראה. הפיקסלים אינם מפוענחים ואינם נשמרים.
+   * `null` – הכותרת לא נקראה.
    */
   widthPx: number | null;
   heightPx: number | null;
+  /**
+   * תוכן התמונה, לתצוגת הקיבועים ולאימות הקואורדינטות (שלב 18B). מוחזק בזיכרון בלבד כל עוד
+   * התיקייה נבחרת, ואינו נשמר או נשלח. `null` – לא זוהתה תמונה תקינה.
+   */
+  bytes: Uint8Array | null;
 }
 
 /** תיקיית העשרה אחת: הקבצים שבאו מאותה תיקייה (או נבחרו יחד). */
@@ -398,8 +403,6 @@ async function readReferenceEntry(entry: PupilSourceEntry): Promise<PupilReferen
   const read = await entry.read();
   if (!read.ok) return emptyFile(entry.path, 'reference_image', entry.size, readIssueOf(read.issue));
   const format = entry.path.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
-  // התמונה מגובבת ואינה נשמרת: הבתים אינם נשארים בזיכרון אחרי החישוב. נשמרות רק המידות
-  // שבכותרת (שלב 16).
   const dimensions = readImageDimensions(read.data);
   return {
     path: entry.path,
@@ -408,6 +411,7 @@ async function readReferenceEntry(entry: PupilSourceEntry): Promise<PupilReferen
     format,
     widthPx: dimensions?.widthPx ?? null,
     heightPx: dimensions?.heightPx ?? null,
+    bytes: dimensions === null ? null : read.data,
   };
 }
 
