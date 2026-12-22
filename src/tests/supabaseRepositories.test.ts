@@ -219,6 +219,8 @@ function databaseTables() {
     analysis_source_files: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_label_assignments: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_reference_confirmations: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_coordinate_verifications: [] as ({ id: string } & Record<string, unknown>)[],
+    analysis_section_review_history: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_aoi_versions: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_section_reviews: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_session_choices: [] as ({ id: string } & Record<string, unknown>)[],
@@ -310,7 +312,7 @@ describe('SupabaseStudyRepository', () => {
         .flatMap((table) => [table, table])
         // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
         .concat('page_turn_codings', 'h3_decisions', 'stimulus_editions', 'reference_images', 'spread_segments')
-        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_session_choices', 'analysis_exports', 'aoi_sets')
+        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_coordinate_verifications', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_section_review_history', 'analysis_session_choices', 'analysis_exports', 'aoi_sets')
         .sort(),
     );
     for (const call of tableReads) {

@@ -39,6 +39,9 @@ export function excludeArchived(dataset: StudyDataset): StudyDataset {
     analysisSectionReviews: dataset.analysisSectionReviews.filter((review) =>
       recordingIds.has(review.recordingId),
     ),
+    analysisReviewHistory: dataset.analysisReviewHistory.filter((entry) =>
+      recordingIds.has(entry.review.recordingId),
+    ),
     analysisSessionChoices: dataset.analysisSessionChoices.filter(
       (choice) => !archivedIds.has(choice.childId),
     ),

@@ -49,6 +49,8 @@ const TABLES = [
   'analysis_session_choices',
   'analysis_exports',
   'aoi_sets',
+  'analysis_coordinate_verifications',
+  'analysis_section_review_history',
 ];
 
 describe('supabase/setup.sql', () => {
@@ -56,7 +58,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the thirteen migrations in order, in a single transaction', () => {
+  it('contains the fourteen migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -71,6 +73,7 @@ describe('supabase/setup.sql', () => {
       '0011_stimulus_library_and_spread_timeline.sql',
       '0012_persistent_analysis_and_controlled_exports.sql',
       '0013_aoi_geometry.sql',
+      '0014_local_aoi_measurement_source.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -121,7 +124,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function; 0007 to 0013 redefine it (same name and signature).
+    // 0004 creates the function; 0007 to 0014 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];
@@ -238,6 +241,23 @@ describe('database security rules', () => {
     expect(sql).toMatch(/an approved AOI set does not change/);
     expect(sql).toMatch(/create unique index aoi_sets_one_approved/);
     expect(sql).toMatch(/deferrable initially deferred/);
+  });
+
+  it('makes a new run state its measurement source, and keeps coordinates and rows out of the tables (0014)', () => {
+    const migration = migrations.find((entry) => entry.name.startsWith('0014_'));
+    expect(migration).toBeDefined();
+    const sql = code(migration?.sql ?? '');
+    expect(sql).toContain('alter table public.analysis_runs alter column measurement_source drop default;');
+    expect(sql).toContain("private.protect_columns('id', 'study_id', 'code', 'measurement_source')");
+    // The history is written by its trigger only.
+    expect(sql).toContain('grant select on table public.analysis_section_review_history to authenticated;');
+    expect(sql).not.toMatch(/policy analysis_section_review_history_(insert|update)/);
+    const columns = [...sql.matchAll(/^\s{2}(?:add column )?(\w+) (uuid|text|text\[\]|integer|timestamptz|jsonb|numeric)/gm)].map(
+      (match) => match[1],
+    );
+    expect(columns).toContain('aoi_geometry_sha256');
+    const forbidden = /(^|_)(file_?name|path|url|uri|folder|note|notes|comment|title|label|x|y|coordinates)(_|$)/;
+    expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
   });
 });
 

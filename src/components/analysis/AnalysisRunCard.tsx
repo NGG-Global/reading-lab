@@ -4,7 +4,7 @@ import { useGazeImport } from '../../hooks/useGazeImport';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useCapabilities, useReviewerCode } from '../../hooks/useWorkspace';
-import type { SavedSectionStatus, StudyDataset } from '../../models';
+import type { AnalysisMeasurementSource, SavedSectionStatus, StudyDataset } from '../../models';
 import {
   buildRunArchive,
   buildRunCreation,
@@ -20,6 +20,8 @@ import { isChild } from '../../services/participants';
 import { formatCount, formatNumber, MISSING_VALUE } from '../../utils/format';
 import {
   APPROVAL_PART_LABELS,
+  MEASUREMENT_SOURCE_LABELS,
+  MEASUREMENT_SOURCE_OPTIONS,
   PRINTED_LANGUAGE_LABELS,
   RUN_CODE_ISSUE_LABELS,
   SAVED_SECTION_STATUS_LABELS,
@@ -29,6 +31,7 @@ import { SaveFeedback } from '../sync/SaveFeedback';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { ChoiceGroup } from '../ui/ChoiceGroup';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
@@ -66,6 +69,8 @@ export function AnalysisRunCard({
   const reviewerCode = useReviewerCode();
   const { save, failure, isBusy, reloadLatest, clearFailure } = useSaveAction();
   const [code, setCode] = useState('');
+  // מקור המדידה נבחר במפורש: אין ברירת מחדל, ואי אפשר לשנות אותו אחרי היצירה.
+  const [newSource, setNewSource] = useState<AnalysisMeasurementSource | ''>('');
   const [codeTouched, setCodeTouched] = useState(false);
   const [selectedRun, setSelectedRun] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -106,12 +111,13 @@ export function AnalysisRunCard({
   const localDecisionCount = Object.keys(gaze.reviews).length;
 
   const createRun = async () => {
-    if (reviewerCode === null || codeIssue !== null) return;
+    if (reviewerCode === null || codeIssue !== null || newSource === '') return;
     setMessage(null);
     const changes = buildRunCreation(
       dataset,
       code,
       {
+        measurementSource: newSource,
         settings: gaze.settings,
         confirmations: gaze.referenceConfirmations,
         sessionSelections: gaze.sessionSelections,
@@ -126,6 +132,7 @@ export function AnalysisRunCard({
     if (outcome.ok) {
       gaze.enterCreatedRun(outcome.createdIds[run.id] ?? run.id);
       setCode('');
+      setNewSource('');
       setCodeTouched(false);
       setMessage(`הריצה ${code} נוצרה, וההגדרות הנוכחיות נשמרו בה.`);
     }
@@ -201,7 +208,7 @@ export function AnalysisRunCard({
                       value={selectedRun}
                       options={[
                         { value: '', label: 'בחירת ריצה' },
-                        ...runs.map((run) => ({ value: run.id, label: run.code })),
+                        ...runs.map((run) => ({ value: run.id, label: `${run.code} · ${MEASUREMENT_SOURCE_LABELS[run.measurementSource]}` })),
                       ]}
                       onChange={setSelectedRun}
                     />
@@ -222,37 +229,46 @@ export function AnalysisRunCard({
               <p className="text-sm text-ink-2">אין עדיין ריצות שמורות במחקר.</p>
             )}
             {canEdit ? (
-              <div className="flex flex-wrap items-end gap-3">
-                <Field
-                  label="קוד ריצה חדשה"
-                  hint="למשל PILOT-2026-12. ההגדרות הנוכחיות נשמרות בה; ההחלטות על מקטעים נשמרות בשמירה הבאה."
-                  error={codeTouched && code !== '' && codeIssue !== null ? RUN_CODE_ISSUE_LABELS[codeIssue] : undefined}
-                  className="w-72"
-                >
-                  {(control) => (
-                    <input
-                      {...control}
-                      dir="ltr"
-                      className={INPUT_CLASS}
-                      value={code}
-                      onChange={(event) => {
-                        setCode(event.target.value);
-                        setCodeTouched(true);
-                        clearFailure();
-                      }}
-                    />
-                  )}
-                </Field>
-                <Button
-                  variant="primary"
-                  icon={<Save size={16} aria-hidden="true" />}
-                  disabled={codeIssue !== null || isBusy || reviewerCode === null}
-                  onClick={() => {
-                    void createRun();
-                  }}
-                >
-                  יצירת ריצה
-                </Button>
+              <div className="space-y-3 border-t border-line pt-4">
+                <ChoiceGroup
+                  legend="מקור המדידה של הריצה החדשה (נבחר פעם אחת ואינו ניתן לשינוי)"
+                  name="new-run-source"
+                  options={MEASUREMENT_SOURCE_OPTIONS}
+                  value={newSource}
+                  onChange={setNewSource}
+                />
+                <div className="flex flex-wrap items-end gap-3">
+                  <Field
+                    label="קוד ריצה חדשה"
+                    hint="למשל PILOT-2026-12. ההגדרות הנוכחיות נשמרות בה; ההחלטות על מקטעים נשמרות בשמירה הבאה."
+                    error={codeTouched && code !== '' && codeIssue !== null ? RUN_CODE_ISSUE_LABELS[codeIssue] : undefined}
+                    className="w-72"
+                  >
+                    {(control) => (
+                      <input
+                        {...control}
+                        dir="ltr"
+                        className={INPUT_CLASS}
+                        value={code}
+                        onChange={(event) => {
+                          setCode(event.target.value);
+                          setCodeTouched(true);
+                          clearFailure();
+                        }}
+                      />
+                    )}
+                  </Field>
+                  <Button
+                    variant="primary"
+                    icon={<Save size={16} aria-hidden="true" />}
+                    disabled={codeIssue !== null || newSource === '' || isBusy || reviewerCode === null}
+                    onClick={() => {
+                      void createRun();
+                    }}
+                  >
+                    יצירת ריצה
+                  </Button>
+                </div>
               </div>
             ) : (
               <p className="text-sm text-ink-2">התפקיד שלך מאפשר צפייה בלבד; יצירה ושמירה של ריצות אינן זמינות.</p>
@@ -263,6 +279,9 @@ export function AnalysisRunCard({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-ink">
                 ריצה פתוחה: <LtrText mono>{activeRun.code}</LtrText>
+                <Badge tone="info" className="ms-2">
+                  מקור המדידה: {MEASUREMENT_SOURCE_LABELS[activeRun.measurementSource]}
+                </Badge>
                 <span className="ms-2 text-xs text-ink-2">
                   עודכנה לאחרונה בידי <LtrText mono>{activeRun.decidedBy}</LtrText>
                 </span>

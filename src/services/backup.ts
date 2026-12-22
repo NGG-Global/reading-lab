@@ -8,6 +8,7 @@ import {
   MAX_POLYGON_VERTICES,
   validateAoiGeometry,
 } from './aoiGeometry';
+import { COORDINATE_CHECKS, isCompleteVerification } from './coordinateVerification';
 import { validateDataset } from './datasetValidation';
 import { isConsistentClassification } from './recordingClassification';
 import {
@@ -38,11 +39,13 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * גרסה 9: גרסאות של הגדרות AOI על תמונות הייחוס (שלב 16) – גיבוב התמונה, מידותיה,
  * הקואורדינטות המדויקות והמנורמלות, ההכרעות בחפיפות והמצב. התמונות אינן נכללות.
  * גרסה 8 משוחזרת בלי הגדרות AOI.
+ * גרסה 10: מקור המדידה של ריצת ניתוח, אימותי קואורדינטות, המקור המקומי של החלטות על
+ * מקטעים והמצבים הקודמים של החלטות שהוחלפו (שלב 18B). ריצות מגרסאות 8–9 הן `pupil_aoi`.
  * קבצים בגרסאות 1–6 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
  * ללא מועד התחלה (`null`), הקלטות עד גרסה 4 ממתינות לסיווג, קידודים עד גרסה 5 בלי
  * השדות החדשים (`null`) ובלי הכרעות H3, ועד גרסה 6 בלי ספריית גירויים – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 9;
+export const BACKUP_SCHEMA_VERSION = 10;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -363,7 +366,7 @@ const timeUnit = z.nullable(z.enum(['ms', 'us', 'ns', 's']));
 const decisionFields = { decidedBy: id, decidedAt: instant };
 const count = z.number().int().min(0);
 
-const analysisRunSchema = z.strictObject({
+const analysisRunFields = {
   id,
   code: analysisCode,
   durationUnit: timeUnit,
@@ -380,7 +383,15 @@ const analysisRunSchema = z.strictObject({
   cdiScoringVerified: z.boolean(),
   ...decisionFields,
   archivedOn: z.nullable(isoDate),
+};
+const analysisRunSchema = z.strictObject({
+  ...analysisRunFields,
+  measurementSource: z.enum(['pupil_aoi', 'local_aoi']),
 });
+/** גרסאות 8–9: לפני בחירת מקור המדידה. כל הריצות התבססו על השיוך של Pupil Cloud. */
+const analysisRunSchemaV9 = z
+  .strictObject(analysisRunFields)
+  .transform((run) => ({ ...run, measurementSource: 'pupil_aoi' as const }));
 
 const analysisSourceFileSchema = z.strictObject({
   id,
@@ -448,8 +459,7 @@ const analysisAoiVersionSchema = z.strictObject({
 });
 
 const categoryTotal = z.strictObject({ ms: z.number().min(0).max(1e13), count });
-const analysisSectionReviewSchema = z
-  .strictObject({
+const analysisSectionReviewFields = {
     id,
     runId: id,
     sectionSha256: sha256,
@@ -525,19 +535,88 @@ const analysisSectionReviewSchema = z
       ]),
     ),
     ...decisionFields,
+};
+
+const localProvenanceSchema = z
+  .strictObject({
+    aoi: z.nullable(
+      z.strictObject({
+        setId: id,
+        versionNumber: z.number().int().min(1).max(9999),
+        geometrySha256: sha256,
+        imageSha256: sha256,
+      }),
+    ),
+    verificationId: z.nullable(id),
+    algorithm: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
+    ignore: categoryTotal,
+    outsideAllAois: categoryTotal,
+  });
+
+type ReviewShape = z.output<ReturnType<typeof z.strictObject<typeof analysisSectionReviewFields>>> & {
+  local: z.output<typeof localProvenanceSchema> | null;
+};
+
+/** ההחלטה עקבית: אישור מפנה לגרסת AOI לפי מקור המדידה, ולדחייה יש נימוק. */
+function isConsistentReview(review: ReviewShape): boolean {
+  if ((review.origin === 'generic') !== (review.groupSha256 === null)) return false;
+  if (review.quarantinedRowCount > review.rowCount) return false;
+  if (review.local !== null && (review.origin !== 'pupil_native' || review.aoiVersionId !== null)) return false;
+  if (review.decision === 'rejected') return review.reason !== null;
+  if (review.reason !== null) return false;
+  if (review.decision === 'withdrawn') return true;
+  if (review.conditionId === null || review.referenceImageId === null) return false;
+  return review.local === null
+    ? review.aoiVersionId !== null
+    : review.local.aoi !== null && review.local.verificationId !== null;
+}
+
+const analysisSectionReviewSchema = z
+  .strictObject({ ...analysisSectionReviewFields, local: z.nullable(localProvenanceSchema) })
+  .refine(isConsistentReview);
+const analysisSectionReviewSchemaV9 = z
+  .strictObject(analysisSectionReviewFields)
+  .transform((review) => ({ ...review, local: null }))
+  .refine(isConsistentReview);
+
+const knownPointResult = z.enum(['match', 'no_points']);
+const analysisCoordinateVerificationSchema = z
+  .strictObject({
+    id,
+    runId: id,
+    groupSha256: sha256,
+    referenceImageId: id,
+    libraryImageSha256: sha256,
+    exportImageSha256: sha256,
+    imageWidthPx: z.number().int().min(1).max(MAX_IMAGE_SIDE_PX),
+    imageHeightPx: z.number().int().min(1).max(MAX_IMAGE_SIDE_PX),
+    dimensionBasis: z.enum(['content', 'confirmed_dimensions']),
+    sourceFormat: z.literal('pupil_reference_image_fixations'),
+    convention: z.literal('top_left_y_down_px'),
+    checks: z.array(z.enum(COORDINATE_CHECKS)).max(COORDINATE_CHECKS.length),
+    knownPoints: z.strictObject({
+      top_left: knownPointResult,
+      top_right: knownPointResult,
+      bottom_left: knownPointResult,
+      bottom_right: knownPointResult,
+    }),
+    ...decisionFields,
+    withdrawnBy: z.nullable(id),
+    withdrawnAt: z.nullable(instant),
   })
-  .refine((review) => (review.origin === 'generic') === (review.groupSha256 === null))
-  .refine((review) => review.quarantinedRowCount <= review.rowCount)
-  .refine((review) =>
-    review.decision === 'approved'
-      ? review.reason === null &&
-        review.conditionId !== null &&
-        review.referenceImageId !== null &&
-        review.aoiVersionId !== null
-      : review.decision === 'rejected'
-        ? review.reason !== null
-        : review.reason === null,
-  );
+  .refine((entry) => isCompleteVerification(entry.checks, entry.knownPoints))
+  .refine((entry) => (entry.dimensionBasis === 'content') === (entry.libraryImageSha256 === entry.exportImageSha256))
+  .refine((entry) => (entry.withdrawnBy === null) === (entry.withdrawnAt === null));
+
+const analysisReviewHistorySchema = z.strictObject({
+  id,
+  runId: id,
+  reviewId: id,
+  reviewVersion: z.number().int().min(1),
+  review: analysisSectionReviewSchema,
+  replacedBy: id,
+  replacedAt: instant,
+});
 
 const analysisSessionChoiceSchema = z.strictObject({
   id,
@@ -638,16 +717,31 @@ const aoiSetSchema = z
           : set.approvedBy !== null && set.supersededBySetId !== null && set.archivedOn === null,
   );
 
-const analysisFields = {
-  analysisRuns: z.array(analysisRunSchema),
+const analysisBaseFields = {
   analysisSourceFiles: z.array(analysisSourceFileSchema),
   analysisLabelAssignments: z.array(analysisLabelAssignmentSchema),
   analysisReferenceConfirmations: z.array(analysisReferenceConfirmationSchema),
   analysisAoiVersions: z.array(analysisAoiVersionSchema),
-  analysisSectionReviews: z.array(analysisSectionReviewSchema),
   analysisSessionChoices: z.array(analysisSessionChoiceSchema),
   analysisExports: z.array(analysisExportSchema),
 };
+const analysisFields = {
+  ...analysisBaseFields,
+  analysisRuns: z.array(analysisRunSchema),
+  analysisCoordinateVerifications: z.array(analysisCoordinateVerificationSchema),
+  analysisSectionReviews: z.array(analysisSectionReviewSchema),
+  analysisReviewHistory: z.array(analysisReviewHistorySchema),
+};
+/** גרסאות 8–9: ריצות ללא מקור מדידה, ללא אימותים וללא היסטוריית החלטות. */
+const analysisFieldsV9 = {
+  ...analysisBaseFields,
+  analysisRuns: z.array(analysisRunSchemaV9),
+  analysisSectionReviews: z.array(analysisSectionReviewSchemaV9),
+};
+
+function withoutLocalMeasurement<T extends object>(dataset: T) {
+  return { ...dataset, analysisCoordinateVerifications: [] as [], analysisReviewHistory: [] as [] };
+}
 
 /** גרסאות 1–8 אינן כוללות הגדרות AOI: בשחזור הרשימה ריקה. */
 function withoutAoiSets<T extends object>(dataset: T) {
@@ -662,6 +756,8 @@ function withoutAnalysis<T extends object>(dataset: T) {
     analysisSourceFiles: [] as [],
     analysisLabelAssignments: [] as [],
     analysisReferenceConfirmations: [] as [],
+    analysisCoordinateVerifications: [] as [],
+    analysisReviewHistory: [] as [],
     analysisAoiVersions: [] as [],
     analysisSectionReviews: [] as [],
     analysisSessionChoices: [] as [],
@@ -702,6 +798,22 @@ const datasetSchema = z.strictObject({
   aoiSets: z.array(aoiSetSchema),
 }) satisfies z.ZodType<StudyDataset, unknown>;
 
+/** גרסה 9: ללא מקור מדידה מקומי. */
+const datasetSchemaV9 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchema),
+    tasks: z.array(linkedTaskSchema),
+    pageTurnCodings: z.array(pageTurnCodingSchema),
+    h3Decisions: z.array(h3DecisionSchema),
+    stimulusEditions: z.array(stimulusEditionSchema),
+    referenceImages: z.array(referenceImageSchema),
+    spreadSegments: z.array(spreadSegmentSchema),
+    ...analysisFieldsV9,
+    aoiSets: z.array(aoiSetSchema),
+  })
+  .transform(withoutLocalMeasurement) satisfies z.ZodType<StudyDataset, unknown>;
+
 /** גרסה 8: ללא הגדרות AOI. */
 const datasetSchemaV8 = z
   .strictObject({
@@ -713,9 +825,9 @@ const datasetSchemaV8 = z
     stimulusEditions: z.array(stimulusEditionSchema),
     referenceImages: z.array(referenceImageSchema),
     spreadSegments: z.array(spreadSegmentSchema),
-    ...analysisFields,
+    ...analysisFieldsV9,
   })
-  .transform(withoutAoiSets) satisfies z.ZodType<StudyDataset, unknown>;
+  .transform((dataset) => withoutLocalMeasurement(withoutAoiSets(dataset))) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 7: ללא סביבת ניתוח. */
 const datasetSchemaV7 = z
@@ -801,6 +913,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV9 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(9),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV9,
 });
 
 const backupSchemaV8 = z.strictObject({
@@ -926,6 +1045,7 @@ export function parseBackup(text: string): BackupParseResult {
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
   const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
     [BACKUP_SCHEMA_VERSION, backupSchema],
+    [9, backupSchemaV9],
     [8, backupSchemaV8],
     [7, backupSchemaV7],
     [6, backupSchemaV6],

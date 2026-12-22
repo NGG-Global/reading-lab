@@ -1,5 +1,6 @@
 import type {
   AnalysisAoiVersion,
+  AnalysisCoordinateVerification,
   AnalysisExportRecord,
   AnalysisReferenceConfirmation,
   AnalysisRun,
@@ -53,6 +54,7 @@ export type RpcEntity =
   | 'analysis_aoi_version'
   | 'analysis_label_assignment'
   | 'analysis_reference_confirmation'
+  | 'analysis_coordinate_verification'
   | 'analysis_section_review'
   | 'analysis_session_choice'
   | 'analysis_export'
@@ -91,6 +93,7 @@ export interface RpcChangeSet {
     analysisAoiVersions: string[];
     analysisLabelAssignments: string[];
     analysisReferenceConfirmations: string[];
+    analysisCoordinateVerifications: string[];
     analysisSectionReviews: string[];
     analysisSessionChoices: string[];
     analysisExports: string[];
@@ -330,6 +333,21 @@ export function buildRpcChangeSet(
     export_image_sha256: record.exportImageSha256,
     decided_by_member_id: decider(record.decidedBy),
   });
+  const analysisCoordinateVerificationValues = (record: AnalysisCoordinateVerification) => ({
+    run_id: ref(record.runId),
+    group_sha256: record.groupSha256,
+    reference_image_id: ref(record.referenceImageId),
+    library_image_sha256: record.libraryImageSha256,
+    export_image_sha256: record.exportImageSha256,
+    image_width_px: record.imageWidthPx,
+    image_height_px: record.imageHeightPx,
+    dimension_basis: record.dimensionBasis,
+    source_format: record.sourceFormat,
+    coordinate_convention: record.convention,
+    check_codes: [...record.checks],
+    known_points: { ...record.knownPoints },
+    decided_by_member_id: decider(record.decidedBy),
+  });
   const analysisSectionReviewValues = (record: AnalysisSectionReview) => ({
     session_id: ref(record.sessionId),
     condition_id: optionalRef(record.conditionId),
@@ -361,6 +379,16 @@ export function buildRpcChangeSet(
     unknown_count: record.totals.unknown.count,
     flag_codes: [...record.flags],
     quarantine_codes: [...record.quarantineReasons],
+    aoi_set_id: optionalRef(record.local?.aoi?.setId ?? null),
+    aoi_set_version: record.local?.aoi?.versionNumber ?? null,
+    aoi_geometry_sha256: record.local?.aoi?.geometrySha256 ?? null,
+    aoi_image_sha256: record.local?.aoi?.imageSha256 ?? null,
+    coordinate_verification_id: optionalRef(record.local?.verificationId ?? null),
+    classification_algorithm: record.local?.algorithm ?? null,
+    ignore_ms: record.local?.ignore.ms ?? null,
+    ignore_count: record.local?.ignore.count ?? null,
+    outside_all_aois_ms: record.local?.outsideAllAois.ms ?? null,
+    outside_all_aois_count: record.local?.outsideAllAois.count ?? null,
     decided_by_member_id: decider(record.decidedBy),
   });
   // מועד הייצוא (`exported_at`) נקבע בשרת. רק גיבובים, ספירות וקודים.
@@ -424,6 +452,7 @@ export function buildRpcChangeSet(
     analysisAoiVersions: [],
     analysisLabelAssignments: [],
     analysisReferenceConfirmations: [],
+    analysisCoordinateVerifications: [],
     analysisSectionReviews: [],
     analysisSessionChoices: [],
     analysisExports: [],
@@ -561,6 +590,7 @@ export function buildRpcChangeSet(
         const values: Record<string, unknown> = analysisRunValues(operation.record);
         if (isCreate) {
           values.code = operation.record.code;
+          values.measurement_source = operation.record.measurementSource;
         } else {
           values.archived = operation.record.archivedOn !== null;
         }
@@ -607,6 +637,15 @@ export function buildRpcChangeSet(
         affected.analysisReferenceConfirmations.push(target.id);
         return { entity: 'analysis_reference_confirmation', ...target, values };
       }
+      case 'analysisCoordinateVerification': {
+        const record = operation.record;
+        // עדכון הוא ביטול בלבד; שאר השדות אינם נשלחים שוב. המועדים נקבעים בשרת.
+        const values: Record<string, unknown> = isCreate
+          ? analysisCoordinateVerificationValues(record)
+          : { withdrawn_by_member_id: record.withdrawnBy === null ? null : decider(record.withdrawnBy) };
+        affected.analysisCoordinateVerifications.push(target.id);
+        return { entity: 'analysis_coordinate_verification', ...target, values };
+      }
       case 'analysisSectionReview': {
         const values: Record<string, unknown> = analysisSectionReviewValues(operation.record);
         if (isCreate) {
@@ -616,6 +655,7 @@ export function buildRpcChangeSet(
           values.origin = operation.record.origin;
           values.group_sha256 = operation.record.groupSha256;
           values.recording_id = ref(operation.record.recordingId);
+          values.measurement_source = operation.record.local === null ? 'pupil_aoi' : 'local_aoi';
         }
         affected.analysisSectionReviews.push(target.id);
         return { entity: 'analysis_section_review', ...target, values };

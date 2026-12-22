@@ -4,6 +4,7 @@ import type {
   AnalysisLabelAssignment,
   AnalysisLabelKind,
   AnalysisLabelValue,
+  AnalysisMeasurementSource,
   AnalysisReferenceConfirmation,
   AnalysisRun,
   AnalysisSectionReview,
@@ -595,6 +596,8 @@ export function countableSavedSections(saved: readonly SavedSection[]): Countabl
 /* ---------- יצירת ריצה ---------- */
 
 export interface LocalAnalysisState {
+  /** נבחר במפורש ביצירת הריצה, ואינו משתנה אחריה. */
+  measurementSource: AnalysisMeasurementSource;
   settings: GazeImportSettings;
   confirmations: Readonly<Record<string, PupilReferenceConfirmation>>;
   sessionSelections: Readonly<Record<string, string>>;
@@ -625,6 +628,7 @@ export function buildRunCreation(
   const run: AnalysisRun = {
     id: createIdAllocator('AR', 3, dataset.analysisRuns.map((entry) => entry.id))(),
     code,
+    measurementSource: local.measurementSource,
     durationUnit: local.settings.durationUnit,
     startUnit: local.settings.startUnit,
     metricsUnit: local.settings.metricsUnit,
@@ -1055,6 +1059,7 @@ export function planRunSave(input: RunSaveInput): RunSavePlan {
       rowCount: section.rowCount,
       quarantinedRowCount: section.quarantinedRowCount,
       totals: structuredClone(section.totals),
+      local: null,
       flags: [...section.flags],
       quarantineReasons: section.quarantineReasons,
       decidedBy,

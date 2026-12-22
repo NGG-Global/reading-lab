@@ -116,6 +116,7 @@ import type {
 } from '../models';
 import type { SupabaseConfigProblem } from './supabaseConfig';
 import type {
+  AnalysisMeasurementSource,
   AnalysisRejectionReason,
   ApprovalPart,
   RunCodeIssue,
@@ -1429,6 +1430,25 @@ export const ANALYSIS_REJECTION_REASON_LABELS: Record<AnalysisRejectionReason, s
   not_in_analysis: 'אינו נכלל בניתוח',
   other: 'אחר',
 };
+
+/** מקור המדידה של ריצת ניתוח (שלב 18B). */
+export const MEASUREMENT_SOURCE_LABELS: Record<AnalysisMeasurementSource, string> = {
+  pupil_aoi: 'AOI של Pupil Cloud',
+  local_aoi: 'AOI מקומי מאושר',
+};
+
+export const MEASUREMENT_SOURCE_OPTIONS: readonly { value: AnalysisMeasurementSource; label: string; hint: string }[] = [
+  {
+    value: 'pupil_aoi',
+    label: MEASUREMENT_SOURCE_LABELS.pupil_aoi,
+    hint: 'הקטגוריה של כל קיבוע נקבעת מתוויות ה-AOI שבייצוא (או ממיפוי הקבצים הכללי) ומהשיוך המפורש שלהן.',
+  },
+  {
+    value: 'local_aoi',
+    label: MEASUREMENT_SOURCE_LABELS.local_aoi,
+    hint: 'הקטגוריה נקבעת מגרסת ה-AOI המאושרת בספריית הגירויים, על הקואורדינטות הממופות של הייצוא. נדרש אימות קואורדינטות לכל תיקיית העשרה.',
+  },
+];
 
 export const SAVED_SECTION_STATUS_LABELS: Record<SavedSectionStatus, string> = {
   verified: 'שמור ואומת מול הקבצים',

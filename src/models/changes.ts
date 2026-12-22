@@ -1,5 +1,6 @@
 import type {
   AnalysisAoiVersion,
+  AnalysisCoordinateVerification,
   AnalysisExportRecord,
   AnalysisLabelAssignment,
   AnalysisReferenceConfirmation,
@@ -51,6 +52,8 @@ export interface DatasetChanges {
   analysisSourceFiles?: AnalysisSourceFile[];
   analysisLabelAssignments?: AnalysisLabelAssignment[];
   analysisReferenceConfirmations?: AnalysisReferenceConfirmation[];
+  /** אימותי קואורדינטות (שלב 18B): נוצרים או מבוטלים, ואינם משתנים. */
+  analysisCoordinateVerifications?: AnalysisCoordinateVerification[];
   /** נוצרות בלבד: גרסת AOI אינה משתנה. */
   analysisAoiVersions?: AnalysisAoiVersion[];
   analysisSectionReviews?: AnalysisSectionReview[];

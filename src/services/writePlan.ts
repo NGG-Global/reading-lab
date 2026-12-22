@@ -24,6 +24,7 @@ const ENTITY_LISTS = [
   ['analysisAoiVersion', 'analysisAoiVersions'],
   ['analysisLabelAssignment', 'analysisLabelAssignments'],
   ['analysisReferenceConfirmation', 'analysisReferenceConfirmations'],
+  ['analysisCoordinateVerification', 'analysisCoordinateVerifications'],
   ['analysisSectionReview', 'analysisSectionReviews'],
   ['analysisSessionChoice', 'analysisSessionChoices'],
   ['analysisExport', 'analysisExports'],
