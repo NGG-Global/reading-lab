@@ -72,13 +72,12 @@ export interface VerificationSubject {
 
 type VerificationFacts = Pick<
   AnalysisCoordinateVerification,
-  keyof VerificationSubject | 'sourceFormat' | 'convention' | 'withdrawnBy' | 'checks' | 'knownPoints'
+  keyof VerificationSubject | 'sourceFormat' | 'convention' | 'checks' | 'knownPoints'
 >;
 
-/** האם אימות תקף לתיקייה ולתמונה כפי שהן כעת. תמונה אחרת או ייצוא אחר דורשים אימות חדש. */
+/** האם אימות פעיל (שלא בוטל) תקף לתיקייה ולתמונה כפי שהן כעת. תמונה אחרת או ייצוא אחר דורשים אימות חדש. */
 export function verificationApplies(entry: VerificationFacts, subject: VerificationSubject): boolean {
   return (
-    entry.withdrawnBy === null &&
     entry.sourceFormat === COORDINATE_SOURCE_FORMAT &&
     entry.convention === COORDINATE_CONVENTION &&
     entry.groupSha256 === subject.groupSha256 &&

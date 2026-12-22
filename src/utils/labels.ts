@@ -16,6 +16,8 @@ import type {
   LocalAoiOutcome,
   LocalAoiSectionBlocker,
   LocalAoiSkip,
+  LocalGazeCategory,
+  LocalUnknownReason,
   PupilFileIssue,
   PupilFileKind,
   PupilGroupIssue,
@@ -1285,6 +1287,14 @@ export const GAZE_SECTION_CONFLICT_LABELS: Record<GazeSectionConflict, string> =
 };
 
 export const GAZE_SECTION_BLOCKER_LABELS: Record<GazeSectionBlocker, string> = {
+  not_native_export: 'מדידה מקומית אפשרית רק בייצוא מקורי של Pupil Cloud',
+  mapper_without_image_coordinates: 'הקואורדינטות אינן בפיקסלים של תמונת הייחוס',
+  no_approved_aoi: 'אין גרסת AOI מאושרת לתמונת הייחוס',
+  aoi_integrity_failed: 'גרסת ה-AOI המאושרת אינה תואמת את תמונת הייחוס',
+  export_image_missing: 'אין בתיקייה תמונת ייחוס',
+  export_image_dimensions_unknown: 'מידות תמונת הייחוס שבייצוא אינן ידועות',
+  dimensions_mismatch: 'מידות התמונה שבייצוא שונות ממידות התמונה שבספרייה',
+  coordinates_not_verified: 'הקואורדינטות של התיקייה טרם אומתו',
   recording_not_found: 'ההקלטה אינה במחקר',
   recording_ambiguous: 'כמה הקלטות במחקר נושאות את המזהה',
   recording_not_classified: 'ההקלטה לא סווגה לתנאי',
@@ -1432,6 +1442,26 @@ export const ANALYSIS_REJECTION_REASON_LABELS: Record<AnalysisRejectionReason, s
 };
 
 /** מקור המדידה של ריצת ניתוח (שלב 18B). */
+/** הקטגוריות של מדידה מקומית (שלב 18B). */
+export const LOCAL_GAZE_CATEGORY_LABELS: Record<LocalGazeCategory, string> = {
+  print: 'טקסט',
+  illustration: 'איור',
+  other_print: 'טקסט בתוך איור',
+  other_page: 'שטח אחר בעמוד',
+  ignore: 'אזור שאינו נספר',
+  outside_all_aois: 'מחוץ לכל אזור',
+  off_book: 'מחוץ לספר',
+  mapping_missing: 'ללא מיפוי',
+  unknown: 'לא ידוע',
+};
+
+export const LOCAL_UNKNOWN_REASON_LABELS: Record<LocalUnknownReason, string> = {
+  outside_image: 'סומן על התמונה, אך המיקום מחוץ לגבולותיה',
+  unresolved_overlap: 'בחפיפה בין אזורים שלא הוכרעה',
+  invalid_coordinates: 'מיקום חסר או לא תקין',
+  not_classified: 'לא סווג: חסר תנאי לסיווג מקומי',
+};
+
 export const MEASUREMENT_SOURCE_LABELS: Record<AnalysisMeasurementSource, string> = {
   pupil_aoi: 'AOI של Pupil Cloud',
   local_aoi: 'AOI מקומי מאושר',

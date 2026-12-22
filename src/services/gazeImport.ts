@@ -1,4 +1,6 @@
 import type {
+  AnalysisLocalProvenance,
+  AnalysisMeasurementSource,
   AoiMetricsField,
   ApprovalPart,
   ChildParticipant,
@@ -6,6 +8,7 @@ import type {
   FixationField,
   FixationQuarantineReason,
   GazeCategory,
+  GazeCoordinateVerification,
   GazeFileIssue,
   GazeFileKind,
   GazeImportSettings,
@@ -16,6 +19,8 @@ import type {
   GazeSectionFlag,
   GazeSectionReview,
   GazeTimeUnit,
+  LocalAoiBasis,
+  LocalUnknownReason,
   OnReferenceAssignment,
   PrintedLanguage,
   PupilLabelAssignment,
@@ -37,6 +42,21 @@ import {
   sectionKeyOf,
   type FixationRecord,
 } from './gazeRecords';
+import {
+  aoiReferenceOf,
+  applicableVerification,
+  classifierOf,
+  classifyLocally,
+  LOCAL_CLASSIFICATION_ALGORITHM,
+  localAoiLabel,
+  localConfigurationDigest,
+  localContextDigest,
+  localDataDigest,
+  localTotalsEqual,
+  resolveLocalSetup,
+  verificationSubjectOf,
+  type LocalFixation,
+} from './localMeasurement';
 import { compareKnownFirst, instantOf } from './pageTurnCoding';
 import {
   changedParts,
@@ -543,6 +563,8 @@ function readFixationRows(
       onBook: category !== null && ON_BOOK_CATEGORIES.has(category),
       // במיפוי הכללי אין עמודת מיקום: אין סיווג מקומי מול AOI.
       referencePoint: null,
+      mapping: null,
+      fundamentalQuarantine: quarantine,
       category,
       quarantine,
     };
@@ -569,6 +591,7 @@ function quarantineRepeatedFixations(records: FixationRecord[]): void {
     for (const record of group) {
       if (record.quarantine === null || record.quarantine === 'label_not_assigned') {
         record.quarantine = reason;
+        record.fundamentalQuarantine = reason;
         record.category = null;
         record.onBook = false;
       }
@@ -627,10 +650,23 @@ export interface GazeReconciliation {
   metricsMs: number | null;
 }
 
+/** פרטי הסיווג המקומי של מקטע, לתצוגה ולקובצי האיכות. */
+export interface LocalSectionDetail {
+  basis: LocalAoiBasis | null;
+  /** האימות התקף כעת. `null` – אין, או שהוא מתייחס לתמונה או לייצוא אחרים. */
+  verification: GazeCoordinateVerification | null;
+  unknownReasons: Partial<Record<LocalUnknownReason, number>>;
+}
+
 export interface GazeSectionSummary {
   key: string;
   logicalKey: string;
   origin: 'mapped' | 'pupil';
+  /** מקור המדידה שלפיו חושבו הסכומים, ההסגר והטביעות (שלב 18B). */
+  measurementSource: AnalysisMeasurementSource;
+  /** מקור `local_aoi`: גרסת ה-AOI, האימות והסכומים הנוספים. `null` במקור `pupil_aoi`. */
+  local: AnalysisLocalProvenance | null;
+  localDetail: LocalSectionDetail | null;
   /** תיקיית ההעשרה של ייצוא מקורי. */
   groupId: string | null;
   groupFolder: string | null;
@@ -732,7 +768,16 @@ export interface PupilImportState {
 
 export const EMPTY_PUPIL_IMPORT: PupilImportState = { groups: [], confirmations: {} };
 
+/** מקור המדידה הפעיל, ואימותי הקואורדינטות לפי מזהה התיקייה (שלב 18B). */
+export interface MeasurementState {
+  source: AnalysisMeasurementSource;
+  verifications: Readonly<Record<string, GazeCoordinateVerification>>;
+}
+
+export const PUPIL_MEASUREMENT: MeasurementState = { source: 'pupil_aoi', verifications: {} };
+
 export interface GazeAnalysis {
+  measurementSource: AnalysisMeasurementSource;
   files: GazeFileSummary[];
   gaps: GazeSettingsGap[];
   /** ערכי תווית ה-AOI בכל הקבצים, עם מספר השורות. */
@@ -768,14 +813,18 @@ function emptyTotals(): Record<GazeCategory, GazeCategoryTotal> {
  * מקטעים חופפים: מקטעים שונים של אותה הקלטה שמיפו לספר אותו מבט – אותו מזהה קיבוע, או
  * קיבועים שחופפים בזמן (בננושניות מדויקות). מקטעים שנדחו אינם נבדקים, וכך דחיית אחד
  * מהם פותרת את החפיפה. שני מקטעים בעלי אותו מפתח לוגי בקבצים שונים מסומנים כהרצה חוזרת
- * ולא נבדקים כאן.
+ * ולא נבדקים כאן. `isUsable` – הקיבוע אינו בהסגר לפי מקור המדידה.
  */
-function findOverlaps(records: readonly FixationRecord[], activeSections: ReadonlySet<string>): Set<string> {
+function findOverlaps(
+  records: readonly FixationRecord[],
+  activeSections: ReadonlySet<string>,
+  isUsable: (record: FixationRecord) => boolean,
+): Set<string> {
   const overlapping = new Set<string>();
   const byRecording = new Map<string, FixationRecord[]>();
   for (const record of records) {
     if (record.sectionKey === null || !activeSections.has(record.sectionKey)) continue;
-    if (record.quarantine !== null || !record.onBook) continue;
+    if (!isUsable(record) || !record.onBook) continue;
     const list = byRecording.get(record.recordingRef) ?? [];
     list.push(record);
     byRecording.set(record.recordingRef, list);
@@ -851,7 +900,8 @@ function sectionBlockers(
   dataset: StudyDataset,
   context: RecordingContext,
   referenceImageId: string | null,
-  aoiVersion: string,
+  /** `null` – הגרסה נקבעת מספריית הגירויים (מקור `local_aoi`) ואינה מוזנת ידנית. */
+  aoiVersion: string | null,
   origin: 'mapped' | 'pupil',
 ): GazeSectionBlocker[] {
   const blockers: GazeSectionBlocker[] = [];
@@ -881,7 +931,7 @@ function sectionBlockers(
       blockers.push('reference_image_not_matching');
     }
   }
-  if (!AOI_VERSION_PATTERN.test(aoiVersion)) blockers.push('aoi_version_missing');
+  if (aoiVersion !== null && !AOI_VERSION_PATTERN.test(aoiVersion)) blockers.push('aoi_version_missing');
   return blockers;
 }
 
@@ -1098,7 +1148,10 @@ export function analyzeGazeImport(
    * (`reviews`) גוברת עליהן: היא שינוי שעדיין לא נשמר.
    */
   persistedReviews?: (key: string) => GazeSectionReview | undefined,
+  /** מקור המדידה. ברירת המחדל – השיוך של Pupil Cloud; המקור לעולם אינו מוחלף מעצמו. */
+  measurement: MeasurementState = PUPIL_MEASUREMENT,
 ): GazeAnalysis {
+  const isLocal = measurement.source === 'local_aoi';
   const dataset = excludeArchived(source);
   const gaps = findSettingsGaps(files, settings);
   const fileSummaries: GazeFileSummary[] = [];
@@ -1180,7 +1233,28 @@ export function analyzeGazeImport(
     shas.add(first.fileSha);
     activeByLogicalKey.set(first.logicalKey, shas);
   }
-  const overlapping = findOverlaps(fixations, activeSections);
+  const overlapping = findOverlaps(fixations, activeSections, (record) =>
+    isLocal ? record.fundamentalQuarantine === null : record.quarantine === null,
+  );
+
+  // התנאים לסיווג מקומי זהים לכל המקטעים של תיקייה, ולכן נבדקים פעם אחת לכל תיקייה.
+    const localGroupOf = (groupId: string) => {
+    const group = groupById.get(groupId);
+    const setup = resolveLocalSetup(
+      dataset,
+      pupilAnalysisById.get(groupId)?.variant ?? null,
+      pupil.confirmations[groupId]?.imageId ?? null,
+      group?.referenceImage ?? null,
+    );
+    const subject = verificationSubjectOf(groupId, setup.image, group?.referenceImage?.sha256 ?? null);
+    return {
+      setup,
+      classifier: classifierOf(setup.set),
+      verification: applicableVerification(measurement.verifications[groupId], subject),
+      exportImageSha256: group?.referenceImage?.sha256 ?? null,
+    };
+  };
+  const localGroups = new Map(isLocal ? pupil.groups.map((group) => [group.id, localGroupOf(group.id)]) : []);
 
   const metricsByKey = new Map<string, MetricsRecord[]>();
   let invalidMetricsRowCount = 0;
@@ -1227,9 +1301,34 @@ export function analyzeGazeImport(
     const referenceImageId =
       first.origin === 'pupil' ? (confirmation?.imageId ?? null) : review.referenceImageId;
 
+    const localGroup = groupId === null ? undefined : localGroups.get(groupId);
+    const localFixations = new Map<FixationRecord, LocalFixation>();
+    const localOf = (record: FixationRecord): LocalFixation => {
+      let local = localFixations.get(record);
+      if (local === undefined) {
+        local = classifyLocally(record, localGroup?.classifier ?? null);
+        localFixations.set(record, local);
+      }
+      return local;
+    };
     const totals = emptyTotals();
+    const localTotals = { ignore: { count: 0, ms: 0 }, outside_all_aois: { count: 0, ms: 0 } };
+    const unknownReasons: Partial<Record<LocalUnknownReason, number>> = {};
     let quarantinedRowCount = 0;
     for (const record of records) {
+      if (isLocal) {
+        const { category, unknownReason } = localOf(record);
+        if (category === null || record.durationMs === null) {
+          quarantinedRowCount += 1;
+          continue;
+        }
+        const total =
+          category === 'ignore' || category === 'outside_all_aois' ? localTotals[category] : totals[category];
+        total.count += 1;
+        total.ms += record.durationMs;
+        if (unknownReason !== null) unknownReasons[unknownReason] = (unknownReasons[unknownReason] ?? 0) + 1;
+        continue;
+      }
       if (record.quarantine !== null || record.category === null || record.durationMs === null) {
         quarantinedRowCount += 1;
         continue;
@@ -1238,15 +1337,38 @@ export function analyzeGazeImport(
       totals[record.category].ms += record.durationMs;
     }
     for (const category of GAZE_CATEGORIES) totals[category].ms = roundMs(totals[category].ms);
+    for (const total of Object.values(localTotals)) total.ms = roundMs(total.ms);
+    const localAoi = localGroup?.setup.approved ?? null;
+    const local: AnalysisLocalProvenance | null = isLocal
+      ? {
+          aoi: localAoi === null ? null : aoiReferenceOf(localAoi),
+          verificationId: localGroup?.verification?.recordId ?? null,
+          algorithm: LOCAL_CLASSIFICATION_ALGORITHM,
+          ignore: localTotals.ignore,
+          outsideAllAois: localTotals.outside_all_aois,
+        }
+      : null;
 
     const conflicts: GazeSectionConflict[] = [];
     if (review.status !== 'rejected') {
       if ((activeByLogicalKey.get(logicalKey)?.size ?? 0) > 1) conflicts.push('repeated_run');
       if (overlapping.has(key)) conflicts.push('overlapping_sections');
-      if ((pupilInfo?.orphanAoiRowCount ?? 0) > 0) conflicts.push('unverified_join');
-      if (pupilInfo?.inconsistentIdentifiers === true) conflicts.push('inconsistent_identifiers');
+      // בעיה בקובץ ה-AOI של Pupil אינה פוסלת מדידה מקומית, שאינה נשענת עליו.
+      if (!isLocal && (pupilInfo?.orphanAoiRowCount ?? 0) > 0) conflicts.push('unverified_join');
+      const inconsistent = isLocal ? pupilInfo?.fixationIdentifiersInconsistent : pupilInfo?.inconsistentIdentifiers;
+      if (inconsistent === true) conflicts.push('inconsistent_identifiers');
     }
-    const blockers = sectionBlockers(dataset, context, referenceImageId, review.aoiVersion, first.origin);
+    const blockers = sectionBlockers(dataset, context, referenceImageId, isLocal ? null : review.aoiVersion, first.origin);
+    if (isLocal) {
+      if (localGroup === undefined) blockers.push('not_native_export');
+      else {
+        for (const blocker of localGroup.setup.blockers) {
+          // השיוך החסר כבר מדווח כ-`reference_association_missing`.
+          if (blocker !== 'reference_not_confirmed') blockers.push(blocker);
+        }
+        if (localGroup.verification === null) blockers.push('coordinates_not_verified');
+      }
+    }
     const flags = sectionFlags(dataset, context, referenceImageId);
     if (quarantinedRowCount > 0) flags.push('rows_quarantined');
     if (totals.unknown.count > 0) flags.push('unknown_gaze');
@@ -1260,12 +1382,13 @@ export function analyzeGazeImport(
         ? reconcile(records, metricsByKey.get(logicalKey), hasMetricsFiles, settings)
         : reconcilePupil(first.recordingRef, pupilAnalysis, settings.pupilLabelAssignments);
     const statuses = [reconciliation.print.status, reconciliation.illustration.status];
-    if (statuses.includes('mismatch')) flags.push('reconciliation_mismatch');
-    if (statuses.some((status) => status === 'missing_in_metrics' || status === 'ambiguous' || status === 'label_not_assigned')) {
+    // קובץ הסיכומים מתאר את ה-AOI של Pupil Cloud, ואינו בודק מדידה מקומית.
+    if (!isLocal && statuses.includes('mismatch')) flags.push('reconciliation_mismatch');
+    if (!isLocal && statuses.some((status) => status === 'missing_in_metrics' || status === 'ambiguous' || status === 'label_not_assigned')) {
       flags.push('reconciliation_incomplete');
     }
 
-    const fingerprint = sectionFingerprint(
+    const pupilFingerprint = () => sectionFingerprint(
       dataset,
       key,
       first.origin,
@@ -1276,10 +1399,22 @@ export function analyzeGazeImport(
       records,
       pupilInfo,
     );
-    const labelSha256s = sectionLabelSha256s(first.origin, records);
+    const labelSha256s = isLocal ? [] : sectionLabelSha256s(first.origin, records);
     const referenceImage =
       referenceImageId === null ? undefined : dataset.referenceImages.find((image) => image.id === referenceImageId);
-    const contextSha256 = contextDigest({
+    const localContextSha256 = localContextDigest({
+      recordingId: context.recording?.id ?? null,
+      sessionId: context.session?.id ?? null,
+      conditionId: context.condition?.id ?? null,
+      printedLanguage: context.condition?.printedLanguage ?? null,
+      childId: context.child?.id ?? null,
+      classificationStatus: context.recording?.classificationStatus ?? null,
+      observedPrintedLanguage: context.recording?.observedPrintedLanguage ?? null,
+      referenceImageId,
+      referenceImageSha256: referenceImage?.sha256 ?? null,
+      verification: localGroup?.verification ?? null,
+    });
+    const contextSha256 = isLocal ? localContextSha256 : contextDigest({
       origin: first.origin,
       recordingId: context.recording?.id ?? null,
       sessionId: context.session?.id ?? null,
@@ -1292,9 +1427,13 @@ export function analyzeGazeImport(
       referenceImageSha256: referenceImage?.sha256 ?? null,
       aoiVersion: review.aoiVersion,
     });
-    const sourceFileShas = pupilInfo?.fileShas ?? [first.fileSha];
-    const configurationSha256 =
-      first.origin === 'pupil'
+    const sourceFileShas =
+      isLocal && localGroup !== undefined
+        ? [first.fileSha, ...(localGroup.exportImageSha256 === null ? [] : [localGroup.exportImageSha256])]
+        : (pupilInfo?.fileShas ?? [first.fileSha]);
+    const configurationSha256 = isLocal
+      ? localConfigurationDigest({ groupSha256: groupId, fileSha256s: sourceFileShas, aoi: local?.aoi ?? null })
+      : first.origin === 'pupil'
         ? pupilConfigurationDigest({
             groupSha256: groupId ?? '',
             fileSha256s: sourceFileShas,
@@ -1309,23 +1448,43 @@ export function analyzeGazeImport(
             aoiAssignmentOf: (sha) => labelAssignmentBySha.get(sha) ?? null,
             onReferenceAssignmentOf: (sha) => onReferenceAssignmentBySha.get(sha) ?? null,
           });
+    // הטביעה של מקטע מקומי היא שלוש הטביעות שלו, ולכן אישור שניתן במקור אחר לעולם אינו תקף.
+    const localDataSha256 = isLocal ? localDataDigest(key, sourceFileShas, records, localOf) : null;
+    const fingerprint =
+      localDataSha256 === null
+        ? pupilFingerprint()
+        : JSON.stringify(['local_aoi', contextSha256, configurationSha256, localDataSha256]);
     const dataSha256 =
-      review.status === 'pending' ? null : dataDigest(first.origin, key, sourceFileShas, records);
+      localDataSha256 ??
+      (review.status === 'pending' ? null : dataDigest(first.origin, key, sourceFileShas, records));
     let outdatedParts: ApprovalPart[] = [];
     let approvalOutdated: boolean;
     if (review.status === 'approved' && review.persisted !== null) {
       outdatedParts = changedParts(review.persisted, { contextSha256, configurationSha256, dataSha256, totals });
+      const savedLocal = review.persisted.local;
+      const sameLocalTotals = savedLocal === null || local === null ? savedLocal === local : localTotalsEqual(savedLocal, local);
+      if (!sameLocalTotals && !outdatedParts.includes('totals')) outdatedParts.push('totals');
       approvalOutdated = outdatedParts.length > 0;
     } else {
       approvalOutdated = review.status === 'approved' && review.approvedFingerprint !== fingerprint;
     }
     const quarantineReasons = [
-      ...new Set(records.flatMap((record) => (record.quarantine === null ? [] : [record.quarantine]))),
+      ...new Set(
+        records.flatMap((record) => {
+          const reason = quarantineReasonOf(measurement.source, record);
+          return reason === null ? [] : [reason];
+        }),
+      ),
     ].sort();
     sections.push({
       key,
       logicalKey,
       origin: first.origin,
+      measurementSource: measurement.source,
+      local,
+      localDetail: isLocal
+        ? { basis: localGroup?.setup.basis ?? null, verification: localGroup?.verification ?? null, unknownReasons }
+        : null,
       groupId,
       groupFolder: group?.folder ?? null,
       fileSha: first.fileSha,
@@ -1349,7 +1508,7 @@ export function analyzeGazeImport(
       review,
       referenceImageId,
       orphanAoiRowCount: pupilInfo?.orphanAoiRowCount ?? 0,
-      aoiVersion: review.aoiVersion,
+      aoiVersion: local === null ? review.aoiVersion : localAoiLabel(local.aoi),
       quarantineReasons,
       fingerprint,
       labelSha256s,
@@ -1382,7 +1541,8 @@ export function analyzeGazeImport(
     });
     const counts = new Map<FixationQuarantineReason, number>();
     for (const record of analysis.records) {
-      if (record.quarantine !== null) counts.set(record.quarantine, (counts.get(record.quarantine) ?? 0) + 1);
+      const reason = quarantineReasonOf(measurement.source, record);
+      if (reason !== null) counts.set(reason, (counts.get(reason) ?? 0) + 1);
     }
     const confirmation = pupil.confirmations[group.id] ?? null;
     const choices = listAllReferenceChoices(dataset);
@@ -1406,6 +1566,7 @@ export function analyzeGazeImport(
   const fixationLogicalKeys = new Set(sections.map((section) => section.logicalKey));
   const { labelValues, onReferenceValues } = collectGazeValues(files, settings);
   return {
+    measurementSource: measurement.source,
     files: fileSummaries,
     gaps,
     labelValues,
@@ -1419,9 +1580,17 @@ export function analyzeGazeImport(
   };
 }
 
+/** סיבת ההסגר של קיבוע לפי מקור המדידה: במדידה מקומית תוויות של Pupil Cloud אינן פוסלות. */
+export function quarantineReasonOf(
+  source: AnalysisMeasurementSource,
+  record: FixationRecord,
+): FixationQuarantineReason | null {
+  return source === 'local_aoi' ? record.fundamentalQuarantine : record.quarantine;
+}
+
 /** שורות הקיבוע שהוכנסו להסגר, לפי סדר הקבצים והשורות. */
 export function listQuarantinedFixations(analysis: GazeAnalysis): FixationRecord[] {
-  return analysis.fixations.filter((record) => record.quarantine !== null);
+  return analysis.fixations.filter((record) => quarantineReasonOf(analysis.measurementSource, record) !== null);
 }
 
 /** ערכי תווית שעדיין לא שויכו לקטגוריה. */

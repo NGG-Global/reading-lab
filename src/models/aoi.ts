@@ -174,6 +174,9 @@ export type LocalAoiOutcome =
 /** קיבוע שלא סווג מקומית: לא מופה אל תמונת הייחוס, או שהמיקום שבקובץ אינו מספר תקין. */
 export type LocalAoiSkip = 'not_mapped' | 'invalid_coordinates';
 
+/** מדוע הקטגוריה המקומית של קיבוע אינה ידועה (שלב 18B). */
+export type LocalUnknownReason = 'outside_image' | 'unresolved_overlap' | 'invalid_coordinates' | 'not_classified';
+
 /** הסיבה שמקטע לא סווג מקומית. */
 export type LocalAoiSectionBlocker =
   | 'not_native_export'

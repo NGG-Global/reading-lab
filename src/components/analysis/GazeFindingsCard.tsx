@@ -1,5 +1,5 @@
 import type { FixationQuarantineReason, GazeSectionConflict } from '../../models';
-import { listQuarantinedFixations, type GazeAnalysis } from '../../services/gazeImport';
+import { listQuarantinedFixations, quarantineReasonOf, type GazeAnalysis } from '../../services/gazeImport';
 import { formatNumber } from '../../utils/format';
 import { FIXATION_QUARANTINE_LABELS } from '../../utils/labels';
 import { Card } from '../ui/Card';
@@ -17,7 +17,8 @@ export function GazeFindingsCard({ analysis }: { analysis: GazeAnalysis }) {
   const quarantined = listQuarantinedFixations(analysis);
   const byReason = new Map<FixationQuarantineReason, number>();
   for (const row of quarantined) {
-    if (row.quarantine !== null) byReason.set(row.quarantine, (byReason.get(row.quarantine) ?? 0) + 1);
+    const reason = quarantineReasonOf(analysis.measurementSource, row);
+    if (reason !== null) byReason.set(reason, (byReason.get(reason) ?? 0) + 1);
   }
   const fileNames = new Map<string, string>(analysis.files.map((file) => [file.sha256, file.displayName]));
   for (const report of analysis.pupilGroups) {
@@ -100,24 +101,27 @@ export function GazeFindingsCard({ analysis }: { analysis: GazeAnalysis }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {quarantined.slice(0, SHOWN_ROWS).map((row) => (
-                  <tr key={`${row.fileSha}-${String(row.line)}`}>
-                    <td className="px-3 py-2">
-                      <LtrText className="whitespace-normal break-all">{fileNames.get(row.fileSha) ?? ''}</LtrText>
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">{formatNumber(row.line)}</td>
-                    <td className="px-3 py-2">
-                      <LtrText mono>{row.recordingRef}</LtrText>
-                    </td>
-                    <td className="px-3 py-2">
-                      <LtrText mono>{row.sectionId}</LtrText>
-                    </td>
-                    <td className="px-3 py-2">
-                      <LtrText mono>{row.fixationId}</LtrText>
-                    </td>
-                    <td className="px-3 py-2">{row.quarantine === null ? '' : FIXATION_QUARANTINE_LABELS[row.quarantine]}</td>
-                  </tr>
-                ))}
+                {quarantined.slice(0, SHOWN_ROWS).map((row) => {
+                  const reason = quarantineReasonOf(analysis.measurementSource, row);
+                  return (
+                    <tr key={`${row.fileSha}-${String(row.line)}`}>
+                      <td className="px-3 py-2">
+                        <LtrText className="whitespace-normal break-all">{fileNames.get(row.fileSha) ?? ''}</LtrText>
+                      </td>
+                      <td className="px-3 py-2 tabular-nums">{formatNumber(row.line)}</td>
+                      <td className="px-3 py-2">
+                        <LtrText mono>{row.recordingRef}</LtrText>
+                      </td>
+                      <td className="px-3 py-2">
+                        <LtrText mono>{row.sectionId}</LtrText>
+                      </td>
+                      <td className="px-3 py-2">
+                        <LtrText mono>{row.fixationId}</LtrText>
+                      </td>
+                      <td className="px-3 py-2">{reason === null ? '' : FIXATION_QUARANTINE_LABELS[reason]}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

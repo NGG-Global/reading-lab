@@ -120,6 +120,7 @@ export function AnalysisRunCard({
         measurementSource: newSource,
         settings: gaze.settings,
         confirmations: gaze.referenceConfirmations,
+        verifications: gaze.coordinateVerifications,
         sessionSelections: gaze.sessionSelections,
         cdiScoringVerified: gaze.cdiScoringVerified,
         groups: gaze.pupilGroups,
@@ -386,6 +387,9 @@ export function AnalysisRunCard({
                     {plan.counts.labels > 0 ? <li>{formatCount(plan.counts.labels, 'שיוך תווית אחד', 'שיוכי תוויות')}</li> : null}
                     {plan.counts.confirmations > 0 ? (
                       <li>{formatCount(plan.counts.confirmations, 'אישור תמונת ייחוס אחד', 'אישורי תמונות ייחוס')}</li>
+                    ) : null}
+                    {plan.counts.verifications > 0 ? (
+                      <li>{formatCount(plan.counts.verifications, 'אימות קואורדינטות אחד', 'אימותי קואורדינטות')}</li>
                     ) : null}
                     {plan.counts.choices > 0 ? <li>{formatCount(plan.counts.choices, 'בחירת מפגש אחת', 'בחירות מפגש')}</li> : null}
                     {plan.counts.approvals > 0 ? <li>{formatCount(plan.counts.approvals, 'אישור מקטע אחד', 'אישורי מקטעים')}</li> : null}

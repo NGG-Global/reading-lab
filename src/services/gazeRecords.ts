@@ -42,7 +42,17 @@ export interface FixationRecord {
    * Image Mapper ורק לקיבוע שמופה; אחרת `null`. אינו משפיע על הקטגוריה של Pupil.
    */
   referencePoint: { x: string; y: string } | null;
-  /** קטגוריית המבט. `null` – לא נקבעה (ראו `quarantine`). */
+  /**
+   * מצב המיפוי של הקיבוע לפי העמודה המתועדת של הייצוא (שלב 18B): על התמונה, מחוצה לה, או
+   * ללא מיפוי. `null` – הערך אינו מוכר, או מיפוי כללי.
+   */
+  mapping: 'on' | 'off' | 'missing' | null;
+  /**
+   * בעיה בקיבוע עצמו (מפתח, משך, זמנים, מיפוי או כפילות), להבדיל מבעיה בתוויות ה-AOI של
+   * Pupil Cloud. פוסלת את הקיבוע בכל מקור מדידה.
+   */
+  fundamentalQuarantine: FixationQuarantineReason | null;
+  /** קטגוריית המבט של מקור `pupil_aoi`. `null` – לא נקבעה (ראו `quarantine`). */
   category: GazeCategory | null;
   quarantine: FixationQuarantineReason | null;
 }

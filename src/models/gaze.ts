@@ -10,7 +10,8 @@
  *   (`docs/pupil-cloud-export-formats.md`). התאמה לייצוא הפיילוט טרם נבדקה.
  */
 
-import type { AnalysisRejectionReason } from './analysisRun';
+import type { AnalysisCoordinateVerification, AnalysisLocalProvenance, AnalysisRejectionReason } from './analysisRun';
+import type { LocalAoiSectionBlocker } from './aoi';
 
 /** סוג קובץ: קובץ המבטים (מקור הזמנים היחיד) או קובץ סיכומי AOI (להשוואה בלבד). */
 export type GazeFileKind = 'fixations' | 'aoi_metrics';
@@ -55,6 +56,9 @@ export type GazeCategory =
   | 'off_book'
   | 'mapping_missing'
   | 'unknown';
+
+/** קטגוריות המבט של מדידה מקומית (שלב 18B): שבע הקטגוריות, ושתיים שקיימות רק בה. */
+export type LocalGazeCategory = GazeCategory | 'ignore' | 'outside_all_aois';
 
 /** שיוך ערך של תווית AOI: קטגוריה, או "כמה תוויות" (הקיבוע מוסגר). */
 export type GazeLabelAssignment = GazeCategory | 'multiple';
@@ -109,6 +113,22 @@ export interface GazeSectionReview {
   persisted: PersistedSectionRef | null;
 }
 
+/**
+ * אימות הקואורדינטות של תיקיית העשרה כפי שהוא משמש בחישוב (שלב 18B): מקומי, או הרשומה
+ * הפעילה של הריצה. אימות שבוטל אינו מגיע לכאן.
+ */
+export interface GazeCoordinateVerification
+  extends Omit<
+    AnalysisCoordinateVerification,
+    'id' | 'runId' | 'decidedBy' | 'decidedAt' | 'withdrawnBy' | 'withdrawnAt'
+  > {
+  verifiedBy: string | null;
+  /** `null` – טרם נשמר בריצה; המועד נקבע במסד הנתונים. */
+  verifiedAt: string | null;
+  /** הרשומה השמורה בריצה. `null` – אימות מקומי שטרם נשמר. */
+  recordId: string | null;
+}
+
 /** ההחלטה השמורה על מקטע, כפי שנדרש לבדיקה שהאישור עדיין תקף. */
 export interface PersistedSectionRef {
   id: string;
@@ -116,6 +136,8 @@ export interface PersistedSectionRef {
   configurationSha256: string;
   dataSha256: string;
   totals: Readonly<Record<GazeCategory, { ms: number; count: number }>>;
+  /** המקור והסכומים הנוספים של החלטה בריצת `local_aoi`. */
+  local: AnalysisLocalProvenance | null;
 }
 
 /** החלק של פרשנות המקטע שהשתנה מאז האישור השמור. */
@@ -161,7 +183,11 @@ export type GazeSectionBlocker =
   | 'reference_image_not_matching'
   | 'aoi_version_missing'
   /** ייצוא מקורי: השיוך של ההעשרה לתמונת ייחוס טרם אושר במפורש. */
-  | 'reference_association_missing';
+  | 'reference_association_missing'
+  /** ריצת `local_aoi`: התנאים לסיווג מקומי אינם מתקיימים. */
+  | Exclude<LocalAoiSectionBlocker, 'reference_not_confirmed'>
+  /** ריצת `local_aoi`: מערכת הצירים של התיקייה טרם אומתה מול תמונת הייחוס. */
+  | 'coordinates_not_verified';
 
 /** ממצא שמוצג לסוקר/ת ואינו מונע ספירה. */
 export type GazeSectionFlag =

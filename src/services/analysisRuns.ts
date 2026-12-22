@@ -1,5 +1,6 @@
 import type {
   AnalysisAoiVersion,
+  AnalysisCoordinateVerification,
   AnalysisExportRecord,
   AnalysisLabelAssignment,
   AnalysisLabelKind,
@@ -16,6 +17,7 @@ import type {
   ApprovalPart,
   DatasetChanges,
   FixationField,
+  GazeCoordinateVerification,
   GazeImportSettings,
   GazeLabelAssignment,
   GazeSectionReview,
@@ -41,6 +43,15 @@ import {
   type GazeSourceFile,
 } from './gazeImport';
 import { createIdAllocator } from './ids';
+import {
+  aoiReferenceOf,
+  applicableVerification,
+  findIntactApprovedSet,
+  localAoiLabel,
+  localConfigurationDigest,
+  localContextDigest,
+  verificationSubjectOf,
+} from './localMeasurement';
 import { isChild } from './participants';
 import type { CountableSection } from './printAttention';
 import { analyzePupilGroup, usableFiles, type PupilExportGroup } from './pupilExport';
@@ -88,6 +99,8 @@ export interface RunRecords {
   sourceFiles: AnalysisSourceFile[];
   labels: AnalysisLabelAssignment[];
   confirmations: AnalysisReferenceConfirmation[];
+  /** כל האימותים של הריצה, כולל אלה שבוטלו. */
+  verifications: AnalysisCoordinateVerification[];
   reviews: AnalysisSectionReview[];
   choices: AnalysisSessionChoice[];
   exports: AnalysisExportRecord[];
@@ -111,6 +124,7 @@ export function runRecordsOf(dataset: StudyDataset, runId: string): RunRecords |
     sourceFiles: own(dataset.analysisSourceFiles),
     labels: own(dataset.analysisLabelAssignments),
     confirmations: own(dataset.analysisReferenceConfirmations),
+    verifications: own(dataset.analysisCoordinateVerifications),
     reviews: own(dataset.analysisSectionReviews),
     choices: own(dataset.analysisSessionChoices),
     exports: own(dataset.analysisExports),
@@ -129,6 +143,72 @@ function labelKey(kind: AnalysisLabelKind, sha: string): string {
 
 function labelIndex(records: RunRecords): Map<string, AnalysisLabelAssignment> {
   return new Map(records.labels.map((entry) => [labelKey(entry.kind, entry.labelSha256), entry]));
+}
+
+/** האימות הפעיל של תיקייה בריצה. מסד הנתונים מאפשר אחד לכל היותר. */
+export function activeVerificationOf(records: RunRecords, groupSha256: string | null): AnalysisCoordinateVerification | null {
+  return (
+    records.verifications.find((entry) => entry.withdrawnBy === null && entry.groupSha256 === groupSha256) ?? null
+  );
+}
+
+function toGazeVerification(record: AnalysisCoordinateVerification): GazeCoordinateVerification {
+  return {
+    groupSha256: record.groupSha256,
+    referenceImageId: record.referenceImageId,
+    libraryImageSha256: record.libraryImageSha256,
+    exportImageSha256: record.exportImageSha256,
+    imageWidthPx: record.imageWidthPx,
+    imageHeightPx: record.imageHeightPx,
+    dimensionBasis: record.dimensionBasis,
+    sourceFormat: record.sourceFormat,
+    convention: record.convention,
+    checks: record.checks,
+    knownPoints: record.knownPoints,
+    verifiedBy: record.decidedBy,
+    verifiedAt: record.decidedAt,
+    recordId: record.id,
+  };
+}
+
+function toVerificationRecord(
+  verification: GazeCoordinateVerification,
+  id: string,
+  runId: string,
+  decidedBy: string,
+  decidedAt: string,
+): AnalysisCoordinateVerification {
+  return {
+    id,
+    runId,
+    groupSha256: verification.groupSha256,
+    referenceImageId: verification.referenceImageId,
+    libraryImageSha256: verification.libraryImageSha256,
+    exportImageSha256: verification.exportImageSha256,
+    imageWidthPx: verification.imageWidthPx,
+    imageHeightPx: verification.imageHeightPx,
+    dimensionBasis: verification.dimensionBasis,
+    sourceFormat: verification.sourceFormat,
+    convention: verification.convention,
+    checks: [...verification.checks],
+    knownPoints: { ...verification.knownPoints },
+    decidedBy,
+    decidedAt,
+    withdrawnBy: null,
+    withdrawnAt: null,
+  };
+}
+
+/** האימות תקף לתיקייה ולשיוך שלה כפי שיישמרו. אימות אחר אינו נשמר. */
+function isSavableVerification(
+  dataset: StudyDataset,
+  verification: GazeCoordinateVerification,
+  imageId: string | null,
+  exportImageSha256: string | null,
+): boolean {
+  const image = dataset.referenceImages.find((entry) => entry.id === imageId) ?? null;
+  const subject = verificationSubjectOf(verification.groupSha256, image, exportImageSha256);
+  return applicableVerification(verification, subject) !== null;
 }
 
 function aoiCodeOf(dataset: StudyDataset, aoiVersionId: string | null): string {
@@ -180,6 +260,8 @@ export interface RunOverrides {
   labels: Partial<Record<AnalysisLabelKind, Record<string, Override<AnalysisLabelValue | null>>>>;
   /** לפי מזהה התיקייה (גיבוב התיקייה). */
   confirmations: Record<string, Override<PupilReferenceConfirmation | null>>;
+  /** אימותי קואורדינטות לפי מזהה התיקייה; `null` – האימות בוטל. */
+  verifications: Record<string, Override<GazeCoordinateVerification | null>>;
   /** לפי מזהה הילד/ה. */
   choices: Record<string, Override<string | null>>;
   /** הבסיס של כל סקירה מקומית, לפי מפתח המקטע. */
@@ -195,6 +277,7 @@ export function createRunOverrides(): RunOverrides {
     cdiScoringVerified: null,
     labels: {},
     confirmations: {},
+    verifications: {},
     choices: {},
     reviews: {},
   };
@@ -204,6 +287,7 @@ export function createRunOverrides(): RunOverrides {
 export interface EffectiveRunState {
   settings: GazeImportSettings;
   confirmations: Record<string, PupilReferenceConfirmation>;
+  verifications: Record<string, GazeCoordinateVerification>;
   sessionSelections: Record<string, string>;
   cdiScoringVerified: boolean;
   /** שדות שממופים בריצה, אך כותרת העמודה שלהם לא נמצאה בקבצים שנבחרו. */
@@ -295,6 +379,14 @@ export function resolveRunState(
     }
   }
 
+  const verifications: Record<string, GazeCoordinateVerification> = {};
+  for (const group of groups) {
+    const override = overrides.verifications[group.id];
+    const active = activeVerificationOf(records, group.id);
+    const value = override !== undefined ? override.value : active === null ? null : toGazeVerification(active);
+    if (value !== null) verifications[group.id] = value;
+  }
+
   const sessionSelections: Record<string, string> = {};
   for (const choice of records.choices) {
     if (choice.sessionId !== null) sessionSelections[choice.childId] = choice.sessionId;
@@ -307,6 +399,7 @@ export function resolveRunState(
   return {
     settings,
     confirmations,
+    verifications,
     sessionSelections,
     cdiScoringVerified: overrides.cdiScoringVerified ?? run.cdiScoringVerified,
     unresolvedFields: [...new Set(unresolved)],
@@ -400,6 +493,21 @@ export function recordConfirmationChange(
   return { ...overrides, confirmations: { ...overrides.confirmations, [groupId]: { value, ...base } } };
 }
 
+export function recordVerificationChange(
+  overrides: RunOverrides,
+  groupId: string,
+  value: GazeCoordinateVerification | null,
+  records: RunRecords,
+  versions: RecordVersions,
+): RunOverrides {
+  const existing = overrides.verifications[groupId];
+  const base =
+    existing === undefined
+      ? baseOf(activeVerificationOf(records, groupId)?.id ?? null, versions)
+      : { baseId: existing.baseId, baseVersion: existing.baseVersion };
+  return { ...overrides, verifications: { ...overrides.verifications, [groupId]: { value, ...base } } };
+}
+
 export function recordChoiceChange(
   overrides: RunOverrides,
   childId: string,
@@ -463,6 +571,7 @@ export function persistedReviewLookup(
         configurationSha256: review.configurationSha256,
         dataSha256: review.dataSha256,
         totals: review.totals,
+        local: review.local,
       },
     };
   };
@@ -519,6 +628,45 @@ function storedConfigurationDigest(records: RunRecords, review: AnalysisSectionR
 }
 
 /**
+ * טביעות ההקשר וההגדרות של החלטה מקומית, בלי הקבצים: האימות הפעיל בריצה, השיוך השמור
+ * וגרסת ה-AOI המאושרת כעת. גרסת AOI חדשה, תמונה אחרת או אימות שבוטל משנים אותן.
+ */
+function storedLocalDigests(
+  dataset: StudyDataset,
+  records: RunRecords,
+  review: AnalysisSectionReview,
+  context: ReturnType<typeof storedContext>,
+): { contextSha256: string; configurationSha256: string } {
+  const image = context.image ?? null;
+  const exportImageSha256 =
+    records.confirmations.find((entry) => entry.groupSha256 === review.groupSha256)?.exportImageSha256 ?? null;
+  const active = activeVerificationOf(records, review.groupSha256);
+  const approved = findIntactApprovedSet(dataset, image);
+  return {
+    contextSha256: localContextDigest({
+      recordingId: context.recording?.id ?? null,
+      sessionId: context.session?.id ?? null,
+      conditionId: context.condition?.id ?? null,
+      printedLanguage: context.condition?.printedLanguage ?? null,
+      childId: context.child?.id ?? null,
+      classificationStatus: context.recording?.classificationStatus ?? null,
+      observedPrintedLanguage: context.recording?.observedPrintedLanguage ?? null,
+      referenceImageId: context.referenceImageId,
+      referenceImageSha256: image?.sha256 ?? null,
+      verification: applicableVerification(
+        active === null ? undefined : toGazeVerification(active),
+        verificationSubjectOf(review.groupSha256, image, exportImageSha256),
+      ),
+    }),
+    configurationSha256: localConfigurationDigest({
+      groupSha256: review.groupSha256,
+      fileSha256s: review.sourceFileSha256s,
+      aoi: approved === null ? null : aoiReferenceOf(approved),
+    }),
+  };
+}
+
+/**
  * בודק כל החלטה שמורה של הריצה. מקטע שהקבצים שלו נטענו ואין לו שינוי מקומי נבדק מול
  * החישוב המלא; אחרת – ההקשר מול מערך הנתונים וההגדרות מול הריצה השמורה, עם הסכומים
  * השמורים. רק `verified` ו-`stored` נספרים.
@@ -548,7 +696,9 @@ export function resolveSavedSections(
 
     const context = storedContext(dataset, records, review);
     const aoiVersion = aoiCodeOf(dataset, review.aoiVersionId);
-    const contextSha256 = contextDigest({
+    const localDigests =
+      review.local === null ? null : storedLocalDigests(dataset, records, review, context);
+    const contextSha256 = localDigests?.contextSha256 ?? contextDigest({
       origin: review.origin === 'pupil_native' ? 'pupil' : 'mapped',
       recordingId: context.recording?.id ?? null,
       sessionId: context.session?.id ?? null,
@@ -563,7 +713,7 @@ export function resolveSavedSections(
     });
     const parts = changedParts(review, {
       contextSha256,
-      configurationSha256: storedConfigurationDigest(records, review),
+      configurationSha256: localDigests?.configurationSha256 ?? storedConfigurationDigest(records, review),
       dataSha256: null,
       totals: null,
     });
@@ -582,7 +732,11 @@ export function resolveSavedSections(
         totals: review.totals,
         sourceFileShas: review.sourceFileSha256s,
         referenceImageId: context.referenceImageId,
-        aoiVersion,
+        aoiVersion: review.local === null ? aoiVersion : localAoiLabel(review.local.aoi),
+        measurementSource: records.run.measurementSource,
+        local: review.local,
+        rowCount: review.rowCount,
+        quarantinedRowCount: review.quarantinedRowCount,
       },
     };
   });
@@ -600,6 +754,7 @@ export interface LocalAnalysisState {
   measurementSource: AnalysisMeasurementSource;
   settings: GazeImportSettings;
   confirmations: Readonly<Record<string, PupilReferenceConfirmation>>;
+  verifications: Readonly<Record<string, GazeCoordinateVerification>>;
   sessionSelections: Readonly<Record<string, string>>;
   cdiScoringVerified: boolean;
   groups: readonly PupilExportGroup[];
@@ -666,6 +821,18 @@ export function buildRunCreation(
       decidedAt,
     }),
   );
+  // אימות נשמר רק בריצת `local_aoi`, ורק אם הוא תקף לשיוך שנשמר איתו.
+  const nextVerification = createIdAllocator('AP', 4, dataset.analysisCoordinateVerifications.map((entry) => entry.id));
+  const verifications =
+    local.measurementSource === 'local_aoi'
+      ? Object.values(local.verifications).flatMap((verification) => {
+          const saved = confirmations.find((entry) => entry.groupSha256 === verification.groupSha256);
+          return saved !== undefined &&
+            isSavableVerification(dataset, verification, saved.referenceImageId, saved.exportImageSha256)
+            ? [toVerificationRecord(verification, nextVerification(), run.id, decidedBy, decidedAt)]
+            : [];
+        })
+      : [];
   const nextChoice = createIdAllocator('AX', 5, dataset.analysisSessionChoices.map((entry) => entry.id));
   const choices = Object.entries(local.sessionSelections).map(
     ([childId, sessionId]): AnalysisSessionChoice => ({
@@ -681,6 +848,7 @@ export function buildRunCreation(
     analysisRuns: [run],
     analysisLabelAssignments: labels,
     analysisReferenceConfirmations: confirmations,
+    analysisCoordinateVerifications: verifications,
     analysisSessionChoices: choices,
   };
 }
@@ -700,6 +868,7 @@ export interface RunSaveCounts {
   settings: number;
   labels: number;
   confirmations: number;
+  verifications: number;
   choices: number;
   approvals: number;
   rejections: number;
@@ -754,6 +923,9 @@ export function findStaleOverrides(
   for (const [groupId, override] of Object.entries(overrides.confirmations)) {
     const current = records.confirmations.find((entry) => entry.groupSha256 === groupId)?.id ?? null;
     if (isStale(override, current, versions)) return true;
+  }
+  for (const [groupId, override] of Object.entries(overrides.verifications)) {
+    if (isStale(override, activeVerificationOf(records, groupId)?.id ?? null, versions)) return true;
   }
   for (const [childId, override] of Object.entries(overrides.choices)) {
     const current = records.choices.find((entry) => entry.childId === childId)?.id ?? null;
@@ -826,6 +998,7 @@ export function planRunSave(input: RunSaveInput): RunSavePlan {
     settings: 0,
     labels: 0,
     confirmations: 0,
+    verifications: 0,
     choices: 0,
     approvals: 0,
     rejections: 0,
@@ -932,6 +1105,45 @@ export function planRunSave(input: RunSaveInput): RunSavePlan {
   if (confirmations.length > 0) changes.analysisReferenceConfirmations = confirmations;
   counts.confirmations = confirmations.length;
 
+  /* אימותי קואורדינטות: אימות אינו משתנה – הקודם מבוטל, והחדש נרשם במקומו. */
+  const isLocal = run.measurementSource === 'local_aoi';
+  const nextVerification = createIdAllocator('AP', 4, dataset.analysisCoordinateVerifications.map((entry) => entry.id));
+  const withdrawnVerifications: AnalysisCoordinateVerification[] = [];
+  const newVerifications: AnalysisCoordinateVerification[] = [];
+  for (const [groupId, override] of isLocal ? Object.entries(overrides.verifications) : []) {
+    const active = activeVerificationOf(records, groupId);
+    if (override.value !== null && override.value.recordId !== null && override.value.recordId === active?.id) continue;
+    const savedConfirmation =
+      confirmations.find((entry) => entry.groupSha256 === groupId) ??
+      records.confirmations.find((entry) => entry.groupSha256 === groupId);
+    const savable =
+      override.value !== null &&
+      isSavableVerification(
+        dataset,
+        override.value,
+        savedConfirmation?.referenceImageId ?? null,
+        savedConfirmation?.exportImageSha256 ?? null,
+      );
+    if (override.value !== null && !savable) continue;
+    if (active !== null) {
+      withdrawnVerifications.push({ ...active, withdrawnBy: researcherCode, withdrawnAt: decidedAt });
+      if (override.baseVersion !== null) expected[active.id] = override.baseVersion;
+    }
+    if (override.value !== null) {
+      newVerifications.push(toVerificationRecord(override.value, nextVerification(), run.id, decidedBy, decidedAt));
+    }
+  }
+  // הביטולים קודמים: לכל תיקייה אימות פעיל אחד לכל היותר, גם בתוך האצווה.
+  const verifications = [...withdrawnVerifications, ...newVerifications];
+  if (verifications.length > 0) changes.analysisCoordinateVerifications = verifications;
+  // החלפה של אימות היא פעולה אחת.
+  counts.verifications = new Set(verifications.map((entry) => entry.groupSha256)).size;
+  const verificationIdOf = (groupId: string | null): string | null =>
+    newVerifications.find((entry) => entry.groupSha256 === groupId)?.id ??
+    (withdrawnVerifications.some((entry) => entry.groupSha256 === groupId)
+      ? null
+      : (activeVerificationOf(records, groupId)?.id ?? null));
+
   /* בחירות מפגש */
   const nextChoice = createIdAllocator('AX', 5, dataset.analysisSessionChoices.map((entry) => entry.id));
   const choices: AnalysisSessionChoice[] = [];
@@ -1026,7 +1238,8 @@ export function planRunSave(input: RunSaveInput): RunSavePlan {
         continue;
       }
     }
-    if (section.dataSha256 === null) {
+    // בריצה מקומית נשמרות החלטות על ייצוא מקורי בלבד; קובץ במיפוי כללי אינו יכול להימדד בה.
+    if (section.dataSha256 === null || (isLocal && section.origin !== 'pupil')) {
       blocked.push({ key, blocker: 'not_countable' });
       continue;
     }
@@ -1048,7 +1261,7 @@ export function planRunSave(input: RunSaveInput): RunSavePlan {
       reason: approved ? null : local.rejectionReason,
       referenceImageId,
       aoiVersionId:
-        approved && referenceImageId !== null && AOI_VERSION_PATTERN.test(section.aoiVersion)
+        !isLocal && approved && referenceImageId !== null && AOI_VERSION_PATTERN.test(section.aoiVersion)
           ? aoiVersionId(referenceImageId, section.aoiVersion)
           : null,
       sourceFileSha256s: [...section.sourceFileShas],
@@ -1059,7 +1272,10 @@ export function planRunSave(input: RunSaveInput): RunSavePlan {
       rowCount: section.rowCount,
       quarantinedRowCount: section.quarantinedRowCount,
       totals: structuredClone(section.totals),
-      local: null,
+      local:
+        section.local === null
+          ? null
+          : { ...structuredClone(section.local), verificationId: verificationIdOf(section.groupId) },
       flags: [...section.flags],
       quarantineReasons: section.quarantineReasons,
       decidedBy,
@@ -1093,7 +1309,7 @@ export function planRunSave(input: RunSaveInput): RunSavePlan {
   counts.aoiVersions = aoiVersions.length;
 
   const empty =
-    counts.settings + counts.labels + counts.confirmations + counts.choices + reviews.length === 0;
+    counts.settings + counts.labels + counts.confirmations + verifications.length + counts.choices + reviews.length === 0;
   changes.expectedVersions = expected;
   return {
     changes,

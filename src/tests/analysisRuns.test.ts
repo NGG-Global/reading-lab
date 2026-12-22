@@ -152,7 +152,7 @@ function createRun(dataset: StudyDataset, code = 'PILOT-1', cdiScoringVerified =
   const changes = buildRunCreation(
     dataset,
     code,
-    { measurementSource: 'pupil_aoi', settings: SETTINGS, confirmations: {}, sessionSelections: {}, cdiScoringVerified, groups: [] },
+    { measurementSource: 'pupil_aoi', settings: SETTINGS, confirmations: {}, verifications: {}, sessionSelections: {}, cdiScoringVerified, groups: [] },
     CTX,
   );
   const run = at(changes.analysisRuns ?? [], 0);
