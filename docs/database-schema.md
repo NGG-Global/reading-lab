@@ -382,6 +382,11 @@ to it.
 
 No original file, folder, recording or enrichment name is stored.
 
+### 30. `research_acquisitions` (migration 0016)
+
+One row per pull from Pupil Cloud: source, recording or enrichment identifier, hash and size
+of the archive, counts, outcome and reason code, member and time. Append only.
+
 ## Cross-study integrity
 
 Every study-owned table has `study_id`, and every relationship between such
@@ -989,6 +994,18 @@ Full description: [`research-file-storage.md`](research-file-storage.md).
   stand-in for the `storage` schema (`supabase/tests/local/supabase-shim.sql`);
   the behaviour of the live policies is checked by hand
   (`acceptance-phase18c.md`).
+
+## Research data acquisition (migration 0016)
+
+- **File kinds** `raw_events`, `raw_blinks`, `raw_saccades` and `scene_timestamps` join the
+  constraints and guards of 0015. No bucket, policy or switch of Storage changes.
+- **`research_acquisitions`** is insert-only for administrators and researchers of an open
+  study, on their own behalf; viewers do not read it. Constraints keep source, counts and
+  outcome consistent. There is no update or delete privilege.
+- The counts are reported by the application. What was stored is proven by
+  `research_files`, not by this table.
+- **Deployment:** not run on the Supabase project (`phase-18d-deployment.md`). No preflight
+  query: every value that was valid before stays valid.
 
 ## Mapping to the TypeScript model
 

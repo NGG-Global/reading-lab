@@ -1252,6 +1252,16 @@ action may also keep a copy in private Storage, when the study's switch is on.
   is derived on screen, never saved, and decides nothing. "Ready for export" means that
   the recording's counted data can enter an analysis file of its hypothesis.
 
+### Data acquisition from Pupil Cloud (Phase 18D)
+
+Flow and rules: [`pupil-cloud-integration.md`](pupil-cloud-integration.md), section 7a. A pull
+adds files to the registry above and one `ResearchAcquisition` to the history; it changes no
+record of `StudyDataset`, no recording status and no approval. For each asset of a recording
+the screen derives two independent states, the source (`CloudAssetState`) and the copy
+(`StoredAssetState`). Cloud checks are kept in memory for the visit only. Raw fixations are in
+scene-camera pixels and are never offered for measurement; only the mapped fixations of an
+enrichment are.
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -1831,6 +1841,13 @@ These points were decided provisionally and should be confirmed:
     for export"; the 50 MB limit and uploads without resumption; and who decides on a
     capacity upgrade and on scene videos.
 
+42. **Data acquisition (Phase 18D).** Whether Pupil Labs permits the enrichment list and
+    export addresses; whether `exclude=scene_video` works on the study's account; whether
+    blinks, saccades and frame times are worth storing before a use exists (today they are
+    preselected, `gaze.csv` is not); how the team keeps names out of event and recording
+    names; whether researchers, and not only administrators, may pull data; and the
+    200 MiB and one-at-a-time limits.
+
 ## מילון נתונים
 
 המילון מתאר את השדות כפי שהם מוגדרים ב-`src/models/`. ערך חסר נשמר תמיד כ-`null`
@@ -2174,3 +2191,14 @@ These points were decided provisionally and should be confirmed:
 | `groupSha256` | גיבוב | כן | זהות תיקיית ההעשרה, כמו בריצות הניתוח. |
 | `fileSha256s` | גיבובים | כן | הקבצים שנשמרו מהייצוא. |
 | `versionNumber`, `replacesEnrichmentId` | מספר, מזהה או `null` | כן | הגרסה והייצוא שהוחלף. |
+
+### משיכה מ-Pupil Cloud – `ResearchAcquisition` (שלב 18D)
+
+| שדה | סוג | חובה | משמעות |
+| --- | --- | ---- | ------ |
+| `source`, `evidence` | קודים | כן | נתוני הקלטה או ייצוא העשרה; כתובת מהמפרט או מדוגמה רשמית בלבד. |
+| `recordingId`, `enrichmentId` | מזהה או `null` | אחד מהם | מה נמשך. שם ההעשרה אינו נשמר. |
+| `archiveSha256`, `archiveBytes` | גיבוב, מספר, או `null` | לא | הארכיון שהגיע. הארכיון עצמו אינו נשמר. |
+| `foundCount`, `storedCount`, `alreadyStoredCount`, `failedCount` | מספרים | כן | קבצים שנבחרו ונמצאו, נשמרו, כבר היו שמורים ונכשלו. |
+| `outcome`, `reasonCode` | קודים | תוצאה: כן | תוצאת המשיכה, וקוד הסיבה כשלא הושלמה. |
+| `acquiredBy`, `acquiredAt` | קוד חוקר/ת, מועד | כן | נקבעים במסד. רשומה אינה נערכת ואינה נמחקת. |
