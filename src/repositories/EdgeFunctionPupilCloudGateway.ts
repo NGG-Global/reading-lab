@@ -1,4 +1,6 @@
 import type {
+  CloudAssetReport,
+  CloudEnrichmentList,
   DiscoveredRecording,
   DiscoveryStopReason,
   PupilCloudFeatures,
@@ -13,9 +15,12 @@ import type {
 import {
   EMPTY_PUPIL_CLOUD_STATUS,
   PupilCloudError,
+  type ArchiveOptions,
   type DiscoveryOptions,
   type PupilCloudGateway,
 } from './PupilCloudGateway';
+import type { ArchiveInvoker } from './archiveTransfer';
+import { parseAcquisitionFailure, parseAssetsBody, parseEnrichmentListBody } from './pupilAcquisitionResponse';
 import {
   interpretConnectionTestResponse,
   type EdgeFunctionResponse,
@@ -33,6 +38,14 @@ export const PUPIL_CONNECTION_TEST_FUNCTION = 'pupil-connection-test';
 export const PUPIL_DISCOVER_FUNCTION = 'pupil-discover-recordings';
 export const PUPIL_SYNC_FUNCTION = 'pupil-sync-recordings';
 export const PUPIL_DIAGNOSTICS_FUNCTION = 'pupil-data-diagnostics';
+export const PUPIL_ASSETS_FUNCTION = 'pupil-recording-assets';
+export const PUPIL_IMPORT_FUNCTION = 'pupil-import-research-data';
+export const PUPIL_ENRICHMENT_FUNCTION = 'pupil-enrichment-import';
+
+/** גבול הארכיון, כמו בשרת (`MAX_ARCHIVE_BYTES`). */
+export const MAX_CLOUD_ARCHIVE_BYTES = 200 * 1024 * 1024;
+
+const refuseArchives: ArchiveInvoker = () => Promise.resolve({ kind: 'network_error' });
 
 /** קריאה לפונקציית Edge Function עם ההתחברות הנוכחית. הגוף – JSON בלבד. */
 export type EdgeFunctionInvoker = (
@@ -41,7 +54,7 @@ export type EdgeFunctionInvoker = (
 ) => Promise<EdgeFunctionResponse>;
 
 /**
- * השער החי: פונה רק לארבע הפונקציות בפרויקט Supabase של המחקר, עם אסימון
+ * השער החי: פונה רק לפונקציות בפרויקט Supabase של המחקר, עם אסימון
  * ההתחברות של המשתמש. הגוף כולל את מזהה המחקר, מיקום בגילוי, או מזהי הקלטות
  * והחלטות שיוך בסנכרון; סביבת העבודה, פרויקט המחקר ואסימון Pupil Cloud מוגדרים
  * בצד השרת בלבד, והשרת קורא מחדש את פרטי ההקלטות לפני כל שמירה.
@@ -53,9 +66,11 @@ export class EdgeFunctionPupilCloudGateway implements PupilCloudGateway {
     discovery: true,
     serverSync: true,
     diagnostics: true,
+    acquisition: true,
   };
   private status: PupilCloudStatus = EMPTY_PUPIL_CLOUD_STATUS;
   private readonly invoke: EdgeFunctionInvoker;
+  private readonly fetchArchive: ArchiveInvoker;
   private readonly studyId: string;
   private readonly now: () => string;
 
@@ -63,8 +78,10 @@ export class EdgeFunctionPupilCloudGateway implements PupilCloudGateway {
     invoke: EdgeFunctionInvoker,
     studyId: string,
     now: () => string = () => new Date().toISOString(),
+    fetchArchive: ArchiveInvoker = refuseArchives,
   ) {
     this.invoke = invoke;
+    this.fetchArchive = fetchArchive;
     this.studyId = studyId;
     this.now = now;
   }
@@ -215,6 +232,53 @@ export class EdgeFunctionPupilCloudGateway implements PupilCloudGateway {
     const parsed = response.kind === 'response' ? parseDiagnosticsBody(response.body) : null;
     if (parsed?.kind === 'report') return parsed.report;
     throw serviceError(response, parsed);
+  }
+
+  async checkRecordingAssets(
+    recordingIds: readonly string[],
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<CloudAssetReport> {
+    const response = await this.call(PUPIL_ASSETS_FUNCTION, { studyId: this.studyId, recordingIds: [...recordingIds] });
+    signal?.throwIfAborted();
+    const parsed = response.kind === 'response' ? parseAssetsBody(response.body, recordingIds) : null;
+    if (parsed?.kind === 'report') return parsed.report;
+    throw serviceError(response, parsed);
+  }
+
+  downloadRecordingData(recordingId: string, options: ArchiveOptions = {}): Promise<Uint8Array> {
+    return this.archive(PUPIL_IMPORT_FUNCTION, { studyId: this.studyId, recordingId }, options);
+  }
+
+  async listEnrichments({ signal }: { signal?: AbortSignal } = {}): Promise<CloudEnrichmentList> {
+    const response = await this.call(PUPIL_ENRICHMENT_FUNCTION, { studyId: this.studyId, action: 'list' });
+    signal?.throwIfAborted();
+    const parsed = response.kind === 'response' ? parseEnrichmentListBody(response.body) : null;
+    if (parsed?.kind === 'list') return parsed.list;
+    throw serviceError(response, parsed);
+  }
+
+  downloadEnrichment(enrichmentId: string, options: ArchiveOptions = {}): Promise<Uint8Array> {
+    return this.archive(PUPIL_ENRICHMENT_FUNCTION, { studyId: this.studyId, action: 'export', enrichmentId }, options);
+  }
+
+  private async archive(
+    name: string,
+    body: Readonly<Record<string, unknown>>,
+    options: ArchiveOptions,
+  ): Promise<Uint8Array> {
+    const transfer = await this.fetchArchive(name, body, { ...options, maxBytes: MAX_CLOUD_ARCHIVE_BYTES });
+    options.signal?.throwIfAborted();
+    switch (transfer.kind) {
+      case 'archive':
+        return transfer.bytes;
+      case 'interrupted':
+        throw new PupilCloudError('unavailable', 'transfer_interrupted');
+      case 'too_large':
+        throw new PupilCloudError('refused', 'file_too_large');
+      case 'network_error':
+      case 'response':
+        throw serviceError(transfer, transfer.kind === 'response' ? parseAcquisitionFailure(transfer.body) : null);
+    }
   }
 
   recordSynchronization(): Promise<void> {

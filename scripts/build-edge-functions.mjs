@@ -23,6 +23,9 @@ export const EDGE_FUNCTIONS = [
   'pupil-discover-recordings',
   'pupil-sync-recordings',
   'pupil-data-diagnostics',
+  'pupil-recording-assets',
+  'pupil-import-research-data',
+  'pupil-enrichment-import',
 ];
 
 const IMPORT_STATEMENT = /^import\s+(?:type\s+)?\{[^}]*\}\s+from\s+'([^']+)';[ \t]*\r?\n/gm;

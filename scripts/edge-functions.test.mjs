@@ -11,11 +11,15 @@ import {
 } from './build-edge-functions.mjs';
 
 /**
- * The one function that may name a file, export or enrichment address (Phase 18A, at the
- * project owner's request). Every other function keeps the Phase 15 rule unchanged.
+ * The functions that may name a file, export or enrichment address: the diagnostic
+ * (Phase 18A) and the acquisition functions (Phase 18D), both at the project owner's
+ * request. Every other function keeps the Phase 15 rule unchanged.
  */
 const DIAGNOSTIC_FUNCTION = 'pupil-data-diagnostics';
-const FUNCTIONS_WITHOUT_FILES = EDGE_FUNCTIONS.filter((name) => name !== DIAGNOSTIC_FUNCTION);
+const ACQUISITION_FUNCTIONS = ['pupil-recording-assets', 'pupil-import-research-data', 'pupil-enrichment-import'];
+const FUNCTIONS_WITHOUT_FILES = EDGE_FUNCTIONS.filter(
+  (name) => name !== DIAGNOSTIC_FUNCTION && !ACQUISITION_FUNCTIONS.includes(name),
+);
 
 describe('Edge Function dashboard bundles', () => {
   it.each(EDGE_FUNCTIONS)('%s: the committed bundle is up to date', (name) => {
@@ -47,12 +51,12 @@ describe('Edge Function dashboard bundles', () => {
     expect([...origins]).toEqual(['https://api.cloud.pupil-labs.com']);
     // The workspace-wide recordings listing is never requested.
     expect(bundle).not.toMatch(/\/recordings\/['`]/);
-    expect(bundle).not.toMatch(/\/recordings\?/);
+    expect(bundle).not.toMatch(/(?<!\/rest\/v1)\/recordings\?/);
     // Nor the project-scoped listing: discovery uses the project's own recording_ids.
     expect(bundle).not.toContain('selectProjectRecordingIds');
   });
 
-  it('exempts exactly one function from the file rule', () => {
+  it('exempts exactly the diagnostic and the acquisition functions from the file rule', () => {
     expect(FUNCTIONS_WITHOUT_FILES).toEqual([
       'pupil-connection-test',
       'pupil-discover-recordings',
@@ -100,6 +104,41 @@ describe('Edge Function dashboard bundles', () => {
       '${project}/enrichments/',
       '${project}/enrichments/${pathId(endpoint.enrichmentId)}/export',
     ]);
+  });
+
+  it.each(ACQUISITION_FUNCTIONS)('%s: only reads, follows no redirect and names no media or download link', (name) => {
+    const bundle = buildBundle(name);
+    expect(bundle.match(/method: '[A-Z]+'/g)?.every((value) => value === "method: 'GET'")).toBe(true);
+    expect(bundle).not.toContain('save_study_changes');
+    expect(bundle).not.toContain('/storage/v1');
+    expect(bundle).not.toContain('postJson(');
+    expect(bundle).not.toMatch(/service_role/i);
+    expect(bundle.match(/redirect: '[a-z]+'/g)?.every((value) => value === "redirect: 'manual'")).toBe(true);
+    expect(bundle).not.toMatch(/\b(download_url|transcoded_url|thumbnail_url|upload_url)\b/);
+    expect(bundle).not.toMatch(/get\('location'\)/i);
+    expect(bundle).not.toMatch(/recordings\.zip|\}\.zip/);
+    expect(bundle).not.toMatch(/\/files\//);
+    // The time series are never requested with the scene video.
+    expect(bundle.match(/raw-data-export\?[^`]*/g)?.every((value) => value.endsWith('&exclude=scene_video'))).toBe(true);
+  });
+
+  it('acquisition: the complete list of its addresses', () => {
+    const source = readFileSync(join(FUNCTIONS_DIR, '_shared', 'acquisitionEndpoints.ts'), 'utf8');
+    expect([...source.matchAll(/return `([^`]+)`;/g)].map((match) => match[1])).toEqual([
+      '${workspace}/recordings/${pathId(endpoint.recordingId)}/files',
+      '${workspace}/recordings/${pathId(endpoint.recordingId)}/events',
+      '${workspace}/recordings:raw-data-export?ids=${pathId(endpoint.recordingId)}&exclude=scene_video',
+      '${project}/enrichments/',
+      '${project}/enrichments/${pathId(endpoint.enrichmentId)}/export',
+    ]);
+  });
+
+  it('acquisition: research data is passed on for a real study only, and enrichments behind the switch', () => {
+    for (const name of ['pupil-import-research-data', 'pupil-enrichment-import']) {
+      expect(buildBundle(name)).toContain('requireResearchData: true');
+      expect(buildBundle(name)).toContain('checkStorageSwitch(');
+    }
+    expect(buildBundle('pupil-enrichment-import')).toContain('if (!isEnrichmentAccessEnabled(deps.env))');
   });
 
   it('pupil-connection-test: contains neither discovery nor synchronisation', () => {

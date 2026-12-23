@@ -8,6 +8,7 @@ import {
   createDemoResearchFileGateway,
   MockPupilCloudGateway,
   type DatabaseServices,
+  type DemoArchives,
   type PupilCloudGateway,
   type ResearchFileGateway,
   type SessionScopedStudyRepository,
@@ -53,6 +54,13 @@ const buildDemoListing: SyntheticListingBuilder = async (dataset) => {
   return buildDemoCloudListing(dataset);
 };
 
+// הארכיונים הסינתטיים של משיכת הנתונים נבנים רק כשמבקשים אותם, מאותה סיבה.
+const DEMO_ARCHIVES: DemoArchives = {
+  recording: async (dataset, cloudId) => (await import('./services/demoArchives')).demoRecordingArchive(dataset, cloudId),
+  enrichments: async (dataset) => (await import('./services/demoArchives')).listDemoEnrichments(dataset),
+  enrichment: async (dataset, id) => (await import('./services/demoArchives')).demoEnrichmentArchive(dataset, id),
+};
+
 // שער אחד לכל מאגר (הדגמה או מחקר), כך שמצבו נשמר לאורך ההפעלה ונמחק איתו.
 const demoGateways = new WeakMap<StudyRepository, PupilCloudGateway>();
 const databaseGateways = new WeakMap<StudyRepository, PupilCloudGateway>();
@@ -67,6 +75,7 @@ function demoPupilCloud(repository: StudyRepository): PupilCloudGateway {
   if (!gateway) {
     gateway = new MockPupilCloudGateway(repository, buildDemoListing, {
       delayMs: DEMO_PUPIL_CLOUD_DELAY_MS,
+      archives: DEMO_ARCHIVES,
     });
     demoGateways.set(repository, gateway);
   }

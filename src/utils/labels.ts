@@ -790,7 +790,7 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
     'סיווג המחקר אינו "נתוני מחקר", ולכן ייבוא הקלטות מ-Pupil Cloud חסום.',
   recording_refused: 'אחת ההקלטות או יותר לא אושרו לשמירה, ולכן דבר לא נשמר בבקשה זו.',
   recording_not_in_project: 'ההקלטה אינה שייכת לפרויקט המחקר שאומת, ולכן לא נבדקה.',
-  recording_unavailable: 'פרטי ההקלטה לא נקראו מ-Pupil Cloud, ולכן האבחון לא בוצע. אין בכך ללמד שאין להקלטה נתונים.',
+  recording_unavailable: 'פרטי ההקלטה לא נקראו מ-Pupil Cloud, ולכן הפעולה לא בוצעה. אין בכך ללמד שאין להקלטה נתונים.',
   metadata_unavailable: 'פרטי אחת ההקלטות או יותר לא נקראו מחדש ב-Pupil Cloud, ולכן דבר לא נשמר.',
   migration_missing: 'מסד הנתונים אינו מעודכן: יש להריץ את מיגרציה 0007 לפני הסנכרון.',
   study_data_unavailable: 'לא ניתן היה לקרוא את נתוני המחקר במסד. אפשר לנסות שוב.',
@@ -799,6 +799,22 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
   save_outcome_unknown:
     'לא התקבל אישור לשמירה, וייתכן שנשמרה. הנתונים נטענים מחדש; סנכרון חוזר בטוח ואינו יוצר כפילויות.',
   listing_changed: 'רשימת ההקלטות בפרויקט השתנתה במהלך הגילוי. יש לחפש שוב.',
+  recording_not_in_study: 'ההקלטה אינה רשומה במחקר, או שהועברה לארכיון, ולכן נתוניה לא נמשכו.',
+  recording_trashed: 'ההקלטה נמצאת בסל המחזור של Pupil Cloud.',
+  recording_not_uploaded: 'העלאת ההקלטה ל-Pupil Cloud לא הושלמה.',
+  recording_processing: 'ההקלטה עדיין בעיבוד ב-Pupil Cloud. אפשר לנסות שוב מאוחר יותר.',
+  recording_processing_failed: 'Pupil Cloud דיווח שעיבוד ההקלטה נכשל. יש לבדוק אותה ב-Pupil Cloud.',
+  storage_disabled: 'השמירה של סוג קבצים זה כבויה במחקר, ולכן הנתונים לא נמשכו.',
+  storage_not_ready: 'מאגר הקבצים טרם הוגדר במסד (מיגרציה 0015).',
+  experimental_disabled:
+    'הגישה הניסיונית להעשרות כבויה בשרת. הכתובות אינן במפרט הרשמי של Pupil Cloud, ולכן רק מנהל/ת יכול/ה להפעיל אותה. אפשר לייבא ייצוא שהורד ידנית.',
+  export_not_ready: 'Pupil Cloud עדיין אינו מוכן לייצא את ההקלטה. אפשר לנסות שוב מאוחר יותר.',
+  address_not_found: 'Pupil Cloud לא מצא את הייצוא: המזהה שגוי, או שהכתובת אינה נתמכת. אין ללמוד מכך שהנתונים חסרים.',
+  access_denied: 'לאסימון שבשרת אין הרשאה לייצוא זה ב-Pupil Cloud.',
+  redirected: 'Pupil Cloud הפנה לכתובת אחרת. מטעמי אבטחה ההפניה לא נפתחה. אפשר לייבא ייצוא שהורד ידנית.',
+  file_too_large: 'הארכיון גדול מ-200MB, ולכן אינו נמשך אוטומטית. אפשר לייבא ייצוא שהורד ידנית.',
+  unexpected_answer: 'Pupil Cloud השיב במבנה שאינו מוכר, ולכן דבר לא נמשך.',
+  transfer_interrupted: 'ההורדה נקטעה לפני שהסתיימה. דבר מההורדה הזו לא נשמר. אפשר לנסות שוב.',
 };
 
 /* ---------- אבחון נתונים (שלב 18A) ---------- */

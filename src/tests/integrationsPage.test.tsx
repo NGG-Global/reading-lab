@@ -220,10 +220,18 @@ describe('integrations page (demo)', () => {
   });
 });
 
+const unusedMethod = (): never => {
+  throw new Error('not used');
+};
+
 /** שער "חי" לבדיקות: מחזיר גילוי ותוצאת סנכרון מדומים. */
 class FakeLiveGateway implements PupilCloudGateway {
+  readonly checkRecordingAssets = unusedMethod;
+  readonly downloadRecordingData = unusedMethod;
+  readonly listEnrichments = unusedMethod;
+  readonly downloadEnrichment = unusedMethod;
   readonly mode = 'live';
-  readonly features = { connectionTest: true, discovery: true, serverSync: true, diagnostics: true };
+  readonly features = { connectionTest: true, discovery: true, serverSync: true, diagnostics: true, acquisition: false };
   status: PupilCloudStatus = { ...EMPTY_PUPIL_CLOUD_STATUS, connection: 'connected' };
   discovery: RecordingDiscovery = liveDiscovery([]);
   failure: PupilCloudError | null = null;

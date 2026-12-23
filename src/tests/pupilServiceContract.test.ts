@@ -1,20 +1,28 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DIAGNOSTIC_CAPABILITIES as SERVER_CAPABILITIES,
   DIAGNOSTIC_EVIDENCE as SERVER_EVIDENCE,
   DIAGNOSTIC_NOTES as SERVER_NOTES,
   DIAGNOSTIC_REASONS,
   DIAGNOSTIC_STATUSES as SERVER_STATUSES,
-  FILE_CATEGORIES,
   handleDataDiagnostics,
 } from '../../supabase/functions/_shared/dataDiagnostics.ts';
+import { FILE_CATEGORIES } from '../../supabase/functions/_shared/fileCategories.ts';
 import { handleDiscoverRecordings } from '../../supabase/functions/_shared/discovery.ts';
 import { SCOPE_FAILURE_REASONS } from '../../supabase/functions/_shared/integrationScope.ts';
 import { RECORDING_ISSUES } from '../../supabase/functions/_shared/recordingReader.ts';
+import { ACQUISITION_REASONS } from '../../supabase/functions/_shared/acquisitionAccess.ts';
+import { acquisitionUrl } from '../../supabase/functions/_shared/acquisitionEndpoints.ts';
+import { handleEnrichmentImport } from '../../supabase/functions/_shared/enrichmentImport.ts';
+import { ASSET_ISSUES as SERVER_ASSET_ISSUES, handleRecordingAssets, MAX_ASSET_RECORDINGS as SERVER_MAX_ASSETS } from '../../supabase/functions/_shared/recordingAssets.ts';
+import { handleRecordingImport } from '../../supabase/functions/_shared/recordingImport.ts';
 import { handleSyncRecordings } from '../../supabase/functions/_shared/synchronization.ts';
 import {
   FakeUpstream,
+  hang,
+  PROJECT_ID,
+  WORKSPACE_ID,
   functionRequest,
   pupilEnvelope,
   pupilError,
@@ -29,6 +37,15 @@ import {
 } from '../../supabase/functions/_tests/fakeUpstream.ts';
 import type { DiscoveryProgress, StudyDataset } from '../models';
 import {
+  ACQUISITION_SERVICE_REASONS,
+  ASSET_ISSUES,
+  createArchiveInvoker,
+  MAX_ASSET_RECORDINGS,
+  parseAssetsBody,
+  parseEnrichmentListBody,
+  PUPIL_ASSETS_FUNCTION,
+  PUPIL_ENRICHMENT_FUNCTION,
+  PUPIL_IMPORT_FUNCTION,
   DIAGNOSTIC_CAPABILITIES,
   DIAGNOSTIC_EVIDENCE,
   DIAGNOSTIC_FILE_CATEGORIES,
@@ -52,6 +69,8 @@ import {
 } from '../services/pupilCloudSync';
 import { runServerSync } from '../services/recordingSyncRun';
 import { toPupilCloudFailure } from '../repositories';
+import { buildStoredZip } from '../services/zipWriter';
+import { readZipDirectory } from '../services/zipArchive';
 import { caregiver, child, conditionsFor, datasetOf, session } from './fixtures';
 
 /*
@@ -127,6 +146,13 @@ beforeEach(() => {
   });
 });
 
+/** תשובות של Pupil Cloud לכתובות המשיכה, לפי הכתובת המלאה. */
+const answers = new Map<string, (init: RequestInit) => Response | Promise<Response>>();
+const fetchFn = async (url: string, init: RequestInit): Promise<Response> => {
+  const recorded = await upstream.fetch(url, init);
+  return answers.get(url)?.(init) ?? recorded;
+};
+
 /** קורא לפונקציה עצמה, כפי ש-`functions.invoke` היה מחזיר את התשובה. */
 const invoke: EdgeFunctionInvoker = async (name, body) => {
   const request = functionRequest(name, { jwt, body });
@@ -145,7 +171,11 @@ const invoke: EdgeFunctionInvoker = async (name, body) => {
           })
         : name === PUPIL_DIAGNOSTICS_FUNCTION
           ? await handleDataDiagnostics(request, common)
-          : new Response(null, { status: 404 });
+          : name === PUPIL_ASSETS_FUNCTION
+            ? await handleRecordingAssets(request, { ...common, fetchFn })
+            : name === PUPIL_ENRICHMENT_FUNCTION
+              ? await handleEnrichmentImport(request, { ...common, fetchFn })
+              : new Response(null, { status: 404 });
   const text = await response.text();
   return { kind: 'response', status: response.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
 };
@@ -217,6 +247,137 @@ describe('data diagnostic through the function', () => {
       reason: 'refused',
       detail: 'recording_not_in_project',
     });
+  });
+});
+
+describe('data acquisition through the functions (Phase 18D)', () => {
+  const target = { workspaceId: WORKSPACE_ID, projectId: PROJECT_ID };
+  const ENRICHMENT = uuid('e', 1);
+  const archive = buildStoredZip([{ path: 'recording/fixations.csv', data: new Uint8Array(3000).fill(65) }]);
+  const timeseriesUrl = acquisitionUrl(target, { kind: 'timeseries_export', recordingId: rid(1) });
+  const enrichmentsUrl = acquisitionUrl(target, { kind: 'enrichment_list' });
+  const zip = () => new Response(archive, { headers: { 'content-length': String(archive.byteLength) } });
+
+  /** אותה קריאת `fetch` כמו בדפדפן, אל ה-handler עצמו במקום אל הרשת. */
+  function liveGateway() {
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const name = url.slice('https://ref.supabase.co/functions/v1/'.length);
+      const request = new Request(url, init);
+      const deps = { env, fetchFn, now: () => NOW, supabaseTimeoutMs: 40, pupilTimeoutMs: 40, openTimeoutMs: 40, totalTimeoutMs: 200 };
+      if (name === PUPIL_IMPORT_FUNCTION) return handleRecordingImport(request, deps);
+      return name === PUPIL_ENRICHMENT_FUNCTION ? handleEnrichmentImport(request, deps) : new Response(null, { status: 404 });
+    });
+    const config = { url: 'https://ref.supabase.co', publishableKey: 'sb_publishable_synthetic' };
+    return new EdgeFunctionPupilCloudGateway(
+      invoke,
+      STUDY_ID,
+      () => NOW.toISOString(),
+      createArchiveInvoker(config, () => Promise.resolve(jwt === '' ? null : jwt)),
+    );
+  }
+
+  beforeEach(() => {
+    answers.clear();
+    env = settingsEnv({ PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED: 'true' });
+    const study = upstream.studies.get(STUDY_ID);
+    if (study) Object.assign(study, { enrichment_storage_enabled: true, eye_tracking_storage_enabled: true });
+    upstream.db.recordings.push({ id: 'r1', study_id: STUDY_ID, pupil_cloud_recording_id: rid(1), archived_at: null });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shares every code list and limit with the functions', () => {
+    expect([...ACQUISITION_SERVICE_REASONS].sort()).toEqual([...new Set([...SCOPE_FAILURE_REASONS, ...ACQUISITION_REASONS])].sort());
+    expect([...ASSET_ISSUES]).toEqual([...SERVER_ASSET_ISSUES]);
+    expect(MAX_ASSET_RECORDINGS).toBe(SERVER_MAX_ASSETS);
+  });
+
+  it('reads what is offered; an unread file list stays unknown', async () => {
+    answers.set(acquisitionUrl(target, { kind: 'recording_files', recordingId: rid(1) }), () =>
+      pupilEnvelope([{ name: 'fixations ps1.raw', size_bytes: 12 }]),
+    );
+    const report = await gateway().checkRecordingAssets([rid(1), rid(2), rid(99)]);
+    expect(report).toMatchObject({ complete: true, enrichmentAccess: true });
+    expect(report.recordings).toMatchObject([
+      { recordingId: rid(1), issue: null, files: [{ category: 'fixations', count: 1, bytes: 12 }], eventCount: null },
+      { recordingId: rid(2), issue: null, files: null },
+      { recordingId: rid(99), issue: 'recording_not_in_project' },
+    ]);
+  });
+
+  it('refuses an answer about other recordings, unknown codes or a partial answer without a reason', () => {
+    const ok = {
+      state: 'ok',
+      reason: null,
+      enrichmentAccess: false,
+      retryAfterSeconds: null,
+      checkedAt: NOW.toISOString(),
+      recordings: [{ recordingId: rid(1), issue: null, processing: null, availability: null, files: null, eventCount: null }],
+    };
+    expect(parseAssetsBody(ok, [rid(1)])?.kind).toBe('report');
+    expect(parseAssetsBody(ok, [rid(2)])).toBeNull();
+    expect(parseAssetsBody({ ...ok, state: 'partial' }, [rid(1)])).toBeNull();
+    expect(parseAssetsBody({ ...ok, recordings: [{ ...ok.recordings[0], issue: 'free text' }] }, [rid(1)])).toBeNull();
+    const list = { state: 'ok', reason: null, total: 1, checkedAt: NOW.toISOString() };
+    const entry = { enrichmentId: ENRICHMENT, name: 'a', reportedType: null, reportedStatus: null };
+    expect(parseEnrichmentListBody({ ...list, enrichments: [entry] })?.kind).toBe('list');
+    expect(parseEnrichmentListBody({ ...list, enrichments: [{ ...entry, reportedStatus: '<b>' }] })).toBeNull();
+    expect(parseEnrichmentListBody({ ...list, enrichments: null })).toBeNull();
+  });
+
+  it('downloads the archive unchanged, with progress', async () => {
+    answers.set(timeseriesUrl, zip);
+    const onProgress = vi.fn();
+    const bytes = await liveGateway().downloadRecordingData(rid(1), { onProgress });
+    expect(bytes).toEqual(archive);
+    expect(readZipDirectory(bytes)).toMatchObject({ ok: true });
+    expect(onProgress).toHaveBeenLastCalledWith({ received: archive.byteLength, total: archive.byteLength });
+  });
+
+  it('reports a refusal, an interrupted transfer, a rate limit and an expired session by code', async () => {
+    const live = liveGateway();
+    await expect(live.downloadRecordingData(rid(2))).rejects.toMatchObject({ reason: 'refused', detail: 'recording_not_in_study' });
+    answers.set(timeseriesUrl, () => pupilError(429, { 'retry-after': '20' }));
+    await expect(live.downloadRecordingData(rid(1))).rejects.toMatchObject({ detail: 'rate_limited', retryAfterSeconds: 20 });
+    answers.set(timeseriesUrl, hang);
+    await expect(live.downloadRecordingData(rid(1))).rejects.toMatchObject({ detail: 'upstream_timeout' });
+    // חצי מהארכיון, ואז ניתוק: אין קובץ חלקי.
+    answers.set(timeseriesUrl, () => {
+      let sent = false;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent) controller.error(new Error('reset'));
+            else controller.enqueue(archive.slice(0, 1500));
+            sent = true;
+          },
+        }),
+      );
+    });
+    await expect(live.downloadRecordingData(rid(1))).rejects.toMatchObject({ detail: 'transfer_interrupted' });
+    jwt = '';
+    await expect(live.downloadRecordingData(rid(1))).rejects.toMatchObject({ reason: 'unauthorized', detail: 'not_authenticated' });
+  });
+
+  it('stops when the download is cancelled', async () => {
+    answers.set(timeseriesUrl, hang);
+    const controller = new AbortController();
+    const download = liveGateway().downloadRecordingData(rid(1), { signal: controller.signal });
+    controller.abort();
+    await expect(download).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('lists and exports enrichments only while the experimental switch is on', async () => {
+    answers.set(enrichmentsUrl, () => pupilEnvelope([{ id: ENRICHMENT, name: 'ספר א' }]));
+    answers.set(acquisitionUrl(target, { kind: 'enrichment_export', enrichmentId: ENRICHMENT }), zip);
+    const live = liveGateway();
+    expect(await live.listEnrichments()).toMatchObject({ total: 1, enrichments: [{ enrichmentId: ENRICHMENT, name: 'ספר א', reportedStatus: null }] });
+    expect(await live.downloadEnrichment(ENRICHMENT)).toEqual(archive);
+    env = settingsEnv();
+    const refusal = { reason: 'not_configured', detail: 'experimental_disabled' };
+    await expect(live.listEnrichments()).rejects.toMatchObject(refusal);
+    await expect(live.downloadEnrichment(ENRICHMENT)).rejects.toMatchObject(refusal);
   });
 });
 

@@ -147,8 +147,16 @@ export class FakeUpstream {
   readonly memberships = new Map<string, { role: Role; status: 'active' | 'suspended' }>();
   readonly studies = new Map<
     string,
-    { id: string; archived_at: string | null; data_origin: 'synthetic' | 'imported' | 'study' }
+    {
+      id: string;
+      archived_at: string | null;
+      data_origin: 'synthetic' | 'imported' | 'study';
+      enrichment_storage_enabled?: boolean;
+      eye_tracking_storage_enabled?: boolean;
+    }
   >();
+  /** The storage columns do not exist: migration 0015 was not run. */
+  storageColumnsMissing = false;
 
   authUser: Responder | null = null;
   membershipQuery: Responder | null = null;
@@ -246,6 +254,9 @@ export class FakeUpstream {
       const studyId = parsed.searchParams.get('id')?.replace(/^eq\./, '') ?? '';
       const membership = this.memberships.get(`${studyId}:${user.id}`);
       const study = this.studies.get(studyId);
+      if (this.storageColumnsMissing && parsed.search.includes('_storage_enabled')) {
+        return json({ code: '42703', message: 'column does not exist' }, 400);
+      }
       return json(study && membership?.status === 'active' ? [study] : []);
     }
     const table = /^\/rest\/v1\/(participants|sessions|recordings)$/.exec(parsed.pathname)?.[1];

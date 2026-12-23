@@ -1,5 +1,6 @@
 import { createClient, FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js';
 import type { SupabaseConfig } from '../utils/supabaseConfig';
+import { createArchiveInvoker } from './archiveTransfer';
 import type { DatabaseServices } from './DatabaseServices';
 import {
   EdgeFunctionPupilCloudGateway,
@@ -71,21 +72,29 @@ export function createSupabaseServices(config: SupabaseConfig): DatabaseServices
     },
   });
 
+  // האסימון נלקח מהזיכרון לכל בקשה ואינו נשמר.
+  const getAccessToken = async (): Promise<string | null> => {
+    const { data } = await client.auth.getSession();
+    return data.session?.access_token ?? null;
+  };
+
   return {
     auth: new SupabaseAuthRepository(client),
     createStudyRepository: (scope, onAccessLost) =>
       new SupabaseStudyRepository(client, scope, onAccessLost),
     // Pupil Cloud דרך Edge Function בלבד; הדפדפן אינו פונה ל-Pupil Cloud ואינו מחזיק אסימון.
     createPupilCloudGateway: (studyId) =>
-      new EdgeFunctionPupilCloudGateway(edgeFunctionInvoker(client), studyId),
+      new EdgeFunctionPupilCloudGateway(
+        edgeFunctionInvoker(client),
+        studyId,
+        undefined,
+        createArchiveInvoker(config, getAccessToken),
+      ),
     createResearchFileGateway: (scope) =>
       new SupabaseResearchFileGateway(
         client,
         scope,
-        createObjectUploader(config, async () => {
-          const { data } = await client.auth.getSession();
-          return data.session?.access_token ?? null;
-        }),
+        createObjectUploader(config, getAccessToken),
       ),
   };
 }
