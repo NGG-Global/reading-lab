@@ -251,7 +251,8 @@ export interface PupilSourceEntry {
   read: () => Promise<PupilEntryRead>;
 }
 
-export type PupilExportSource = 'files' | 'zip' | 'folder';
+/** `stored` – הקבצים הורדו ממאגר הקבצים של המחקר (שלב 18C). */
+export type PupilExportSource = 'files' | 'zip' | 'folder' | 'stored';
 
 /** קובץ בתיקיית העשרה, בזיכרון בלבד. */
 export interface PupilExportFile {
@@ -300,6 +301,10 @@ export interface PupilExportGroup {
   files: PupilExportFile[];
   referenceImage: PupilReferenceImageFile | null;
   issues: PupilGroupIssue[];
+  /** הגיבובים שמהם חושב `id`, ממוינים. נשמרים עם ייצוא שמור כדי לאמת את המזהה בפתיחה. */
+  memberSha256s: string[];
+  /** הקבצים שנבחרו, לקריאה חוזרת של הבתים המקוריים בשמירה למאגר. בזיכרון בלבד. */
+  sources: readonly PupilSourceEntry[];
 }
 
 export interface PupilReadResult {
@@ -468,7 +473,7 @@ export async function readPupilEntries(
       result.hiddenEntryCount += 1;
       continue;
     }
-    const folder = source === 'files' ? '' : folderOf(entry.path);
+    const folder = source === 'files' || source === 'stored' ? '' : folderOf(entry.path);
     const list = byFolder.get(folder) ?? [];
     list.push(entry);
     byFolder.set(folder, list);
@@ -519,9 +524,33 @@ export async function readPupilEntries(
       files,
       referenceImage,
       issues: groupIssuesOf(files, references.length),
+      memberSha256s: shas,
+      sources: list,
     });
   }
   return result;
+}
+
+/** הקבצים שבארכיון. דבר אינו נפרס לפני שהקובץ נקרא. */
+export function pupilZipEntries(
+  bytes: Uint8Array,
+  limits: ZipLimits = DEFAULT_ZIP_LIMITS,
+): { ok: true; entries: PupilSourceEntry[] } | { ok: false; issue: ZipIssue } {
+  const directory = readZipDirectory(bytes, limits);
+  if (!directory.ok) return { ok: false, issue: directory.issue };
+  return {
+    ok: true,
+    entries: directory.entries
+      .filter((entry) => !entry.isDirectory)
+      .map((entry) => ({
+        path: entry.name,
+        size: entry.uncompressedSize,
+        read: async (): Promise<PupilEntryRead> => {
+          const extracted = await extractZipEntry(bytes, entry, limits);
+          return extracted.ok ? { ok: true, data: extracted.data } : { ok: false, issue: extracted.issue };
+        },
+      })),
+  };
 }
 
 /** קורא ייצוא מקובץ ZIP שנקרא לזיכרון. רק הקבצים הנחוצים נפרסים. */
@@ -530,21 +559,11 @@ export async function readPupilZip(
   archiveName: string,
   limits: ZipLimits = DEFAULT_ZIP_LIMITS,
 ): Promise<PupilReadResult> {
-  const directory = readZipDirectory(bytes, limits);
-  if (!directory.ok) {
-    return { groups: [], ignoredFolders: [], hiddenEntryCount: 0, issue: 'archive_rejected', archiveIssue: directory.issue };
+  const archive = pupilZipEntries(bytes, limits);
+  if (!archive.ok) {
+    return { groups: [], ignoredFolders: [], hiddenEntryCount: 0, issue: 'archive_rejected', archiveIssue: archive.issue };
   }
-  const entries: PupilSourceEntry[] = directory.entries
-    .filter((entry) => !entry.isDirectory)
-    .map((entry) => ({
-      path: entry.name,
-      size: entry.uncompressedSize,
-      read: async (): Promise<PupilEntryRead> => {
-        const extracted = await extractZipEntry(bytes, entry, limits);
-        return extracted.ok ? { ok: true, data: extracted.data } : { ok: false, issue: extracted.issue };
-      },
-    }));
-  const result = await readPupilEntries(entries, 'zip', archiveName);
+  const result = await readPupilEntries(archive.entries, 'zip', archiveName);
   const unsupported = result.groups.some((group) => group.files.some((file) => file.issue === 'read_failed'));
   if (unsupported && typeof (globalThis as { DecompressionStream?: unknown }).DecompressionStream === 'undefined') {
     return { ...result, groups: [], issue: 'archive_unsupported_browser' };

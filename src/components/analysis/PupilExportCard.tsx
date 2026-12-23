@@ -35,6 +35,8 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { StoredExportsPanel } from '../files/StoredExportsPanel';
+import { StoreExportPanel } from '../files/StoreExportPanel';
 import { CoordinateStatus } from './CoordinateStatus';
 import { PUPIL_SOURCE_LABELS, pupilGroupName } from './pupilGroupName';
 
@@ -196,7 +198,7 @@ function GroupReport({
               <LtrText className="whitespace-normal break-all">{group.referenceImage.path.split('/').pop() ?? ''}</LtrText>
               <span className="text-xs text-ink-2">
                 {PUPIL_FILE_KIND_LABELS.reference_image} · גיבוב <LtrText mono>{group.referenceImage.sha256.slice(0, 12)}</LtrText>{' '}
-                (התמונה מוחזקת בזיכרון לתצוגה בלבד ואינה נשמרת)
+                (התמונה מוחזקת בזיכרון לתצוגה)
               </span>
             </li>
           )}
@@ -297,6 +299,8 @@ function GroupReport({
         ) : null}
       </div>
 
+      <StoreExportPanel dataset={dataset} group={group} />
+
       <CoordinateStatus dataset={dataset} analysis={gaze} report={report} folder={pupilGroupName(group)} />
 
       {problems.length > 0 || report.quarantineCounts.length > 0 ? (
@@ -322,8 +326,8 @@ function GroupReport({
 
 /**
  * ייבוא של ייצוא העשרה מקורי של Pupil Cloud: קבצים בודדים, כמה קבצים יחד, קובצי ZIP
- * ותיקיות (כמה תיקיות העשרה בבת אחת). הכול נקרא בזיכרון הדפדפן בלבד, ודוח הייבוא מוצג
- * לכל תיקייה. המיפוי הכללי נשאר זמין בכרטיס "קובצי מבט" כחלופה.
+ * ותיקיות (כמה תיקיות העשרה בבת אחת). הקריאה והבדיקה בדפדפן, ודוח הייבוא מוצג
+ * לכל תיקייה; משם אפשר לבחור קבצים לשמירה במאגר, וייצוא שמור נפתח בלי בחירה חוזרת. המיפוי הכללי נשאר זמין בכרטיס "קובצי מבט" כחלופה.
  */
 export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; analysis: GazeAnalysis }) {
   const { addPupilGroups, removePupilGroup } = useGazeImport();
@@ -394,7 +398,7 @@ export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; 
     <Card
       title="ייצוא Pupil Cloud מקורי"
       headingId="pupil-export-heading"
-      description={`הורדת העשרה של Pupil Cloud (Reference Image Mapper ודומיו): קבצים בודדים, כמה קבצים יחד, קובץ ZIP או תיקייה עם כמה תיקיות העשרה. עד ${formatNumber(MAX_PUPIL_CSV_BYTES / (1024 * 1024))}MB לקובץ. הקבצים נקראים בזיכרון הדפדפן בלבד, אינם מועלים ואינם נשמרים.`}
+      description={`הורדת העשרה של Pupil Cloud (Reference Image Mapper ודומיו): קבצים בודדים, כמה קבצים יחד, קובץ ZIP או תיקייה עם כמה תיקיות העשרה. עד ${formatNumber(MAX_PUPIL_CSV_BYTES / (1024 * 1024))}MB לקובץ. הקבצים נקראים ונבדקים בדפדפן. שמירה במאגר המחקר היא פעולה נפרדת, לפי בחירה, כשהיא מופעלת במחקר.`}
     >
       <div className="space-y-4">
         <p className="text-sm leading-relaxed text-ink-2">
@@ -402,6 +406,7 @@ export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; 
           קובצי ה-AOI קובעים את התוויות ומשמשים להשוואה, ולעולם אינם מתווספים לסכום. ההתאמה לייצוא של הפיילוט טרם נבדקה
           על קובץ אמיתי.
         </p>
+        <StoredExportsPanel dataset={dataset} />
         <div className="flex flex-wrap gap-2">
           <label htmlFor={filesId} className={PICKER_CLASS}>
             <FileUp size={16} aria-hidden="true" />
@@ -469,7 +474,7 @@ export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; 
         </div>
         <p className="text-xs leading-relaxed text-ink-2">
           קבצים שנבחרו יחד נחשבים לתיקיית העשרה אחת; בתיקייה או בארכיון כל תת-תיקייה היא העשרה נפרדת. הקבצים{' '}
-          <LtrText mono>gaze.csv</LtrText>, קובצי ההקלטה הגולמיים ומדיה אינם נפתחים, והעמודה{' '}
+          <LtrText mono>gaze.csv</LtrText>, קובצי ההקלטה הגולמיים ומדיה אינם נפתחים בייבוא, והעמודה{' '}
           <LtrText mono>recording name</LtrText> אינה נקראת.
           {canManageLocalData ? ' הייצוא הסינתטי נבנה בקוד מנתוני ההדגמה, במבנה המתועד.' : ''}
         </p>

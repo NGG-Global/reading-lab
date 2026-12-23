@@ -144,7 +144,7 @@ export interface PersistedSectionRef {
 }
 
 /** החלק של פרשנות המקטע שהשתנה מאז האישור השמור. */
-export type ApprovalPart = 'context' | 'configuration' | 'data' | 'totals';
+export type ApprovalPart = 'context' | 'configuration' | 'data' | 'totals' | 'source';
 
 /** סיבה להסגר של שורת קיבוע. השורה המקורית נשמרת כפי שהיא. */
 export type FixationQuarantineReason =

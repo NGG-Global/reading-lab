@@ -676,6 +676,8 @@ export function resolveSavedSections(
   records: RunRecords,
   analysis: GazeAnalysis,
   localReviews: Readonly<Record<string, GazeSectionReview>>,
+  /** תיקיות שהייצוא שלהן הוחלף במאגר הקבצים (שלב 18C). אישור שלהן אינו נספר. */
+  replacedGroups: ReadonlySet<string> = new Set(),
 ): SavedSection[] {
   const dataset = excludeArchived(source);
   const loadedBySha = new Map(analysis.sections.map((section) => [sha256Text(section.key), section]));
@@ -685,6 +687,10 @@ export function resolveSavedSections(
     const base = { review, loaded, locallyChanged };
     if (review.decision === 'rejected') return { ...base, status: 'rejected', outdatedParts: [], countable: null };
     if (review.decision === 'withdrawn') return { ...base, status: 'withdrawn', outdatedParts: [], countable: null };
+
+    if (review.groupSha256 !== null && replacedGroups.has(review.groupSha256)) {
+      return { ...base, status: 'outdated', outdatedParts: ['source'], countable: null };
+    }
 
     if (loaded !== null && !locallyChanged) {
       if (loaded.counted) return { ...base, status: 'verified', outdatedParts: [], countable: loaded };

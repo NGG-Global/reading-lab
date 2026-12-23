@@ -126,6 +126,7 @@ import type {
   ResearchFileUploadStatus,
   ResearchFileValidation,
 } from '../models';
+import type { StorageBlocker } from '../services/pupilStorage';
 import type { SupabaseConfigProblem } from './supabaseConfig';
 import type {
   AnalysisMeasurementSource,
@@ -1529,6 +1530,7 @@ export const APPROVAL_PART_LABELS: Record<ApprovalPart, string> = {
   configuration: 'ההגדרות (יחידות, מיפוי עמודות או שיוך תוויות)',
   data: 'שורות הקיבוע כפי שפורשו',
   totals: 'הסכומים',
+  source: 'קובץ המקור (הייצוא הוחלף בגרסה חדשה במאגר)',
 };
 
 export const SECTION_SAVE_BLOCKER_LABELS: Record<SectionSaveBlocker, string> = {
@@ -1753,4 +1755,19 @@ export const RESEARCH_FILE_FAILURE_LABELS: Record<ResearchFileFailure, string> =
   session_expired: 'ההתחברות הסתיימה. יש להיכנס שוב.',
   cancelled: 'בוטל.',
   failed: 'הפעולה נכשלה. אפשר לנסות שוב.',
+};
+
+/** הסיבה שבגללה קובץ אינו ניתן לשמירה במאגר. */
+export const STORAGE_BLOCKER_LABELS: Record<StorageBlocker, string> = {
+  too_large: 'הקובץ גדול מהמותר (50MB) ולא יישמר.',
+  recordings_missing: 'לא נמצא בקובץ מזהה הקלטה, ולכן אי אפשר לשמור אותו.',
+  unmatched_recording:
+    'בקובץ יש הקלטות שאינן במחקר. יש לסנכרן אותן, או לייצא מ-Pupil Cloud שוב בלעדיהן. הקובץ אינו נשמר חלקית.',
+  ambiguous_recording: 'כמה הקלטות במחקר נושאות את אותו מזהה. יש לתקן זאת לפני השמירה.',
+};
+
+export const OPEN_STORED_PROBLEM_LABELS: Record<'fixations_missing' | 'identity_mismatch' | 'unreadable', string> = {
+  fixations_missing: 'אין במאגר עותק זמין של קובץ הקיבועים. יש לבחור את הקבצים מהמכשיר.',
+  identity_mismatch: 'הקבצים אינם תואמים את המזהה הרשום של הייצוא, ולכן לא נפתחו.',
+  unreadable: 'הקבצים השמורים אינם מזוהים כייצוא העשרה.',
 };

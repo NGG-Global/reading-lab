@@ -27,6 +27,7 @@ import {
   SAVED_SECTION_STATUS_LABELS,
   SECTION_SAVE_BLOCKER_LABELS,
 } from '../../utils/labels';
+import { LoadRunFiles } from '../files/LoadRunFiles';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -51,8 +52,9 @@ const SOURCE_KIND_LABELS = {
 
 /**
  * ריצת הניתוח השמורה (שלב 14): יצירה, פתיחה וחזרה לעבודה, מצב ההחלטות השמורות,
- * שמירת השינויים בפעולה אחת, וביטול אישורים שמורים. הקבצים עצמם אינם נשמרים לעולם:
- * כדי לאמת מחדש את שורות הקיבוע יש לבחור שוב את אותם קבצים, והם מזוהים לפי גיבוב התוכן.
+ * שמירת השינויים בפעולה אחת, וביטול אישורים שמורים. הקבצים עצמם אינם
+ * חלק מהריצה: כדי לאמת מחדש את שורות הקיבוע טוענים אותם ממאגר הקבצים (שלב 18C) או
+ * בוחרים אותם שוב, והם מזוהים לפי גיבוב התוכן.
  */
 export function AnalysisRunCard({
   dataset,
@@ -179,7 +181,7 @@ export function AnalysisRunCard({
     <Card
       title="ריצת ניתוח שמורה"
       headingId="analysis-run-heading"
-      description="ריצה שומרת במחקר את ההחלטות בלבד: גיבובי SHA-256 של הקבצים, מיפוי העמודות ושיוך התוויות (כגיבוב), אישורי תמונות הייחוס, ההחלטות על מקטעים עם הסכומים המאושרים, ובחירות המפגשים. קובצי המבט והסרטונים אינם נשמרים לעולם. כדי לחזור לעבודה – פותחים את הריצה ובוחרים שוב את אותם קבצים; הם מזוהים לפי גיבוב התוכן."
+      description="ריצה שומרת במחקר את ההחלטות בלבד: גיבובי SHA-256 של הקבצים, מיפוי העמודות ושיוך התוויות (כגיבוב), אישורי תמונות הייחוס, ההחלטות על מקטעים עם הסכומים המאושרים, ובחירות המפגשים. קובצי המבט אינם חלק מהריצה. כדי לחזור לעבודה פותחים את הריצה, וטוענים את הקבצים מהמאגר (אם נשמרו בו) או בוחרים אותם שוב במכשיר; הם מזוהים לפי גיבוב התוכן."
     >
       <div className="space-y-4">
         {message !== null ? (
@@ -337,6 +339,7 @@ export function AnalysisRunCard({
               </p>
             </section>
 
+            <LoadRunFiles missing={missing} />
             {missing.length > 0 ? (
               <section aria-labelledby="run-missing-heading" className="space-y-2">
                 <h3 id="run-missing-heading" className="text-sm font-semibold text-ink">

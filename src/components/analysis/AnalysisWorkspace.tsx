@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
 import { useGazeImport } from '../../hooks/useGazeImport';
+import { useResearchFiles } from '../../hooks/useResearchFiles';
 import type { StudyDataset } from '../../models';
 import { assessAnalysis, buildAnalysisExportTables } from '../../services/analysisExports';
 import { countableSavedSections, resolveSavedSections } from '../../services/analysisRuns';
 import { analyzeGazeImport } from '../../services/gazeImport';
 import type { CountableSection } from '../../services/printAttention';
+import { markReplacedSources } from '../../services/pupilStorage';
+import { replacedGroupShas } from '../../services/researchFiles';
 import { AnalysisExportsCard } from './AnalysisExportsCard';
 import { AnalysisRunCard } from './AnalysisRunCard';
 import { GazeFilesCard } from './GazeFilesCard';
@@ -39,6 +42,8 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
     measurementSource,
     coordinateVerifications,
   } = useGazeImport();
+  const { snapshot } = useResearchFiles();
+  const replaced = useMemo(() => replacedGroupShas(snapshot), [snapshot]);
   const measurement = useMemo(
     () => ({ source: measurementSource, verifications: coordinateVerifications }),
     [measurementSource, coordinateVerifications],
@@ -48,12 +53,16 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
     [pupilGroups, referenceConfirmations],
   );
   const analysis = useMemo(
-    () => analyzeGazeImport(dataset, files, settings, reviews, pupil, persistedReviews, measurement),
-    [dataset, files, settings, reviews, pupil, persistedReviews, measurement],
+    () =>
+      markReplacedSources(
+        analyzeGazeImport(dataset, files, settings, reviews, pupil, persistedReviews, measurement),
+        replaced,
+      ),
+    [dataset, files, settings, reviews, pupil, persistedReviews, measurement, replaced],
   );
   const saved = useMemo(
-    () => (runRecords === null ? null : resolveSavedSections(dataset, runRecords, analysis, reviews)),
-    [dataset, runRecords, analysis, reviews],
+    () => (runRecords === null ? null : resolveSavedSections(dataset, runRecords, analysis, reviews, replaced)),
+    [dataset, runRecords, analysis, reviews, replaced],
   );
   const savedByKey = useMemo(
     () =>
