@@ -261,7 +261,8 @@ inspection view, migration 0014 (`measurement_source`,
 `analysis_coordinate_verifications`, `analysis_section_review_history`),
 backup version 10, provenance columns in the metadata exports and manifest
 version 2. It was developed on synthetic data, mocks and a local PostgreSQL
-only: 0014 has not been run on the Supabase project and **the coordinate origin
+only; the project owner reported on 23 December 2026 that 0014 was applied and
+verified on the Supabase project. **The coordinate origin
 has not been verified on a genuine export, so local values must not be used
 scientifically before `docs/acceptance-phase18b.md`, part 3, passes**. Read
 `docs/data-model.md` ("Local AOIs as the measurement source") and
@@ -1852,9 +1853,15 @@ against a live account (`docs/phase-18a-deployment.md`; acceptance checklist
 `docs/acceptance-phase18a.md`). Phase 18B added the measurement source and
 migration 0014, built on synthetic data, mocks and a local PostgreSQL only
 (`docs/phase-18b-deployment.md`; acceptance checklist
-`docs/acceptance-phase18b.md`). 0014 has not been run on the Supabase project. A
-configured build of Phase 18B cannot load the study before 0014 has run, and an
-older build cannot create runs or save section decisions after it. The current
+`docs/acceptance-phase18b.md`). A configured build of
+Phase 18B cannot load the study before 0014 has run, and an older build cannot
+create runs or save section decisions after it. On 23 December 2026 the project
+owner reported that 0014 was applied and verified on the Supabase project and
+instructed merging Phase 18B into `main`; it was merged and published the same
+day. The individual results of the verification queries and of `rls-tests.sql`
+on the project were not reported, and the manual acceptance checklist of Phase
+18B, including the coordinate validation on a genuine export (part 3), has not
+been reported as completed. The current
 `rls-tests.sql` assumes all fourteen migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file

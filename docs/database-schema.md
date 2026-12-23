@@ -86,7 +86,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
   and the local provenance columns of `analysis_section_reviews`. Existing runs
   and decisions are marked `pupil_aoi`; no other stored value changes and no
   preflight query is needed. Built and tested on synthetic data and a local
-  PostgreSQL only; **not yet run on the Supabase project**.
+  PostgreSQL only; the project owner reported that it was applied and verified
+  on the Supabase project (reported on 23 December 2026).
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -946,8 +947,10 @@ create unique index recordings_pupil_cloud_recording_unique
   `analysis_section_review_history` by a trigger; the table is append only.
 - **Not stored:** fixation rows, coordinates, images, file names, paths or free
   text.
-- **Deployment:** [`phase-18b-deployment.md`](phase-18b-deployment.md). A
-  configured Phase 18B frontend cannot load the study before 0014 has run.
+- **Deployment:** the project owner reported on 23 December 2026 that 0014 was
+  applied and verified on the Supabase project; the individual results of the
+  verification queries and of the tests there were not reported
+  ([`phase-18b-deployment.md`](phase-18b-deployment.md)). A configured Phase 18B frontend cannot load the study before 0014 has run.
 - Tests: `rls-tests.sql` 1800–1852.
 
 ## Mapping to the TypeScript model
