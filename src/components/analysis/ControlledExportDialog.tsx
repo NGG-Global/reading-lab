@@ -90,6 +90,10 @@ export function ControlledExportDialog({
     const now = new Date();
     const manifest = buildManifest({
       runCode: scope.run.code,
+      measurementSource: scope.run.measurementSource,
+      verifications: dataset.analysisCoordinateVerifications.filter(
+        (entry) => entry.runId === scope.run.id && entry.withdrawnAt === null,
+      ),
       stateSha256,
       workspace: workspace.kind,
       asOf: toIsoDate(now),

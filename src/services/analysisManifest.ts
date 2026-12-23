@@ -1,8 +1,10 @@
 import type {
+  AnalysisCoordinateVerification,
   AnalysisExportFile,
   AnalysisExportFileName,
   AnalysisExportRecord,
   AnalysisExportWarning,
+  AnalysisMeasurementSource,
   DatasetChanges,
   StudyDataset,
 } from '../models';
@@ -76,7 +78,7 @@ export interface AnalysisStateInput {
 export function analysisStateSha256(input: AnalysisStateInput): string {
   return sha256Text(
     JSON.stringify([
-      'analysis-state-1',
+      'analysis-state-2',
       ANALYSIS_SPEC_VERSION,
       input.runCode,
       input.files.map((file) => [file.filename, fileSha256(file.content)]),
@@ -90,6 +92,9 @@ export function analysisStateSha256(input: AnalysisStateInput): string {
           section.sourceFileShas,
           section.referenceImageId,
           section.aoiVersion,
+          section.measurementSource,
+          section.local?.aoi?.geometrySha256 ?? null,
+          section.local?.algorithm ?? null,
         ])
         .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
       Object.entries(input.sessionSelections).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -105,6 +110,9 @@ export function analysisVersionLabel(runCode: string | null, stateSha256: string
 
 export interface ManifestInput {
   runCode: string | null;
+  measurementSource: AnalysisMeasurementSource;
+  /** אימותי הקואורדינטות הפעילים של הריצה (שלב 18B). ריק במקור `pupil_aoi`. */
+  verifications: readonly AnalysisCoordinateVerification[];
   stateSha256: string;
   workspace: 'demo' | 'database';
   asOf: string;
@@ -115,6 +123,21 @@ export interface ManifestInput {
   storedSectionCount: number;
   warnings: readonly AnalysisExportWarning[];
   referenceCodes: readonly string[];
+}
+
+/** גרסאות ה-AOI המקומיות של המקטעים שנספרו: תמונה, מספר גרסה וגיבוב הגאומטריה. */
+function localDefinitions(sections: readonly CountableSection[]) {
+  const definitions = new Map<string, { image_sha256: string; version: number; geometry_sha256: string }>();
+  for (const section of sections) {
+    const aoi = section.local?.aoi;
+    if (aoi == null) continue;
+    definitions.set(`${aoi.imageSha256}|${aoi.geometrySha256}|${String(aoi.versionNumber)}`, {
+      image_sha256: aoi.imageSha256,
+      version: aoi.versionNumber,
+      geometry_sha256: aoi.geometrySha256,
+    });
+  }
+  return [...definitions.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, value]) => value);
 }
 
 /**
@@ -130,13 +153,32 @@ export function buildManifest(input: ManifestInput): ExportFile {
   const counted = input.sections.filter((section) => section.counted);
   const manifest = {
     format: 'daniel-test-analysis-manifest',
-    manifest_version: 1,
+    manifest_version: 2,
     spec_version: ANALYSIS_SPEC_VERSION,
     analysis_run: input.runCode,
     analysis_state_sha256: input.stateSha256,
     analysis_version: analysisVersionLabel(input.runCode, input.stateSha256),
     workspace: input.workspace,
     as_of: input.asOf,
+    measurement: {
+      source: input.measurementSource,
+      classification_algorithms: [...new Set(counted.flatMap((section) => section.local?.algorithm ?? []))].sort(),
+      aoi_definitions: localDefinitions(counted),
+      // רק אימותים שמקטע שנספר נשען עליהם. בלי זהות המאמת/ת ומועד: אלה נשמרים בריצה בלבד.
+      coordinate_verifications: input.verifications
+        .filter((entry) => counted.some((section) => section.local?.verificationId === entry.id))
+        .map((entry) => ({
+          enrichment_sha256: entry.groupSha256,
+          source_format: entry.sourceFormat,
+          coordinate_convention: entry.convention,
+          export_image_sha256: entry.exportImageSha256,
+          library_image_sha256: entry.libraryImageSha256,
+          image_width_px: entry.imageWidthPx,
+          image_height_px: entry.imageHeightPx,
+          dimension_basis: entry.dimensionBasis,
+        }))
+        .sort((a, b) => (a.enrichment_sha256 < b.enrichment_sha256 ? -1 : 1)),
+    },
     statistics: 'none: no inferential test was run; the files are prepared for JASP',
     participant_identifier:
       'participant_id is the participant code exactly as stored (text; leading zeros and letter suffixes are significant); analysis_id is P_ followed by participant_id',

@@ -1154,11 +1154,71 @@ of a slot in the edition card).
   the card warns that these sections do not enter the analysis files.
   `independent` is the local ratio that also includes fixations quarantined
   only by their Pupil labels (`label_not_assigned`, `ambiguous_assignment`); it
-  is shown and never counted. Making the local classification the counted
-  source is a Phase 18B decision
-  ([`phase-18a-findings.md`](phase-18a-findings.md), sections 6 and 8).
+  is shown and never counted in a `pupil_aoi` run. The local classification is
+  the counted source only in a `local_aoi` run (next section).
 - **Backup version 9** carries `aoiSets`; version 8 and earlier are read
   without them.
+
+### Local AOIs as the measurement source (Phase 18B)
+
+- **An explicit, fixed source.** `AnalysisRun.measurementSource` is
+  `pupil_aoi` or `local_aoi`. It is chosen when the run is created, with
+  nothing preselected, and never changes. Runs from before Phase 18B are
+  `pupil_aoi` and behave as before. Work without a run has its own setting
+  (default `pupil_aoi`), held in memory. The sources are never mixed and one is
+  never substituted for the other: a local run without a usable AOI version
+  counts nothing.
+- **Input.** `fixations.csv` of a Reference/Auto Image Mapper export and its
+  reference image. Pupil AOI files are optional and do not affect a local run;
+  `sections.csv` is used when present. The CSV does not distinguish the two
+  mappers. The generic mapping and scene-camera or surface coordinates are
+  refused for local classification.
+- **Classification** (`services/localMeasurement.ts`, reusing
+  `aoiGeometry.ts`): nine categories – `print`, `illustration`, `other_print`,
+  `other_page`, `ignore`, `outside_all_aois`, `off_book`, `mapping_missing`,
+  `unknown`. A fixation has one category at most. Outside every region is never
+  an illustration; `false` without coordinates is `mapping_missing`, not
+  `off_book`; a point outside the image, an unresolved overlap and unreadable
+  coordinates are `unknown` with a reason. Only fundamental problems of the
+  fixation (duplicate row, invalid duration or identifiers) quarantine it;
+  problems of Pupil labels do not. The Pupil assignment stays available beside
+  the local one. The algorithm is versioned (`aoi-half-open-1`).
+- **AOI version.** The approved, intact version of the confirmed revision, on
+  an export image with the same pixel dimensions. Nothing is resized, flipped
+  or rotated.
+- **Coordinate verification** (`AnalysisCoordinateVerification`). Pupil Labs
+  documentation does not state the origin of the coordinates, so no section of
+  a folder counts until a member has verified it: known fixations compared with
+  the scene video in the four quadrants (two opposite matches required, any
+  mismatch blocks) and five statements. It is bound to the folder contents, the
+  library revision, both image hashes, the dimensions, the source format and
+  the convention `top_left_y_down_px`; a change of any of them requires a new
+  verification. It is withdrawn, never edited. The requirement holds for
+  synthetic files as well.
+- **Counting.** `PA = print / (print + illustration)` from summed durations of
+  approved sections, as in Phase 13. `ignore`, `outside_all_aois` and every
+  other category stay outside the ratio and are reported.
+- **Invalidation.** The local fingerprints cover the source, the AOI set,
+  version, geometry and image hashes, the verification, the algorithm and each
+  fixation's local category. A new approved AOI version, another image,
+  another verification or changed data outdates the approval. The previous
+  decision is kept in the review history of the database.
+- **Inspection** (`services/fixationInspection.ts`,
+  `FixationInspectionDialog`): imported fixations drawn at their recorded
+  positions over the export's own reference image, with the approved regions,
+  local category (colour, line and letter), duration (circle area), optional
+  scanpath, filters and details. Read only, available to viewers, on the
+  analysis page only. The image bytes of a selected export are held in memory
+  while the folder is selected and are never saved or sent.
+- **Exports.** `Daniel_Test_Master.csv`, `Recording_Metrics.csv` and
+  `Spread_Metrics.csv` carry `measurement_source`, `aoi_geometry_sha256` and
+  `classification_algorithm`; the two metrics files also `ignore_*`,
+  `outside_all_aois_*` (empty for `pupil_aoi`), `fixation_rows`,
+  `quarantined_rows` and `mapped_fixation_share`. The manifest (version 2) has a
+  `measurement` block without identities or times. The hypothesis files are
+  unchanged.
+- **Backup version 10** carries the source, the verifications and the local
+  provenance; earlier versions are read as `pupil_aoi`.
 
 ### Null is not zero
 
@@ -1421,8 +1481,10 @@ exports, is available in the demo workspace only.
 
 ### JSON backup
 
-`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 7,
-exportedAt, dataset }`. Version 7 adds the stimulus library
+`services/backup.ts` writes `{ format: "reading-lab-backup", schemaVersion: 10,
+exportedAt, dataset }`. Version 10 adds the measurement source, coordinate
+verifications and local provenance of analysis runs (Phase 18B), version 9 the
+AOI versions and version 8 the analysis runs. Version 7 adds the stimulus library
 (`stimulusEditions`, `referenceImages`: metadata and hashes only) and the
 spread segments (`spreadSegments`), with the rules of migration 0011; version 6
 is read with all three lists empty. Version 6 added H3 decisions (`h3Decisions`) and the
@@ -1712,13 +1774,21 @@ These points were decided provisionally and should be confirmed:
     the schema (not done: no migration in Phase 17); and whether children
     created by the synchronisation should be `active` rather than
     `registered` (the server is unchanged).
-39. **Local AOIs as the primary measurement source (Phase 18A).** Whether an
-    approved local AOI version should replace the Pupil Cloud assignment as
-    the counted source; the agreement threshold and the recordings used to
-    check it; how fixations in `ignore` regions or outside every region are
-    counted; and whether fixation data may be downloaded through the server
+39. **Downloading fixation data and the agreement threshold (Phase 18A).** The
+    agreement threshold between the two sources and the recordings used to
+    check it; and whether fixation data may be downloaded through the server
     once the export address is confirmed (today only a bounded diagnostic
-    reads it, and keeps nothing).
+    reads it, and keeps nothing). The project owner decided that local AOIs may
+    be the counted source (Phase 18B).
+40. **Local measurement (Phase 18B).** The coordinate origin and orientation on
+    a genuine export (not verified); EXIF rotation of a photographed reference
+    image; accepting a differing image of equal dimensions after a visual
+    comparison (`confirmed_dimensions`); whether matches in two opposite
+    quadrants are enough or all four are needed; whether `ignore` and
+    `outside_all_aois` stay outside the denominator; whether `false` without
+    coordinates always means missing mapping; whether the person who verifies
+    or approves must differ from the one who drew the AOIs; and whether low
+    mapped shares should ever block an approval (today they are reported only).
 
 ## מילון נתונים
 
@@ -2003,6 +2073,7 @@ These points were decided provisionally and should be confirmed:
 | `durationUnit` ועוד   | יחידת זמן או `null`        | כן   | יחידות המשך, זמן ההתחלה וקובץ הסיכומים.                                                  |
 | `fixationColumns`     | שדה ← גיבוב                | כן   | SHA-256 של כותרת העמודה שמופתה לכל שדה. הכותרת עצמה אינה נשמרת.                          |
 | `cdiScoringVerified`  | בוליאני                    | כן   | אישור שהשדה "אוצר מילים" הוא הציון הגולמי של אוצר המילים ההבעתי.                          |
+| `measurementSource`   | `pupil_aoi`/`local_aoi`    | כן   | מקור המדידה (שלב 18B). נבחר ביצירה ואינו משתנה.                                          |
 | `decidedBy`, `decidedAt` | קוד חוקר/ת, מועד        | כן   | מי שינה אחרון ומתי (המועד נקבע במסד).                                                    |
 | `archivedOn`          | תאריך או `null`            | כן   | העברה לארכיון (מנהלי מחקר בלבד). ריצה אינה נמחקת.                                        |
 
@@ -2018,6 +2089,19 @@ These points were decided provisionally and should be confirmed:
 | `totals`                              | ms ומספר לכל קטגוריה        | כן   | הסכומים המאושרים לכל אחת משבע קטגוריות המבט.                                           |
 | `contextSha256`, `configurationSha256`, `dataSha256` | גיבוב       | כן   | טביעות ההקשר, ההגדרות והנתונים. שינוי באחת מהן מבטל את תוקף האישור.                   |
 | `sourceFileSha256s`, `labelSha256s`   | גיבובים                     | כן   | קובצי המקור והתוויות שבמקטע.                                                           |
+| `local`                               | מקור מקומי או `null`        | כן   | בריצת `local_aoi`: גרסת ה-AOI וגיבוביה, האימות, האלגוריתם, וסכומי "אזור שאינו נספר" ו"מחוץ לכל אזור". |
+
+### אימות קואורדינטות – `AnalysisCoordinateVerification` (שלב 18B)
+
+| שדה | סוג | חובה | משמעות |
+| --- | --- | ---- | ------ |
+| `runId`, `groupSha256` | מזהה, גיבוב | כן | הריצה ותיקיית ההעשרה, לפי תוכן הקבצים. |
+| `referenceImageId`, `libraryImageSha256`, `exportImageSha256` | מזהה, גיבובים | כן | גרסת התמונה בספרייה והתמונה שבייצוא. |
+| `imageWidthPx`, `imageHeightPx`, `dimensionBasis` | מספרים, קוד | כן | המידות הזהות, והאם גם התוכן זהה. |
+| `sourceFormat`, `convention` | קודים | כן | מבנה הקובץ והנחת הצירים שאומתה. |
+| `checks`, `knownPoints` | קודים | כן | ההצהרות, ותוצאה לכל רבע. אי-התאמה אינה נשמרת: אין אימות. |
+| `decidedBy`, `decidedAt` | קוד חוקר/ת, מועד | כן | מי אימת/ה ומתי (המועד נקבע במסד). |
+| `withdrawnBy`, `withdrawnAt` | קוד חוקר/ת, מועד או `null` | כן | ביטול האימות. אימות אינו נערך ואינו נמחק. |
 
 ### רישום ייצוא – `AnalysisExportRecord` (שלב 14)
 

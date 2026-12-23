@@ -604,6 +604,8 @@ describe('the analysis manifest and the export record', () => {
     outdatedSectionCount: 0,
   });
   const manifestInput = {
+    measurementSource: 'pupil_aoi' as const,
+    verifications: [],
     runCode: 'PILOT-1',
     stateSha256,
     workspace: 'database' as const,
