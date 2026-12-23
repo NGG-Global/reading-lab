@@ -1,3 +1,4 @@
+import { parseCsv } from '../services/csv';
 import { describe, expect, it } from 'vitest';
 import type { ResearchFileSnapshot } from '../models';
 import { InMemoryResearchFileGateway, ResearchFileMemory } from '../repositories';
@@ -121,6 +122,18 @@ describe('recognising what may be stored', () => {
       processing: 'not_processed',
     });
     expect(await readRawRecordingExport([entry])).toMatchObject({ files: [], unrecognized: 1 });
+  });
+
+  it.each([
+    ['\r\n', '\n'],
+    ['\n', '\r\n'],
+    ['\n', '\r'],
+    ['\r\n', '\r'],
+  ])('finds a foreign recording in a row after a different line break (%j, %j)', (usual, odd) => {
+    const text = ['recording id,timestamp [ns],name,type', 'own,1,a,b', 'own,2,a,b'].join(usual) + odd + 'foreign,3,a,b' + odd;
+    expect(scanRecordingColumn(text)?.recordingRefs).toEqual(['foreign', 'own']);
+    const parsed = parseCsv(text);
+    expect(parsed.ok && parsed.table.rows.map((row) => row[0])).toEqual(['own', 'own', 'foreign']);
   });
 
   it('refuses a file with a recording that is not in the study, or is there twice', async () => {

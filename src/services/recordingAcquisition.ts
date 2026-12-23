@@ -63,7 +63,7 @@ export interface AcquisitionDeps {
   onProgress: NonNullable<ArchiveOptions['onProgress']>;
 }
 
-const NOTHING: Omit<AcquisitionResult, 'outcome' | 'problem'> = {
+export const EMPTY_ACQUISITION: Omit<AcquisitionResult, 'outcome' | 'problem'> = {
   archiveSha256: null,
   archiveBytes: null,
   found: 0,
@@ -91,12 +91,12 @@ export async function acquireRecording(
 ): Promise<AcquisitionResult> {
   const before = deps.snapshot();
   if (recording.pupilCloudId === null || before === null) {
-    return { ...NOTHING, outcome: 'failed', problem: { source: 'storage', failure: 'not_ready' } };
+    return { ...EMPTY_ACQUISITION, outcome: 'failed', problem: { source: 'storage', failure: 'not_ready' } };
   }
   const cloudId = recording.pupilCloudId;
   const present = storedKindsOf(before, recording.id);
   const wanted = kinds.filter((kind) => refresh || !present.has(kind));
-  if (wanted.length === 0) return { ...NOTHING, outcome: 'nothing_new', problem: null };
+  if (wanted.length === 0) return { ...EMPTY_ACQUISITION, outcome: 'nothing_new', problem: null };
 
   deps.onPhase('downloading');
   let bytes: Uint8Array;
@@ -104,11 +104,11 @@ export async function acquireRecording(
     bytes = await deps.download(cloudId, { signal: deps.signal, onProgress: deps.onProgress });
   } catch (error) {
     const problem = cloudProblemOf(error, deps.signal);
-    return { ...NOTHING, outcome: problem === null ? 'cancelled' : 'failed', problem };
+    return { ...EMPTY_ACQUISITION, outcome: problem === null ? 'cancelled' : 'failed', problem };
   }
 
   deps.onPhase('reading');
-  const base = { ...NOTHING, archiveSha256: await sha256Hex(bytes), archiveBytes: bytes.byteLength };
+  const base = { ...EMPTY_ACQUISITION, archiveSha256: await sha256Hex(bytes), archiveBytes: bytes.byteLength };
   const refuse = (reason: ArchiveProblem): AcquisitionResult => ({
     ...base,
     outcome: 'failed',

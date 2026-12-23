@@ -418,13 +418,22 @@ export function GazeSectionsCard({
   /** ההחלטות השמורות בריצה הפתוחה, לפי מפתח המקטע. */
   saved?: ReadonlyMap<string, SavedSection>;
 }) {
-  const { setReviews, reviews, activeRun } = useGazeImport();
+  const { setReviews, reviews, activeRun, inspectionRequest, requestInspection } = useGazeImport();
   const { canEdit } = useCapabilities();
   const reviewerCode = useReviewerCode();
   const [filter, setFilter] = useState<SectionFilter>('all');
   const [bulkVersion, setBulkVersion] = useState('');
   const [confirmApprove, setConfirmApprove] = useState(false);
-  const [inspected, setInspected] = useState<GazeSectionSummary | null>(null);
+  const [chosen, setInspected] = useState<GazeSectionSummary | null>(null);
+  const inspected =
+    chosen ??
+    analysis.sections.find(
+      (section) =>
+        section.groupId !== null &&
+        section.groupId === inspectionRequest?.groupId &&
+        (inspectionRequest.recordingId === null || section.recording?.id === inspectionRequest.recordingId),
+    ) ??
+    null;
 
   if (analysis.sections.length === 0) return null;
 
@@ -586,6 +595,7 @@ export function GazeSectionsCard({
           initialSectionKey={inspected.key}
           onClose={() => {
             setInspected(null);
+            requestInspection(null);
           }}
         />
       ) : null}

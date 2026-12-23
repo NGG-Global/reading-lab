@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import { GazeImportContext, type GazeImportValue } from '../hooks/gazeImportContext';
+import { GazeImportContext, type GazeImportValue, type InspectionRequest } from '../hooks/gazeImportContext';
 import { useReportUnsaved } from '../hooks/useReportUnsaved';
 import { useStudyData } from '../hooks/useStudyData';
 import type {
@@ -303,7 +303,10 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const [inspectionRequest, requestInspection] = useState<InspectionRequest | null>(null);
+
   const clear = useCallback(() => {
+    requestInspection(null);
     filesRef.current = [];
     setFiles([]);
     groupsRef.current = [];
@@ -335,6 +338,8 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
       setMeasurementSource: setLocalSource,
       coordinateVerifications,
       verifyCoordinates,
+      inspectionRequest,
+      requestInspection,
       updateSettings,
       setReviews,
       sessionSelections,
@@ -368,6 +373,7 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
       measurementSource,
       coordinateVerifications,
       verifyCoordinates,
+      inspectionRequest,
       updateSettings,
       setReviews,
       sessionSelections,

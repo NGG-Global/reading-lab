@@ -10,6 +10,7 @@ import { FixationLoader } from '../brand/FixationLoader';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EnrichmentsCard } from './EnrichmentsCard';
+import { EnrichmentImportCard } from './EnrichmentImportCard';
 import { FileCenterSummaryCards } from './FileCenterSummaryCards';
 import { FileDetailDrawer } from './FileDetailDrawer';
 import { FileFailure } from './FileFailure';
@@ -97,7 +98,8 @@ export function FileCenter({ dataset }: { dataset: StudyDataset }) {
           setFilters(EMPTY_FILE_FILTERS);
         }}
       />
-      {canSeeRaw ? <EnrichmentsCard snapshot={snapshot} rows={rows} /> : null}
+      <EnrichmentImportCard dataset={dataset} snapshot={snapshot} />
+      {canSeeRaw ? <EnrichmentsCard dataset={dataset} snapshot={snapshot} rows={rows} /> : null}
       <RawExportCard dataset={dataset} snapshot={snapshot} />
       {openRow === null ? null : (
         <FileDetailDrawer

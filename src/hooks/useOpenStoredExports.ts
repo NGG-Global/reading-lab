@@ -22,8 +22,8 @@ export function useOpenStoredExports() {
   const [opened, setOpened] = useState<readonly OpenedExport[]>([]);
 
   const open = useCallback(
-    async (enrichments: readonly ResearchEnrichment[]) => {
-      if (snapshot === null) return;
+    async (enrichments: readonly ResearchEnrichment[]): Promise<readonly OpenedExport[]> => {
+      if (snapshot === null) return [];
       setBusy(true);
       setOpened([]);
       const results: OpenedExport[] = [];
@@ -43,6 +43,7 @@ export function useOpenStoredExports() {
       }
       setOpened(results);
       setBusy(false);
+      return results;
     },
     [snapshot, download, addPupilGroups],
   );

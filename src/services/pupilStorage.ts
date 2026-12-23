@@ -97,7 +97,7 @@ interface RecordingColumnScan {
  * (כך בייצוא המתועד: מזהים ומספרים) נסרק שורה-שורה, בלי לבנות את כל התאים בזיכרון.
  */
 export function scanRecordingColumn(text: string): RecordingColumnScan | null {
-  if (text.includes('"')) {
+  if (text.includes('"') || /\r(?!\n)/.test(text)) {
     const parsed = parseCsv(text, { maxRows: 1_000_000, allowNoDataRows: true });
     if (!parsed.ok) return null;
     const { headers, rows } = parsed.table;

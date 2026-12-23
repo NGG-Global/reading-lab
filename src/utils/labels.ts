@@ -128,6 +128,7 @@ import type {
 } from '../models';
 import type { FileCondition } from '../services/fileCenter';
 import type { StorageBlocker } from '../services/pupilStorage';
+import type { ArchiveProblem } from '../services/recordingAcquisition';
 import type {
   AvailabilityItemKey,
   AvailabilityReason,
@@ -1784,6 +1785,13 @@ export const RESEARCH_FILE_FAILURE_LABELS: Record<ResearchFileFailure, string> =
 };
 
 /** הסיבה שבגללה קובץ אינו ניתן לשמירה במאגר. */
+export const ARCHIVE_PROBLEM_LABELS: Record<ArchiveProblem, string> = {
+  archive_unreadable: 'הארכיון שהתקבל אינו קובץ ZIP תקין, או שהוא חורג מהמגבלות. דבר לא נשמר.',
+  recording_mismatch: 'בארכיון יש נתונים של הקלטה אחרת מזו שהתבקשה, ולכן כולו נדחה. דבר לא נשמר.',
+  files_not_found: 'בארכיון לא זוהו הקבצים שהתבקשו לפי הכותרות המתועדות. דבר לא נשמר.',
+  several_files: 'בארכיון יש כמה קבצים שונים מאותו סוג, ולכן הם לא נשמרו. יש לבדוק את הייצוא ידנית.',
+};
+
 export const STORAGE_BLOCKER_LABELS: Record<StorageBlocker, string> = {
   too_large: 'הקובץ גדול מהמותר (50MB) ולא יישמר.',
   recordings_missing: 'לא נמצא בקובץ מזהה הקלטה, ולכן אי אפשר לשמור אותו.',

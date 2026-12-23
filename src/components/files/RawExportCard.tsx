@@ -2,7 +2,7 @@ import { CloudUpload, Files, FolderOpen, FileArchive } from 'lucide-react';
 import { Fragment, useId, useState, type ChangeEvent } from 'react';
 import { useResearchFiles } from '../../hooks/useResearchFiles';
 import type { ResearchFileSnapshot, StudyDataset } from '../../models';
-import { pupilZipEntries, type PupilSourceEntry } from '../../services/pupilExport';
+import { pupilZipEntries } from '../../services/pupilExport';
 import {
   isStoredContent,
   matchStorage,
@@ -14,30 +14,13 @@ import {
 import { storableRecordingKinds } from '../../services/researchFiles';
 import { DEFAULT_ZIP_LIMITS } from '../../services/zipArchive';
 import { readFileBytes } from '../../utils/files';
+import { DIRECTORY_PICKER_PROPS, PICKER_CLASS, pickedEntries } from '../../utils/pickedFiles';
 import { formatCount, formatDateTime, formatNumber } from '../../utils/format';
 import { RESEARCH_FILE_KIND_LABELS } from '../../utils/labels';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { CheckboxField } from '../ui/CheckboxField';
 import { StorableFileRow } from './StorableFileRow';
-
-const DIRECTORY_PICKER_PROPS: Record<string, string> = { webkitdirectory: '', directory: '' };
-const PICKER_CLASS =
-  'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-xs hover:bg-surface-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent';
-
-function entriesOf(list: readonly File[]): PupilSourceEntry[] {
-  return list.map((file) => ({
-    path: file.webkitRelativePath || file.name,
-    size: file.size,
-    read: async () => {
-      try {
-        return { ok: true, data: new Uint8Array(await file.arrayBuffer()) };
-      } catch {
-        return { ok: false, issue: 'read_failed' };
-      }
-    },
-  }));
-}
 
 /**
  * הוספה של נתונים גולמיים מייצוא הקלטה. נקראים רק קובצי ה-CSV
@@ -68,7 +51,7 @@ export function RawExportCard({ dataset, snapshot }: { dataset: StudyDataset; sn
   const handleEntries = (event: ChangeEvent<HTMLInputElement>) => {
     const list = [...(event.target.files ?? [])];
     event.target.value = '';
-    if (list.length > 0) start(() => readRawRecordingExport(entriesOf(list), storableRecordingKinds(snapshot)));
+    if (list.length > 0) start(() => readRawRecordingExport(pickedEntries(list), storableRecordingKinds(snapshot)));
   };
   const handleZip = (event: ChangeEvent<HTMLInputElement>) => {
     const [file] = [...(event.target.files ?? [])];
