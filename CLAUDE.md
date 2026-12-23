@@ -1939,8 +1939,12 @@ day. The individual results of the verification queries and of `rls-tests.sql`
 on the project were not reported, and the manual acceptance checklist of Phase
 18B, including the coordinate validation on a genuine export (part 3), has not
 been reported as completed. Phase 18C added migration 0015 and three private
-buckets, not yet run on the Supabase project (`docs/phase-18c-deployment.md`;
-acceptance checklist `docs/acceptance-phase18c.md`). A build of Phase 18C loads
+buckets (`docs/phase-18c-deployment.md`; acceptance checklist
+`docs/acceptance-phase18c.md`). On 23 December 2026 the project owner reported
+running 0015 on the Supabase project and instructed merging Phase 18C into `main`;
+the results of the verification queries and of `rls-tests.sql` on the project were
+not reported, and the live Storage access checks (part 2) have not been reported as
+completed. A build of Phase 18C loads
 the study without 0015 and shows storage as not set up; an older build keeps
 working after it. The current `rls-tests.sql` assumes all fifteen migrations.
 
