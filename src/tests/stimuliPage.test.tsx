@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReferenceImage, ReferenceImageKind, StudyDataset } from '../models';
+import { InMemoryResearchFileGateway, ResearchFileError, ResearchFileMemory } from '../repositories';
 import { generateDemoDataset } from '../services/demoData';
 import { buildSyntheticReferencePng } from '../services/syntheticImages';
 import { IMAGE_SET_ISSUE_LABELS } from '../utils/labels';
@@ -16,7 +17,7 @@ import {
   stimulusEdition,
 } from './fixtures';
 import { renderApp } from './renderApp';
-import { FakeAuthRepository, membershipIn, renderDatabaseApp, STUDY_A, TEST_EMAIL, TEST_PASSWORD } from './renderDatabaseApp';
+import { FakeAuthRepository, type FakeDatabase, membershipIn, renderDatabaseApp, STUDY_A, TEST_EMAIL, TEST_PASSWORD } from './renderDatabaseApp';
 import { buildZip } from './zipFixture';
 
 /*
@@ -143,7 +144,7 @@ describe('the "ספרי הניסוי" page (demo)', () => {
     const navigation = screen.getByRole('navigation', { name: 'ניווט ראשי' });
     expect(within(navigation).getByRole('link', { name: 'ספרי הניסוי' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('אין עדיין מהדורות בספרייה')).toBeInTheDocument();
-    expect(screen.getByText(/נשמרים מטא-נתונים וגיבוב התוכן של כל תמונה בלבד/)).toBeInTheDocument();
+    expect(screen.getByText(/אחרת נשמרים מטא-נתונים וגיבוב התוכן בלבד/)).toBeInTheDocument();
   });
 
   it('creates an edition from a ZIP set, ignoring the preview image, and saves metadata and hashes only', async () => {
@@ -311,3 +312,190 @@ function at2(): SyntheticSlot {
   if (!slot) throw new Error('fixture without slot 2');
   return slot;
 }
+
+/*
+ * שמירה קבועה של התמונות (שלב 18C), מעל מאגר קבצים בזיכרון. הבדיקות מוודאות את התנהגות
+ * הממשק; הן אינן מוכיחות את ההרשאות של Supabase Storage.
+ */
+describe('persistent reference images', () => {
+  type Files = Map<string, ResearchFileMemory>;
+  type Databases = Map<string, FakeDatabase>;
+  const storage = (stimuli = true): Files =>
+    new Map([[STUDY_A.id, new ResearchFileMemory({ stimuli, enrichments: false, eye_tracking: false })]]);
+  const memoryOf = (files: Files) => {
+    const memory = files.get(STUDY_A.id);
+    if (!memory) throw new Error('memory expected');
+    return memory;
+  };
+
+  async function openAs(
+    role: 'viewer' | 'researcher' | 'admin',
+    researchFiles: Files,
+    options: { dataset?: () => StudyDataset; databases?: Databases; gateway?: Parameters<typeof renderDatabaseApp>[0] } = {},
+  ) {
+    const auth = new FakeAuthRepository();
+    auth.memberships = [membershipIn(STUDY_A, { role })];
+    const view = renderDatabaseApp({
+      auth,
+      route: '/stimuli',
+      dataset: options.dataset ?? libraryDataset,
+      researchFiles,
+      ...(options.databases ? { databases: options.databases } : {}),
+      ...options.gateway,
+    });
+    await view.user.type(await screen.findByLabelText('דוא״ל'), TEST_EMAIL);
+    await view.user.type(screen.getByLabelText('סיסמה'), TEST_PASSWORD);
+    await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
+    await screen.findByRole('heading', { level: 1, name: 'ספרי הניסוי' });
+    return view;
+  }
+
+  /** פתיחת רשימת התמונות. ב-jsdom הלחיצה על `summary` אינה שולחת `toggle`. */
+  function openImages() {
+    const details = within(editionCard()).getByText(/^תמונות המהדורה/).closest('details');
+    if (!details) throw new Error('details expected');
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+  }
+
+  it('attaches files to existing records, and a new visit loads them without selecting anything', async () => {
+    const files = storage();
+    const databases: Databases = new Map();
+    const first = await openAs('researcher', files, { databases });
+    expect(await within(editionCard()).findByText('שמורות במאגר: 0 מתוך 3')).toBeInTheDocument();
+    await first.user.upload(within(editionCard()).getByLabelText('בחירת קובץ ZIP'), zipFile(SLOTS));
+    await first.user.click(await within(editionCard()).findByRole('button', { name: 'שמירת 3 תמונות במאגר המחקר' }));
+    expect(await within(editionCard()).findByText('שמורות במאגר: 3 מתוך 3')).toBeInTheDocument();
+    expect(await screen.findByText('שמירת הקבצים הסתיימה')).toBeInTheDocument();
+
+    const { files: rows, objects } = memoryOf(files);
+    expect(rows.map((file) => [file.referenceImageId, file.uploadStatus, file.uploadedBy])).toEqual([
+      ['IMG-1', 'stored', 'RA-01'],
+      ['IMG-2', 'stored', 'RA-01'],
+      ['IMG-3', 'stored', 'RA-01'],
+    ]);
+    // הבתים נשמרו כפי שהם, והרשומות, המקטעים ואזורי העניין לא השתנו.
+    expect([...objects.values()].map((bytes) => sha256HexSync(bytes))).toEqual(SLOTS.map((slot) => sha256HexSync(png(slot))));
+    expect(JSON.stringify(rows)).not.toMatch(/cover\.png|spread-0|synthetic-book|Book/);
+    expect(await first.databaseOf(STUDY_A.id).store.getDataset()).toEqual(libraryDataset());
+
+    first.unmount();
+    await openAs('viewer', files, { databases });
+    expect(await within(editionCard()).findByText('נטענו בביקור זה: 0 מתוך 3')).toBeInTheDocument();
+    openImages();
+    expect(await within(editionCard()).findByText('נטענו בביקור זה: 3 מתוך 3')).toBeInTheDocument();
+    expect(within(editionCard()).queryByText('התמונה לא נטענה בביקור זה')).not.toBeInTheDocument();
+  });
+
+  it('stores the images of a new edition for the records the database created', async () => {
+    const files = storage();
+    const view = await openAs('researcher', files, {
+      dataset: () => datasetOf(),
+    });
+    await view.user.click(await screen.findByRole('button', { name: 'מהדורה חדשה' }));
+    const dialog = await screen.findByRole('dialog', { name: 'מהדורה חדשה' });
+    await view.user.selectOptions(within(dialog).getByRole('combobox', { name: 'הספר' }), 'no_matter_what');
+    await view.user.selectOptions(within(dialog).getByRole('combobox', { name: 'שפת ההדפסה' }), 'hebrew');
+    await view.user.type(within(dialog).getByRole('textbox', { name: /קוד המהדורה/ }), 'TEST-HE-1');
+    await view.user.upload(within(dialog).getByLabelText('בחירת קובץ ZIP'), zipFile(SLOTS));
+    await within(dialog).findByText(/נקראו 3 תמונות תקינות/);
+    expect(await within(dialog).findByRole('checkbox', { name: /^שמירת התמונות במאגר המחקר/ })).toBeChecked();
+    expect(memoryOf(files).files).toHaveLength(0);
+    await view.user.click(within(dialog).getByRole('button', { name: 'שמירת המהדורה' }));
+    expect(await screen.findByText('שמורות במאגר: 3 מתוך 3')).toBeInTheDocument();
+    const saved = await view.databaseOf(STUDY_A.id).store.getDataset();
+    expect(memoryOf(files).files.map((file) => file.referenceImageId)).toEqual(saved?.referenceImages.map((image) => image.id));
+  });
+
+  it('warns before creating an edition with the images of an existing one', async () => {
+    const view = await openAs('researcher', storage());
+    await view.user.click(await screen.findByRole('button', { name: 'מהדורה חדשה' }));
+    const dialog = await screen.findByRole('dialog', { name: 'מהדורה חדשה' });
+    await view.user.selectOptions(within(dialog).getByRole('combobox', { name: 'הספר' }), 'no_matter_what');
+    await view.user.selectOptions(within(dialog).getByRole('combobox', { name: 'שפת ההדפסה' }), 'hebrew');
+    await view.user.type(within(dialog).getByRole('textbox', { name: /קוד המהדורה/ }), 'ANOTHER');
+    await view.user.upload(within(dialog).getByLabelText('בחירת קובץ ZIP'), zipFile(SLOTS));
+    expect(await within(dialog).findByText(/אותן תמונות בדיוק כבר נמצאות במהדורה קיימת/)).toBeInTheDocument();
+    await view.user.click(within(dialog).getByRole('button', { name: 'שמירת המהדורה' }));
+    expect(within(dialog).getByText('המהדורה לא נשמרה: נדרש אישור.')).toBeInTheDocument();
+    expect((await view.databaseOf(STUDY_A.id).store.getDataset())?.stimulusEditions).toHaveLength(1);
+  });
+
+  it('attaches a single image to its position, and a wrong image is never attached', async () => {
+    const files = storage();
+    const view = await openAs('researcher', files);
+    await within(editionCard()).findByText('שמורות במאגר: 0 מתוך 3');
+    const [cover, spread] = SLOTS;
+    if (!cover || !spread) throw new Error('slots expected');
+    const asFile = (slot: SyntheticSlot) => new File([png(slot).slice()], slot.file, { type: 'image/png' });
+    // תמונת הכפולה במקום של הכריכה: מוצגת כתמונה שונה, ואינה נשמרת בלי אישור של גרסה חדשה.
+    await view.user.upload(within(editionCard()).getByLabelText(/בחירת תמונה אחת: כריכה/), asFile(spread));
+    expect(await within(editionCard()).findByText(/תמונה אחת שונה מהגרסה השמורה: כריכה/)).toBeInTheDocument();
+    expect(within(editionCard()).queryByRole('button', { name: /שמירת התמונה במאגר/ })).not.toBeInTheDocument();
+    await view.user.upload(within(editionCard()).getByLabelText(/בחירת תמונה אחת: כריכה/), asFile(cover));
+    await view.user.click(await within(editionCard()).findByRole('button', { name: 'שמירת התמונה במאגר המחקר' }));
+    expect(await within(editionCard()).findByText('שמורות במאגר: 1 מתוך 3')).toBeInTheDocument();
+    expect(memoryOf(files).files).toMatchObject([{ referenceImageId: 'IMG-1', source: 'single_image' }]);
+  });
+
+  it('refuses a stored image whose content changed, and offers another attempt', async () => {
+    const files = storage();
+    const databases: Databases = new Map();
+    const first = await openAs('researcher', files, { databases });
+    await first.user.upload(within(editionCard()).getByLabelText('בחירת קובץ ZIP'), zipFile(SLOTS));
+    await first.user.click(await within(editionCard()).findByRole('button', { name: /שמירת 3 תמונות/ }));
+    await within(editionCard()).findByText('שמורות במאגר: 3 מתוך 3');
+    first.unmount();
+    const [damaged] = memoryOf(files).files;
+    if (!damaged) throw new Error('file expected');
+    memoryOf(files).objects.set(damaged.id, encoder.encode('damaged'));
+
+    await openAs('researcher', files, { databases });
+    await within(editionCard()).findByText('שמורות במאגר: 3 מתוך 3');
+    openImages();
+    expect(await within(editionCard()).findByText('נטענו בביקור זה: 2 מתוך 3')).toBeInTheDocument();
+    expect(await within(editionCard()).findByRole('button', { name: 'ניסיון חוזר' })).toBeInTheDocument();
+    expect(await within(editionCard()).findByText('שמורות במאגר: 2 מתוך 3')).toBeInTheDocument();
+    expect(memoryOf(files).files[0]?.validation).toBe('invalid');
+  });
+
+  it('shows a full quota, keeps the reservation, and completes it on another attempt', async () => {
+    const files = storage();
+    let refuse = true;
+    class FullGateway extends InMemoryResearchFileGateway {
+      override async upload(...args: Parameters<InMemoryResearchFileGateway['upload']>): Promise<void> {
+        if (refuse) throw new ResearchFileError('quota');
+        await super.upload(...args);
+      }
+    }
+    const view = await openAs('researcher', files, {
+      gateway: { researchFileGateway: (memory, actor) => new FullGateway(memory, actor, { storage: 'shared' }) },
+    });
+    const [cover] = SLOTS;
+    if (!cover) throw new Error('slot expected');
+    await within(editionCard()).findByText('שמורות במאגר: 0 מתוך 3');
+    await view.user.upload(
+      within(editionCard()).getByLabelText(/בחירת תמונה אחת: כריכה/),
+      new File([png(cover).slice()], 'cover.png', { type: 'image/png' }),
+    );
+    await view.user.click(await within(editionCard()).findByRole('button', { name: 'שמירת התמונה במאגר המחקר' }));
+    expect(await screen.findByText(/מכסת האחסון או התעבורה של הפרויקט מוצתה/)).toBeInTheDocument();
+    expect(memoryOf(files).files[0]?.uploadStatus).toBe('reserved');
+    refuse = false;
+    await view.user.click(screen.getByRole('button', { name: 'ניסיון חוזר: כריכה' }));
+    expect(await within(editionCard()).findByText('שמורות במאגר: 1 מתוך 3')).toBeInTheDocument();
+    expect(memoryOf(files).files).toHaveLength(1);
+  });
+
+  it('offers no storing while the switch is off, and none to a viewer', async () => {
+    const off = await openAs('researcher', storage(false));
+    await off.user.upload(within(editionCard()).getByLabelText('בחירת קובץ ZIP'), zipFile(SLOTS));
+    await within(editionCard()).findByText(/3 תמונות זהות לגרסאות שמורות/);
+    expect(within(editionCard()).queryByRole('button', { name: /במאגר המחקר/ })).not.toBeInTheDocument();
+    off.unmount();
+    const viewer = await openAs('viewer', storage());
+    await viewer.user.upload(within(editionCard()).getByLabelText('בחירת קובץ ZIP'), zipFile(SLOTS));
+    await within(editionCard()).findByText(/3 תמונות זהות לגרסאות שמורות/);
+    expect(within(editionCard()).queryByRole('button', { name: /במאגר המחקר/ })).not.toBeInTheDocument();
+  });
+});

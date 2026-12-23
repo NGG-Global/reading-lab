@@ -1,7 +1,8 @@
-import { Archive, CircleCheck, ImagePlus, Shapes, TriangleAlert } from 'lucide-react';
+import { Archive, CircleCheck, CloudUpload, ImagePlus, Shapes, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
-import { useReferenceImageStore } from '../../hooks/useReferenceImageStore';
+import { useReferenceImageStore, useStoredReferenceImages } from '../../hooks/useReferenceImageStore';
 import { useSaveAction } from '../../hooks/useSaveAction';
+import { useStoreStimulusImages } from '../../hooks/useStoreStimulusImages';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useCapabilities } from '../../hooks/useWorkspace';
 import type { ReferenceImage, StimulusEdition, StudyDataset } from '../../models';
@@ -11,7 +12,9 @@ import {
   buildEditionArchiveChanges,
   buildNewRevisionChanges,
   listEditionSlots,
+  matchSlot,
   planReselection,
+  type EditionSlot,
   type ReselectionPlan,
 } from '../../services/stimulusLibrary';
 import { pickVersions, withExpectedVersions } from '../../services/writePlan';
@@ -26,6 +29,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
 import { ImageSetIssues, ImageSetPicker } from './ImageSetPicker';
 import { ReferenceImageView } from './ReferenceImageView';
+import { SingleImageButton } from './SingleImageButton';
 import { editionTitle } from './stimulusText';
 
 interface EditionCardProps {
@@ -34,8 +38,9 @@ interface EditionCardProps {
 }
 
 /**
- * מהדורה אחת בספרייה: המקומות ברצף, הגרסאות, ומצב הטעינה של התמונות בביקור זה. בחירה
- * מחדש של התמונות במכשיר מותאמת לכל מקום לפי גיבוב התוכן בלבד; תמונה שהשתנתה נשמרת
+ * מהדורה אחת בספרייה: המקומות ברצף, הגרסאות, מצב הטעינה של התמונות בביקור זה ומצב השמירה
+ * שלהן במאגר המחקר (שלב 18C). תמונות שמורות נטענות אוטומטית כשפותחים את רשימת התמונות.
+ * בחירה מחדש של התמונות במכשיר מותאמת לכל מקום לפי גיבוב התוכן בלבד; תמונה שהשתנתה נשמרת
  * כגרסה חדשה רק לאחר אישור מפורש, והמקטעים שסומנו על הגרסה הקודמת נשארים עליה.
  */
 export function EditionCard({ dataset, edition }: EditionCardProps) {
@@ -50,6 +55,9 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
   const [confirmRevision, setConfirmRevision] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const files = useStoreStimulusImages();
+  const [source, setSource] = useState<'stimulus_set' | 'single_image'>('stimulus_set');
   const [aoiImage, setAoiImage] = useState<{ image: ReferenceImage; label: string } | null>(null);
 
   const slots = useMemo(() => listEditionSlots(dataset, edition.id), [dataset, edition.id]);
@@ -66,24 +74,50 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
     }
     return counts;
   }, [dataset.spreadSegments, imageIds, slots]);
+  const currentImages = useMemo(() => slots.map((slot) => slot.current), [slots]);
+  useStoredReferenceImages(currentImages, isOpen);
+  const savedCount = currentImages.filter((image) => files.isStored(image)).length;
   const loaded = slots.filter((slot) => store.get(slot.current.sha256) !== null).length;
   const revisedSlots = slots.filter((slot) => slot.revisions.length > 1).length;
   const archived = edition.archivedOn !== null;
   const changed = plan?.ok ? plan.matches.filter((match) => match.status === 'changed') : [];
 
-  const handleLoaded = (next: ImageSetReadResult) => {
-    setNotice(null);
-    setResult(next);
-    if (next.issues.length > 0) {
-      setPlan(null);
-      return;
-    }
-    const nextPlan = planReselection(dataset, edition.id, next.images);
+  // תמונות שזהות לרשומה שמורה ואין להן עותק במאגר: אפשר לצרף להן את הקובץ, בלי לשנות את
+  // הרשומה, את אזורי העניין או את המקטעים.
+  const attachable = plan?.ok
+    ? plan.matches.flatMap((match) =>
+        match.status !== 'changed' && !files.isStored(match.revision)
+          ? [{ image: match.revision, bytes: match.image.bytes, label: formatSlotLabel(match.slot) }]
+          : [],
+      )
+    : [];
+
+  const applyPlan = (nextPlan: ReselectionPlan) => {
     setPlan(nextPlan);
     if (nextPlan.ok) {
       // רק תמונה שתוכנה זהה לגרסה שמורה נכנסת לזיכרון. תמונה שהשתנתה – רק אחרי שמירה.
       store.register(nextPlan.matches.filter((match) => match.status !== 'changed').map((match) => match.image));
     }
+  };
+
+  const handleSingle = (slot: EditionSlot, next: ImageSetReadResult) => {
+    setNotice(null);
+    setSource('single_image');
+    setResult(next);
+    const [image] = next.images;
+    if (image === undefined) setPlan(null);
+    else applyPlan({ ok: true, matches: [matchSlot(slot, image)] });
+  };
+
+  const handleLoaded = (next: ImageSetReadResult) => {
+    setNotice(null);
+    setSource('stimulus_set');
+    setResult(next);
+    if (next.issues.length > 0) {
+      setPlan(null);
+      return;
+    }
+    applyPlan(planReselection(dataset, edition.id, next.images));
   };
 
   const saveRevisions = () => {
@@ -96,6 +130,16 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
       .then((outcome) => {
         if (!outcome.ok) return;
         store.register(images);
+        if (files.canStore) {
+          void files.store(
+            (changes.referenceImages ?? []).map((image, index) => ({
+              image: { ...image, id: outcome.createdIds[image.id] ?? image.id },
+              bytes: images[index]?.bytes ?? new Uint8Array(),
+              label: changed[index] ? `${formatSlotLabel(changed[index].slot)}, גרסה חדשה` : '',
+            })),
+            source,
+          );
+        }
         setPlan(null);
         setResult(null);
         setNotice(
@@ -128,6 +172,11 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
             <Badge tone={loaded === slots.length && slots.length > 0 ? 'success' : 'neutral'} dot>
               {`נטענו בביקור זה: ${formatNumber(loaded)} מתוך ${formatNumber(slots.length)}`}
             </Badge>
+            {files.isKnown ? (
+              <Badge tone={savedCount === slots.length && slots.length > 0 ? 'success' : 'neutral'} dot>
+                {`${files.isMemory ? 'במאגר ההדגמה' : 'שמורות במאגר'}: ${formatNumber(savedCount)} מתוך ${formatNumber(slots.length)}`}
+              </Badge>
+            ) : null}
             {archived ? <Badge tone="neutral">בארכיון</Badge> : null}
           </p>
         </div>
@@ -177,12 +226,34 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
         ) : null}
         {plan?.ok ? (
           <div role="status" className="space-y-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm">
+            {plan.matches.length > changed.length ? (
             <p className="flex items-center gap-2 text-ink">
               <CircleCheck size={16} className="text-success" aria-hidden="true" />
               {plan.matches.length - changed.length === 1
                 ? 'תמונה אחת זהה לגרסה שמורה ונטענה לזיכרון.'
                 : `${formatNumber(plan.matches.length - changed.length)} תמונות זהות לגרסאות שמורות ונטענו לזיכרון.`}
             </p>
+            ) : null}
+            {attachable.length > 0 && files.canStore ? (
+              <div className="space-y-1">
+                <Button
+                  size="sm"
+                  icon={<CloudUpload size={15} aria-hidden="true" />}
+                  onClick={() => {
+                    void files.store(attachable, source);
+                    setPlan(null);
+                    setResult(null);
+                  }}
+                >
+                  {attachable.length === 1
+                    ? 'שמירת התמונה במאגר המחקר'
+                    : `שמירת ${formatNumber(attachable.length)} תמונות במאגר המחקר`}
+                </Button>
+                <p className="text-xs text-ink-2">
+                  הקבצים מצורפים לרשומות הקיימות. אזורי העניין והמקטעים אינם משתנים.
+                </p>
+              </div>
+            ) : null}
             {plan.matches
               .filter((match) => match.status === 'matches_earlier_revision')
               .map((match) =>
@@ -229,7 +300,12 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
         ) : null}
       </div>
 
-      <details className="rounded-md border border-line">
+      <details
+        className="rounded-md border border-line"
+        onToggle={(event) => {
+          setIsOpen(event.currentTarget.open);
+        }}
+      >
         <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium text-ink">
           {`תמונות המהדורה (${formatNumber(slots.length)})`}
         </summary>
@@ -250,7 +326,15 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
                   </>
                 )}
                 {` · ${formatCount(segmentsBySequence.get(slot.sequence) ?? 0, 'מקטע אחד', 'מקטעים')}`}
+                {files.isKnown ? (files.isStored(slot.current) ? ' · שמורה במאגר' : ' · אין עותק במאגר') : null}
               </p>
+              <SingleImageButton
+                slot={slot}
+                label={formatSlotLabel(slot)}
+                onLoaded={(next) => {
+                  handleSingle(slot, next);
+                }}
+              />
               {slot.revisions
                 .filter((image) => image.id === slot.current.id || aoiSummaryOfImage(dataset, image.id).versionCount > 0)
                 .reverse()
@@ -306,7 +390,7 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
             setConfirmRevision(false);
           }}
         >
-          {`${changed.length === 1 ? 'תישמר גרסה חדשה אחת במקום הקיים ברצף' : `יישמרו ${formatNumber(changed.length)} גרסאות חדשות במקומות הקיימים ברצף`}. הגרסאות הקודמות אינן נמחקות, והמקטעים שכבר סומנו נשארים עליהן ומסומנים לבדיקה. שום מקטע אינו מועבר לגרסה החדשה ללא סימון מחדש.`}
+          {`${changed.length === 1 ? 'תישמר גרסה חדשה אחת במקום הקיים ברצף' : `יישמרו ${formatNumber(changed.length)} גרסאות חדשות במקומות הקיימים ברצף`}. הגרסאות הקודמות אינן נמחקות, והמקטעים שכבר סומנו נשארים עליהן ומסומנים לבדיקה. שום מקטע אינו מועבר לגרסה החדשה ללא סימון מחדש.${files.canStore ? ' הקבצים החדשים יישמרו גם במאגר המחקר.' : ''}`}
         </ConfirmDialog>
       ) : null}
       {confirmArchive ? (

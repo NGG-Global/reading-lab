@@ -208,6 +208,42 @@ export async function readImageSet(
   return { images, issues: [], ignoredFiles, previewIgnored };
 }
 
+/** קורא תמונת PNG בודדת למקום אחד ברצף. הסוג ומספר העמוד הם של המקום ואינם נלקחים מהקובץ. */
+export async function readSingleReferenceImage(
+  file: { name: string; size: number; read: () => Promise<Uint8Array> },
+  slot: { sequence: number; kind: ReferenceImageKind; pageLabel: string | null },
+  options: ImageSetReadOptions = {},
+): Promise<ImageSetReadResult> {
+  if (file.size > MAX_IMAGE_BYTES) return rejected([issue('image_too_large')]);
+  let bytes: Uint8Array;
+  try {
+    bytes = await file.read();
+  } catch {
+    return rejected([issue('invalid_image', 'read_failed')]);
+  }
+  const png = inspectPng(bytes);
+  if (!png.ok) return rejected([issue('invalid_image', png.issue)]);
+  if (options.decode !== undefined && !(await options.decode(bytes).catch(() => false))) {
+    return rejected([issue('invalid_image', 'decode_failed')]);
+  }
+  return {
+    images: [
+      {
+        ...slot,
+        file: file.name,
+        sha256: await sha256Hex(bytes),
+        widthPx: png.widthPx,
+        heightPx: png.heightPx,
+        byteSize: bytes.length,
+        bytes,
+      },
+    ],
+    issues: [],
+    ignoredFiles: 0,
+    previewIgnored: false,
+  };
+}
+
 /** קורא סט תמונות מתוך ארכיון ZIP שנקרא לזיכרון. */
 export async function readImageSetFromZip(
   bytes: Uint8Array,

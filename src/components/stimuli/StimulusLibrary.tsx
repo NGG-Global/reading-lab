@@ -12,7 +12,8 @@ import { NewEditionDialog } from './NewEditionDialog';
 
 /**
  * ספריית הגירויים: המהדורות של ספרי הניסוי ותמונות הייחוס שלהן. במחקר נשמרים
- * מטא-נתונים וגיבובי תוכן בלבד; התמונות נבחרות מהמכשיר בכל ביקור ונשארות בזיכרון.
+ * מטא-נתונים וגיבובי תוכן; התמונות עצמן נשמרות במאגר הפרטי של המחקר כשהשמירה מופעלת,
+ * ואחרת נבחרות מהמכשיר בכל ביקור.
  */
 export function StimulusLibrary({ dataset }: { dataset: StudyDataset }) {
   const workspace = useWorkspace();

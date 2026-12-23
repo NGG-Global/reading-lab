@@ -7,6 +7,7 @@ import type {
   ResearchFileKind,
   ResearchFileSnapshot,
 } from '../models';
+import type { StoreFileRequest } from './researchFileStore';
 
 /**
  * הגודל המרבי של קובץ אחד. תכנית ה-Free של Supabase מגבילה קובץ ל-50 MB, וזה גם הגבול
@@ -60,6 +61,34 @@ export function findActiveCopy(files: readonly ResearchFile[], kind: ResearchFil
 /** הקובץ השמור של תמונת ייחוס, לפי גיבוב התוכן: תמונה זהה במקום אחר היא אותו קובץ. */
 export function storedFileOfImage(files: readonly ResearchFile[], image: Pick<ReferenceImage, 'sha256'>): ResearchFile | null {
   return files.find((file) => file.kind === 'stimulus_image' && file.sha256 === image.sha256 && isAvailableFile(file)) ?? null;
+}
+
+/**
+ * בקשה לשמירת תמונת ייחוס, עבור רשומה שכבר נשמרה במחקר. הגרסאות של תמונה הן הגרסאות
+ * שבספריית הספרים (`ReferenceImage.revision`), ולכן קובץ של תמונה אינו "מחליף" קובץ אחר:
+ * תוכן זהה בשני מקומות הוא קובץ אחד, והוא נשאר בשימוש גם כשאחד המקומות קיבל גרסה חדשה.
+ */
+export function stimulusImageRequest(
+  image: ReferenceImage,
+  bytes: Uint8Array,
+  source: 'stimulus_set' | 'single_image',
+): StoreFileRequest {
+  return {
+    kind: 'stimulus_image',
+    sha256: image.sha256,
+    mimeType: 'image/png',
+    source,
+    replacesFileId: null,
+    referenceImageId: image.id,
+    mapperVariant: null,
+    rowCount: null,
+    widthPx: image.widthPx,
+    heightPx: image.heightPx,
+    recordingIds: [],
+    validation: 'valid',
+    processing: 'processed',
+    read: () => Promise.resolve(bytes),
+  };
 }
 
 /** מזהי הקבצים שקובץ שמור אחר, שאינו בארכיון, החליף. */

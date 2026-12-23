@@ -1,6 +1,6 @@
 import { CircleCheck, GitBranch, Info, ShieldCheck, TriangleAlert, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
-import { useReferenceImageStore } from '../../hooks/useReferenceImageStore';
+import { useReferenceImageStore, useStoredReferenceImages } from '../../hooks/useReferenceImageStore';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useCapabilities, useReviewerCode } from '../../hooks/useWorkspace';
@@ -105,6 +105,8 @@ export function AoiWorkspace({
 }: AoiWorkspaceProps) {
   const store = useReferenceImageStore();
   const stored = store.get(image.sha256);
+  const wantedImages = useMemo(() => [image], [image]);
+  useStoredReferenceImages(wantedImages);
   const { canEdit, canArchive } = useCapabilities();
   const actor = useReviewerCode();
   const { versions } = useStudyData();
@@ -182,7 +184,12 @@ export function AoiWorkspace({
   if (set?.status === 'superseded') reasons.push('גרסה שהוחלפה נשמרת כפי שהייתה ואינה משתנה.');
   if (set !== null && set.archivedOn !== null) reasons.push('גרסה בארכיון אינה משתנה.');
   if (stored === null && canEdit && isOpenStatus) {
-    reasons.push('כדי לשרטט ולבדוק יש לבחור את תמונות המהדורה במכשיר (בכרטיס המהדורה). התמונה אינה נשמרת ואינה מועלית.');
+    const state = store.stateOf(image.sha256);
+    reasons.push(
+      state === 'loading' || state === 'stored' || state === 'unknown'
+        ? 'התמונה נטענת מהמאגר. השרטוט יתאפשר כשהטעינה תסתיים.'
+        : 'כדי לשרטט ולבדוק יש לבחור את תמונות המהדורה במכשיר (בכרטיס המהדורה), או לשמור אותן במאגר המחקר.',
+    );
   }
 
   const context = () => (actor === null ? null : { actor, now: new Date() });

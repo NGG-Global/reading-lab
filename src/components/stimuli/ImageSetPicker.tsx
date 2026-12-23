@@ -1,5 +1,6 @@
 import { FileArchive, FolderOpen, TriangleAlert } from 'lucide-react';
 import { useId, useState, type ChangeEvent } from 'react';
+import { useStoreStimulusImages } from '../../hooks/useStoreStimulusImages';
 import type { ImageSetIssue } from '../../models';
 import {
   folderFilesToImageSet,
@@ -65,12 +66,13 @@ export function ImageSetIssues({ issues }: { issues: readonly ImageSetIssue[] })
 
 /**
  * בחירה של סט תמונות ייחוס מהמכשיר: תיקייה או קובץ ZIP, עם `index.csv` ותיקיית
- * `References`. הכול נקרא בזיכרון הדפדפן בלבד; שום קובץ אינו מועלה או נשמר, ותמונת
- * התצוגה המקדימה (`Preview.jpg`) אינה נקראת.
+ * `References`. הבחירה והבדיקה מתבצעות בזיכרון הדפדפן; שמירה במאגר היא פעולה נפרדת
+ * באישור. תמונת התצוגה המקדימה (`Preview.jpg`) אינה נקראת.
  */
 export function ImageSetPicker({ onLoaded, disabled = false }: ImageSetPickerProps) {
   const folderId = useId();
   const zipId = useId();
+  const { canStore } = useStoreStimulusImages();
   const [busy, setBusy] = useState(false);
 
   const finish = (result: ImageSetReadResult) => {
@@ -144,8 +146,11 @@ export function ImageSetPicker({ onLoaded, disabled = false }: ImageSetPickerPro
       <p className="text-xs leading-relaxed text-ink-2">
         המבנה: <LtrText mono>index.csv</LtrText> (עמודות <LtrText mono>order,kind,file,page_label</LtrText>)
         ותיקיית <LtrText mono>References</LtrText> עם קובצי PNG. תמונת{' '}
-        <LtrText mono>Preview.jpg</LtrText> וקבצים אחרים אינם נקראים. הקבצים נקראים בדפדפן זה
-        בלבד: הם אינם מועלים ואינם נשמרים, ובטעינה מחדש של הדף יש לבחור אותם שוב.
+        <LtrText mono>Preview.jpg</LtrText> וקבצים אחרים אינם נקראים. הקבצים נקראים ונבדקים
+        בדפדפן.{' '}
+        {canStore
+          ? 'התמונות נשמרות במאגר המחקר רק לאחר אישור.'
+          : 'הם אינם מועלים ואינם נשמרים, ובטעינה מחדש של הדף יש לבחור אותם שוב.'}
       </p>
       {busy ? (
         <p role="status" className="text-sm text-ink-2">

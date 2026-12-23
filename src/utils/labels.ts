@@ -118,6 +118,13 @@ import type {
   SessionBlockedReason,
   SessionResolution,
   SimilarCodeReason,
+  ResearchFileCategory,
+  ResearchFileFailure,
+  ResearchFileKind,
+  ResearchFileProcessing,
+  ResearchFileSource,
+  ResearchFileUploadStatus,
+  ResearchFileValidation,
 } from '../models';
 import type { SupabaseConfigProblem } from './supabaseConfig';
 import type {
@@ -1678,4 +1685,72 @@ export const LOCAL_AOI_BASIS_LABELS: Record<LocalAoiBasis, string> = {
   content: 'תמונת הייחוס בייצוא זהה בתוכנה לגרסה שבספרייה',
   confirmed_dimensions:
     'תמונת הייחוס בייצוא שונה בתוכנה; ההתאמה נשענת על השיוך שאושר ועל מידות זהות בלבד',
+};
+
+/** סוג של קובץ במאגר הקבצים (שלב 18C). */
+export const RESEARCH_FILE_KIND_LABELS: Record<ResearchFileKind, string> = {
+  stimulus_image: 'תמונת ייחוס של ספר',
+  mapped_fixations: 'קיבועים ממופים',
+  aoi_fixations: 'שיוך קיבועים ל-AOI',
+  aoi_metrics: 'מדדי AOI',
+  sections: 'מקטעי ההעשרה',
+  mapped_gaze: 'מבט ממופה',
+  export_reference_image: 'תמונת הייחוס של הייצוא',
+  raw_fixations: 'קיבועים גולמיים',
+  raw_gaze: 'מבט גולמי',
+};
+
+export const RESEARCH_FILE_CATEGORY_LABELS: Record<ResearchFileCategory, string> = {
+  stimuli: 'תמונות הספרים',
+  enrichments: 'ייצוא העשרות',
+  eye_tracking: 'נתוני מעקב גולמיים',
+};
+
+export const RESEARCH_FILE_SOURCE_LABELS: Record<ResearchFileSource, string> = {
+  stimulus_set: 'סט תמונות של ספר',
+  single_image: 'תמונה בודדת',
+  pupil_enrichment_export: 'ייצוא העשרה מ-Pupil Cloud',
+  pupil_recording_export: 'ייצוא הקלטה מ-Pupil Cloud',
+};
+
+export const RESEARCH_FILE_UPLOAD_LABELS: Record<ResearchFileUploadStatus, string> = {
+  reserved: 'ההעלאה לא הושלמה',
+  stored: 'שמור',
+  failed: 'ההעלאה בוטלה',
+  missing: 'חסר במאגר',
+};
+
+export const RESEARCH_FILE_VALIDATION_LABELS: Record<ResearchFileValidation, string> = {
+  valid: 'מבנה תקין',
+  unverified: 'נבדקו כותרות ומזהים בלבד',
+  invalid: 'התוכן אינו תואם את הרישום',
+};
+
+export const RESEARCH_FILE_PROCESSING_LABELS: Record<ResearchFileProcessing, string> = {
+  processed: 'בשימוש במערכת',
+  not_processed: 'נשמר לשלב עתידי',
+  failed: 'העיבוד נכשל',
+};
+
+/** כישלון של פעולה במאגר הקבצים. ההודעות אינן מצטטות את השרת. */
+export const RESEARCH_FILE_FAILURE_LABELS: Record<ResearchFileFailure, string> = {
+  not_ready: 'מאגר הקבצים אינו מוכן: מיגרציה 0015 טרם הורצה בפרויקט.',
+  disabled: 'השמירה של סוג חומר זה כבויה במחקר. מנהל/ת המחקר מפעיל/ה אותה ב-SQL Editor.',
+  forbidden: 'הפעולה נדחתה: התפקיד שלך או הגדרות המחקר אינם מתירים אותה.',
+  duplicate: 'רשומה זהה כבר קיימת במחקר.',
+  conflict: 'הרשומה השתנתה בינתיים. הנתונים נטענו מחדש, ואפשר לנסות שוב.',
+  invalid: 'המסד דחה את הרישום: הפרטים אינם תואמים את כללי המאגר.',
+  too_large: 'הקובץ גדול מהמותר (50MB).',
+  type_refused: 'המאגר אינו מקבל קובץ מסוג זה.',
+  already_uploaded: 'במיקום זה כבר יש קובץ. הוא לא הוחלף.',
+  object_missing: 'הקובץ לא נמצא במאגר.',
+  size_mismatch: 'הגודל של הקובץ במאגר שונה מהרישום.',
+  hash_mismatch: 'התוכן אינו תואם את הגיבוב הרשום, ולכן לא נעשה בו שימוש.',
+  read_failed: 'לא ניתן לקרוא את הקובץ מהמכשיר. יש לבחור אותו שוב.',
+  quota: 'מכסת האחסון או התעבורה של הפרויקט מוצתה. יש לפנות למנהל/ת הפרויקט ב-Supabase.',
+  rate_limited: 'השירות עמוס. אפשר לנסות שוב בעוד זמן קצר.',
+  network: 'אין חיבור לשרת. אפשר לנסות שוב כשהחיבור יחזור.',
+  session_expired: 'ההתחברות הסתיימה. יש להיכנס שוב.',
+  cancelled: 'בוטל.',
+  failed: 'הפעולה נכשלה. אפשר לנסות שוב.',
 };
