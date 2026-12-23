@@ -138,7 +138,14 @@ The recording download ("Timeseries Data") has its own `fixations.csv` with
 beginning of the recording"), the two timestamps in ns, `duration [ms]`,
 `fixation x [px]`, `fixation y [px]` in scene-camera coordinates,
 `azimuth [deg]` and `elevation [deg]`. It is **not** mapped to a reference
-image. `info.json` carries a `wearer_name`; the application never opens it.
+image. Its `gaze.csv` (read on 23 December 2026 in the
+[data format](https://docs.pupil-labs.com/neon/data-collection/data-format/) page) has
+`section id`, `recording id`, `timestamp [ns]`, `gaze x [px]`, `gaze y [px]`, `worn`,
+`fixation id`, `blink id`, `azimuth [deg]` and `elevation [deg]`, also in scene-camera
+coordinates; a mapped `gaze.csv` is told apart by `gaze detected in reference image`.
+Since Phase 18C the file center can store both raw files. They are recognised by these
+headers and used in no calculation. `info.json` carries a `wearer_name`; the application never keeps it (only
+`recording_id` and `duration` are read, Phase 15).
 
 ## 7. Relationships
 

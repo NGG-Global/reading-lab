@@ -2,10 +2,12 @@ import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
 import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
+import { FileCenterFiltersProvider } from './components/FileCenterFiltersProvider';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
+import { ResearchFilesProvider } from './components/ResearchFilesProvider';
 import { SceneVideoBatchProvider } from './components/SceneVideoBatchProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
 import { PupilCloudContext } from './hooks/pupilCloudContext';
@@ -15,7 +17,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { ParticipantsPage } from './pages/ParticipantsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TasksPage } from './pages/TasksPage';
-import type { PupilCloudGateway, StudyRepository } from './repositories';
+import type { PupilCloudGateway, ResearchFileGateway, StudyRepository } from './repositories';
 
 // עמוד הייבוא והייצוא נטען בנפרד, כדי שספריות קריאת הקבצים והבדיקה שלהם לא יכבידו
 // על הטעינה הראשונית. הקוד נטען מאותו מקור של האתר בלבד.
@@ -34,6 +36,7 @@ const StimuliPage = lazy(() =>
 const AnalysisPage = lazy(() =>
   import('./pages/AnalysisPage').then((module) => ({ default: module.AnalysisPage })),
 );
+const FilesPage = lazy(() => import('./pages/FilesPage').then((module) => ({ default: module.FilesPage })));
 const IntegrationsPage = lazy(() =>
   import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
 );
@@ -47,19 +50,23 @@ interface ResearchAppProps {
   workspace: Workspace;
   /** השער ל-Pupil Cloud: מדומה בהדגמה בלבד; במסד הנתונים – השירות בצד השרת. */
   pupilCloud: PupilCloudGateway;
+  /** מאגר קובצי המחקר: בזיכרון בהדגמה; במסד הנתונים – האחסון הפרטי של המחקר. */
+  researchFiles: ResearchFileGateway;
 }
 
 /**
  * ממשק המחקר: מעטפת, עמודים ומצב הנתונים. כל המצב שבזיכרון (נתונים, ביטול, סינונים)
  * שייך לרכיב זה ונמחק כשהוא מוסר – למשל ביציאה מהמערכת.
  */
-export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppProps) {
+export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }: ResearchAppProps) {
   return (
     <WorkspaceContext value={workspace}>
       <PupilCloudContext value={pupilCloud}>
       <StudyDataProvider repository={repository}>
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
+            <ResearchFilesProvider gateway={researchFiles}>
+            <FileCenterFiltersProvider>
             <ReferenceImageStoreProvider>
               <SceneVideoBatchProvider>
               <GazeImportProvider>
@@ -93,6 +100,14 @@ export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppPr
                       }
                     />
                     <Route
+                      path="files"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <FilesPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
                       path="import-export"
                       element={
                         <Suspense fallback={<PageFallback />}>
@@ -115,6 +130,8 @@ export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppPr
               </GazeImportProvider>
               </SceneVideoBatchProvider>
             </ReferenceImageStoreProvider>
+            </FileCenterFiltersProvider>
+            </ResearchFilesProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>
       </StudyDataProvider>

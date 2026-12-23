@@ -255,11 +255,12 @@ describe('recordings page (demo)', () => {
     expect(tableRowKeys().at(-1)).toContain('012');
   });
 
-  it('opens a recording in a side panel with its six sections, without eye-tracking measures or video', async () => {
+  it('opens a recording in a side panel with its seven sections, without eye-tracking measures or video', async () => {
     const view = await openPage();
     const panel = await openRecording(view, 'R-3', '007A');
     expect(within(panel).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
       'פרטי ההקלטה',
+      'זמינות הנתונים',
       'שיוך לנבדק',
       'סיווג לתנאי ניסוי',
       'בקרת איכות',

@@ -1,6 +1,7 @@
 import { Archive, ChevronLeft, ChevronRight, Info, PencilLine, Play, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { useStoredReferenceImages } from '../../hooks/useReferenceImageStore';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
@@ -123,6 +124,12 @@ export function SpreadTimelinePanel({
     slots.findIndex((slot) => slot.sequence === slotSequence),
   );
   const slot = slots[slotIndex] ?? null;
+  // התמונה המוצגת והבאה אחריה, כדי שהמעבר קדימה יהיה רציף.
+  const nearbyImages = useMemo(
+    () => slots.slice(slotIndex, slotIndex + 2).map((entry) => entry.current),
+    [slots, slotIndex],
+  );
+  useStoredReferenceImages(nearbyImages);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingEntry = editingId === null ? null : (segments.find((entry) => entry.segment.id === editingId) ?? null);

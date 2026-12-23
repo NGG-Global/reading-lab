@@ -23,6 +23,17 @@ export function formatCount(count: number, one: string, many: string): string {
   return count === 1 ? one : `${formatNumber(count)} ${many}`;
 }
 
+const sizeFormatter = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
+
+/** גודל קובץ, ביחידות עשרוניות (1MB = 1,000,000 בתים), כמו במגבלות של Supabase. */
+export function formatFileSize(bytes: number | null): string {
+  if (bytes === null) return MISSING_VALUE;
+  if (bytes < 1_000) return `${formatNumber(bytes)}B`;
+  if (bytes < 1_000_000) return `${sizeFormatter.format(bytes / 1_000)}KB`;
+  if (bytes < 1_000_000_000) return `${sizeFormatter.format(bytes / 1_000_000)}MB`;
+  return `${sizeFormatter.format(bytes / 1_000_000_000)}GB`;
+}
+
 /** אחוז שלם. `null` – אין בסיס לחישוב; מוצג כערך חסר ולא כ-0%. */
 export function formatPercent(value: number | null): string {
   return value === null ? MISSING_VALUE : `${formatNumber(Math.round(value))}%`;

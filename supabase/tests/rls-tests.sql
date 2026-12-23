@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0014).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0015).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -49,7 +49,8 @@ declare
     'analysis_runs', 'analysis_source_files', 'analysis_label_assignments',
     'analysis_reference_confirmations', 'analysis_aoi_versions', 'analysis_section_reviews',
     'analysis_session_choices', 'analysis_exports', 'aoi_sets',
-    'analysis_coordinate_verifications', 'analysis_section_review_history'
+    'analysis_coordinate_verifications', 'analysis_section_review_history',
+    'research_files', 'research_file_recordings', 'research_enrichments'
   ];
   v_ids jsonb;
   v_results jsonb := '[]'::jsonb;
@@ -87,7 +88,8 @@ begin
       'new_id4', 'new_id5', 'new_id6', 'new_id7',
       'run_a', 'run_b', 'file_a', 'aoi_a', 'label_a', 'confirmation_a', 'review_a', 'choice_a',
       'aoi_set_a1', 'aoi_set_a2', 'aoi_set_b1',
-      'run_l', 'file_l', 'confirmation_l', 'confirmation_l2', 'verification_l', 'review_l'
+      'run_l', 'file_l', 'confirmation_l', 'confirmation_l2', 'verification_l', 'review_l',
+      'rf_fix', 'rf_gaze', 'rf_stim', 'rf_b', 'rf_done', 'enr_a'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -284,6 +286,41 @@ begin
         (v_ids ->> 'aoi_set_a1')::uuid, 1, repeat('6a', 32), repeat('a2', 32), (v_ids ->> 'verification_l')::uuid,
         'aoi-half-open-1', 0, 0, 0, 0, (v_ids ->> 'm_researcher_a')::uuid);
 
+    -- Research files (0015). Study A: all three storage switches on, a stored
+    -- mapped fixation file with its object and export, a reserved raw gaze file
+    -- without an object, a reserved raw fixation file whose object arrived but
+    -- was not confirmed, and a stored reference image. Study B: switches off, one
+    -- stored raw file. The objects are records only; no bytes exist.
+    update public.studies set stimulus_storage_enabled = true, enrichment_storage_enabled = true,
+        eye_tracking_storage_enabled = true where id = (v_ids ->> 'study_a')::uuid;
+    insert into public.research_files (id, study_id, file_kind, sha256, byte_size, mime_type, source_type,
+        reference_image_id, mapper_variant, row_count, image_width_px, image_height_px, validation_status,
+        processing_status, uploaded_by_member_id) values
+      ((v_ids ->> 'rf_fix')::uuid, (v_ids ->> 'study_a')::uuid, 'mapped_fixations', repeat('f1', 32), 2048, 'text/csv',
+        'pupil_enrichment_export', null, 'reference_image', 12, null, null, 'valid', 'processed', (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'rf_gaze')::uuid, (v_ids ->> 'study_a')::uuid, 'raw_gaze', repeat('f2', 32), 4096, 'text/csv',
+        'pupil_recording_export', null, null, null, null, null, 'unverified', 'not_processed', (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'rf_done')::uuid, (v_ids ->> 'study_a')::uuid, 'raw_fixations', repeat('f3', 32), 512, 'text/csv',
+        'pupil_recording_export', null, null, 4, null, null, 'valid', 'not_processed', (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'rf_stim')::uuid, (v_ids ->> 'study_a')::uuid, 'stimulus_image', repeat('a2', 32), 1024, 'image/png',
+        'stimulus_set', (v_ids ->> 'image_a2')::uuid, null, null, 64, 40, 'valid', 'processed', (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'rf_b')::uuid, (v_ids ->> 'study_b')::uuid, 'raw_fixations', repeat('f1', 32), 2048, 'text/csv',
+        'pupil_recording_export', null, null, 12, null, null, 'valid', 'not_processed', (v_ids ->> 'm_admin_b')::uuid);
+    insert into public.research_file_recordings (study_id, file_id, recording_id) values
+      ((v_ids ->> 'study_a')::uuid, (v_ids ->> 'rf_fix')::uuid, (v_ids ->> 'recording_a')::uuid),
+      ((v_ids ->> 'study_a')::uuid, (v_ids ->> 'rf_gaze')::uuid, (v_ids ->> 'recording_a')::uuid),
+      ((v_ids ->> 'study_a')::uuid, (v_ids ->> 'rf_done')::uuid, (v_ids ->> 'recording_a')::uuid),
+      ((v_ids ->> 'study_b')::uuid, (v_ids ->> 'rf_b')::uuid, (v_ids ->> 'recording_b')::uuid);
+    insert into storage.objects (bucket_id, name, metadata)
+    select f.bucket_id, f.object_path, jsonb_build_object('size', f.byte_size, 'mimetype', f.mime_type)
+    from public.research_files as f
+    where f.id in ((v_ids ->> 'rf_fix')::uuid, (v_ids ->> 'rf_done')::uuid, (v_ids ->> 'rf_stim')::uuid, (v_ids ->> 'rf_b')::uuid);
+    update public.research_files set upload_status = 'stored'
+      where id in ((v_ids ->> 'rf_fix')::uuid, (v_ids ->> 'rf_stim')::uuid, (v_ids ->> 'rf_b')::uuid);
+    insert into public.research_enrichments (id, study_id, group_sha256, member_sha256s, file_sha256s, mapper_variant, stored_by_member_id) values
+      ((v_ids ->> 'enr_a')::uuid, (v_ids ->> 'study_a')::uuid, repeat('9a', 32), array[repeat('f1', 32)],
+        array[repeat('f1', 32)], 'reference_image', (v_ids ->> 'm_researcher_a')::uuid);
+
     insert into public.tasks (id, study_id, title, category, participant_id) values
       ((v_ids ->> 'task_a')::uuid, (v_ids ->> 'study_a')::uuid, 'rls test task', 'mapping', (v_ids ->> 'child_a')::uuid),
       ((v_ids ->> 'task_b')::uuid, (v_ids ->> 'study_b')::uuid, 'rls test task', 'mapping', null);
@@ -329,7 +366,7 @@ begin
       listed (ord, area, test, actor, prepare, sql, expected) as (
         values
         -- ---------------------------------------------------------------- 0
-        (1, '0. Installation', 'Row Level Security is enabled on all twenty-seven tables', 'owner', null,
+        (1, '0. Installation', 'Row Level Security is enabled on all thirty tables', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
@@ -339,8 +376,9 @@ begin
                                  'analysis_label_assignments','analysis_reference_confirmations',
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
-                                 'analysis_coordinate_verifications','analysis_section_review_history')$t$,
-          'count=27'),
+                                 'analysis_coordinate_verifications','analysis_section_review_history',
+                                 'research_files','research_file_recordings','research_enrichments')$t$,
+          'count=30'),
         (2, '0. Installation', 'anon holds no privilege on any table', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r'
@@ -351,7 +389,8 @@ begin
                                  'analysis_label_assignments','analysis_reference_confirmations',
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
-                                 'analysis_coordinate_verifications','analysis_section_review_history')
+                                 'analysis_coordinate_verifications','analysis_section_review_history',
+                                 'research_files','research_file_recordings','research_enrichments')
                and has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger')$t$,
           'count=0'),
         (3, '0. Installation', 'authenticated holds no DELETE or TRUNCATE privilege', 'owner', null,
@@ -364,7 +403,8 @@ begin
                                  'analysis_label_assignments','analysis_reference_confirmations',
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
-                                 'analysis_coordinate_verifications','analysis_section_review_history')
+                                 'analysis_coordinate_verifications','analysis_section_review_history',
+                                 'research_files','research_file_recordings','research_enrichments')
                and has_table_privilege('authenticated', c.oid, 'delete, truncate')$t$,
           'count=0'),
         (4, '0. Installation', 'authenticated and service_role cannot write to audit_log', 'owner', null,
@@ -381,11 +421,14 @@ begin
                      where n.nspname = 'private' and has_function_privilege('anon', p.oid, 'execute'))
                   + has_schema_privilege('anon', 'private', 'usage')::integer$t$,
           'count=0'),
-        (7, '0. Installation', 'authenticated can execute only the five policy helpers', 'owner', null,
+        (7, '0. Installation', 'authenticated can execute only the ten policy and storage helpers', 'owner', null,
           $t$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute')
                and p.proname not in ('readable_study_ids', 'writable_study_ids', 'admin_study_ids',
-                                     'is_study_admin', 'is_valid_language_exposure')$t$,
+                                     'is_study_admin', 'is_valid_language_exposure',
+                                     'research_reader_study_ids', 'research_storage_enabled',
+                                     'can_upload_research_object', 'can_read_research_object',
+                                     'research_object_size')$t$,
           'count=0'),
         (8, '0. Installation', 'no policy grants anything to anon or to public', 'owner', null,
           $t$select count(*) from pg_policies
@@ -397,7 +440,8 @@ begin
                                  'analysis_label_assignments','analysis_reference_confirmations',
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
-                                 'analysis_coordinate_verifications','analysis_section_review_history')
+                                 'analysis_coordinate_verifications','analysis_section_review_history',
+                                 'research_files','research_file_recordings','research_enrichments')
                and roles <> array['authenticated']::name[]$t$,
           'count=0'),
         (9, '0. Installation', 'no DELETE policy exists', 'owner', null,
@@ -410,7 +454,8 @@ begin
                                  'analysis_label_assignments','analysis_reference_confirmations',
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
-                                 'analysis_coordinate_verifications','analysis_section_review_history')$t$,
+                                 'analysis_coordinate_verifications','analysis_section_review_history',
+                                 'research_files','research_file_recordings','research_enrichments')$t$,
           'count=0'),
 
         -- ---------------------------------------------------------------- 1
@@ -1450,7 +1495,169 @@ begin
         (1851, '18. Local AOI measurement (0014)', 'an archived study receives no local approval', 'admin_a', $t$update public.studies set archived_at = now() where id = '{study_a}'$t$,
           $t$select public.save_study_changes('{study_a}', '[{"entity": "analysis_section_review", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_l}", "section_sha256": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c", "logical_sha256": "1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c", "origin": "pupil_native", "group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "recording_id": "{recording_a}", "measurement_source": "local_aoi", "session_id": "{session_a}", "condition_id": "{cond_a_hebrew}", "printed_language": null, "decision": "approved", "reason_code": null, "reference_image_id": "{image_a2}", "aoi_version_id": null, "source_file_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "label_sha256s": [], "context_sha256": "e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4", "configuration_sha256": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5", "data_sha256": "e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6", "row_count": 12, "quarantined_row_count": 0, "print_ms": 800, "print_count": 4, "illustration_ms": 9200, "illustration_count": 8, "other_print_ms": 0, "other_print_count": 0, "other_page_ms": 0, "other_page_count": 0, "off_book_ms": 0, "off_book_count": 0, "mapping_missing_ms": 0, "mapping_missing_count": 0, "unknown_ms": 0, "unknown_count": 0, "ignore_ms": 0, "ignore_count": 0, "outside_all_aois_ms": 0, "outside_all_aois_count": 0, "flag_codes": [], "quarantine_codes": [], "aoi_set_id": "{aoi_set_a1}", "aoi_set_version": 1, "aoi_geometry_sha256": "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a", "aoi_image_sha256": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", "coordinate_verification_id": "{verification_l}", "classification_algorithm": "aoi-half-open-1", "decided_by_member_id": "{m_admin_a}"}}]')$t$, 'error=42501'),
         (1852, '18. Local AOI measurement (0014)', 'the audit log of a withdrawal names the changed columns, not the values', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "analysis_coordinate_verification", "kind": "update", "id": "{verification_l}", "version": 1, "values": {"withdrawn_by_member_id": "{m_admin_a}"}}]')$t$,
-          $t$select count(*) from public.audit_log where entity_type = 'analysis_coordinate_verifications' and record_id = '{verification_l}' and action = 'update' and changed_columns @> array['withdrawn_at', 'withdrawn_by_member_id'] and details is null$t$, 'count=1')
+          $t$select count(*) from public.audit_log where entity_type = 'analysis_coordinate_verifications' and record_id = '{verification_l}' and action = 'update' and changed_columns @> array['withdrawn_at', 'withdrawn_by_member_id'] and details is null$t$, 'count=1'),
+
+        -- ---------------------------------------------------------------- 19
+        (1900, '19. Research file storage (0015)', 'the three buckets exist and are private, with a size limit', 'owner', null,
+          $t$select count(*) from storage.buckets where id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and public is false and file_size_limit = 50000000 and allowed_mime_types is not null$t$, 'count=3'),
+        (1901, '19. Research file storage (0015)', 'Row Level Security is enabled on the storage objects', 'owner', null,
+          $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'storage' and c.relname = 'objects' and c.relrowsecurity$t$, 'count=1'),
+        (1902, '19. Research file storage (0015)', 'the storage policies are one read and one insert policy, for signed-in users only', 'owner', null,
+          $t$select count(*) from pg_policies where schemaname = 'storage' and policyname like 'reading_lab_%' and cmd in ('SELECT', 'INSERT') and roles = array['authenticated']::name[]$t$, 'count=2'),
+        (1903, '19. Research file storage (0015)', 'the storage switches of a new study are off', 'owner', $t$insert into public.studies (id, name) values ('{new_id}', 'rls-test-switches')$t$,
+          $t$select count(*) from public.studies where id = '{new_id}' and not stimulus_storage_enabled and not enrichment_storage_enabled and not eye_tracking_storage_enabled$t$, 'count=1'),
+        (1904, '19. Research file storage (0015)', 'an administrator cannot change the stimulus switch through the API', 'admin_a', null,
+          $t$update public.studies set stimulus_storage_enabled = false where id = '{study_a}'$t$, 'error=42501'),
+        (1905, '19. Research file storage (0015)', 'an administrator cannot change the enrichment switch through the API', 'admin_a', null,
+          $t$update public.studies set enrichment_storage_enabled = false where id = '{study_a}'$t$, 'error=42501'),
+        (1906, '19. Research file storage (0015)', 'an administrator cannot change the eye_tracking switch through the API', 'admin_a', null,
+          $t$update public.studies set eye_tracking_storage_enabled = false where id = '{study_a}'$t$, 'error=42501'),
+        (1907, '19. Research file storage (0015)', 'a researcher reads the files of the study', 'researcher_a', null,
+          $t$select count(*) from public.research_files where study_id = '{study_a}'$t$, 'count=4'),
+        (1908, '19. Research file storage (0015)', 'a viewer reads the reference images only', 'viewer_a', null,
+          $t$select count(*) from public.research_files$t$, 'count=1'),
+        (1909, '19. Research file storage (0015)', 'a viewer sees no recording link', 'viewer_a', null,
+          $t$select count(*) from public.research_file_recordings$t$, 'count=0'),
+        (1910, '19. Research file storage (0015)', 'a viewer sees no stored export', 'viewer_a', null,
+          $t$select count(*) from public.research_enrichments$t$, 'count=0'),
+        (1911, '19. Research file storage (0015)', 'a suspended member sees no file', 'suspended_a', null,
+          $t$select count(*) from public.research_files$t$, 'count=0'),
+        (1912, '19. Research file storage (0015)', 'an anonymous sign-in sees no file', 'anonymous_a', null,
+          $t$select count(*) from public.research_files$t$, 'count=0'),
+        (1913, '19. Research file storage (0015)', 'a viewer of study B who is a researcher in study A sees no raw file of study B', 'researcher_a', null,
+          $t$select count(*) from public.research_files where study_id = '{study_b}'$t$, 'count=0'),
+        (1914, '19. Research file storage (0015)', 'a researcher lists the confirmed objects of the own study only', 'researcher_a', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=2'),
+        (1915, '19. Research file storage (0015)', 'an administrator of study B lists the object of study B only', 'admin_b', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=1'),
+        (1916, '19. Research file storage (0015)', 'a viewer lists the reference image and no participant data', 'viewer_a', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%']) and bucket_id = 'study-stimuli'$t$, 'count=1'),
+        (1917, '19. Research file storage (0015)', 'a viewer reaches no enrichment or eye-tracking object', 'viewer_a', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%']) and bucket_id <> 'study-stimuli'$t$, 'count=0'),
+        (1918, '19. Research file storage (0015)', 'a non-member lists no object', 'outsider', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=0'),
+        (1919, '19. Research file storage (0015)', 'a suspended member lists no object', 'suspended_a', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=0'),
+        (1920, '19. Research file storage (0015)', 'an anonymous sign-in lists no object', 'anonymous_a', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=0'),
+        (1921, '19. Research file storage (0015)', 'anon lists no object', 'anon', null,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=0'),
+        (1922, '19. Research file storage (0015)', 'a researcher uploads to the path of a reservation', 'researcher_a', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 4096}')$t$, 'affected=1'),
+        (1923, '19. Research file storage (0015)', 'an object without a reservation is refused', 'researcher_a', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{new_id}', '{"size": 100}')$t$, 'error=42501'),
+        (1924, '19. Research file storage (0015)', 'a reservation does not open a path in another bucket', 'researcher_a', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-stimuli', '{study_a}/{rf_gaze}', '{"size": 100}')$t$, 'error=42501'),
+        (1925, '19. Research file storage (0015)', 'a path below the reserved path is refused', 'researcher_a', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}/x', '{"size": 100}')$t$, 'error=42501'),
+        (1926, '19. Research file storage (0015)', 'a viewer uploads nothing', 'viewer_a', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 100}')$t$, 'error=42501'),
+        (1927, '19. Research file storage (0015)', 'an administrator of another study uploads nothing to study A', 'admin_b', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 100}')$t$, 'error=42501'),
+        (1928, '19. Research file storage (0015)', 'a non-member uploads nothing', 'outsider', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 100}')$t$, 'error=42501'),
+        (1929, '19. Research file storage (0015)', 'anon uploads nothing', 'anon', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 100}')$t$, 'error=42501'),
+        (1930, '19. Research file storage (0015)', 'the path of a confirmed file does not accept another object', 'researcher_a', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-enrichments', '{study_a}/{rf_fix}', '{"size": 100}')$t$, 'error=42501'),
+        (1931, '19. Research file storage (0015)', 'no object is changed through the API', 'admin_a', null,
+          $t$update storage.objects set metadata = '{}' where bucket_id = 'study-enrichments' and name = '{study_a}/{rf_fix}'$t$, 'affected=0'),
+        (1932, '19. Research file storage (0015)', 'a researcher reserves a file; location, version and state come from the database', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"], "bucket_id": "study-stimuli", "object_path": "x", "upload_status": "stored", "version_number": 9}}]')$t$,
+          $t$select count(*) from public.research_files where id = '{new_id}' and bucket_id = 'study-enrichments' and object_path = '{study_a}/{new_id}' and upload_status = 'reserved' and version_number = 1 and stored_at is null$t$, 'count=1'),
+        (1933, '19. Research file storage (0015)', 'the reservation records its recordings', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$,
+          $t$select count(*) from public.research_file_recordings where file_id = '{new_id}' and recording_id = '{recording_a}'$t$, 'count=1'),
+        (1934, '19. Research file storage (0015)', 'a recording of another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_b}"]}}]')$t$, 'error=23503'),
+        (1935, '19. Research file storage (0015)', 'a viewer reserves nothing', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=42501'),
+        (1936, '19. Research file storage (0015)', 'an administrator of another study reserves nothing in study A', 'admin_b', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=42501'),
+        (1937, '19. Research file storage (0015)', 'a closed switch refuses the reservation', 'admin_b', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "raw_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_recording_export", "mapper_variant": null, "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_admin_b}", "recording_ids": ["{recording_b}"]}}]')$t$, 'error=42501'),
+        (1938, '19. Research file storage (0015)', 'a file is recorded in the name of the signed-in member', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_admin_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=42501'),
+        (1939, '19. Research file storage (0015)', 'the same content of the same kind is stored once per study', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=23505'),
+        (1940, '19. Research file storage (0015)', 'the same content may be stored in another study', 'admin_b', null,
+          $t$select count(*) from public.research_files where sha256 = repeat('f1', 32)$t$, 'count=1'),
+        (1941, '19. Research file storage (0015)', 'an unknown kind such as a video is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "scene_video", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "video/mp4", "source_type": "pupil_recording_export", "mapper_variant": null, "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=23514'),
+        (1942, '19. Research file storage (0015)', 'a file above the size limit is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 50000001, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=23514'),
+        (1943, '19. Research file storage (0015)', 'an invalid file is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "invalid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=23514'),
+        (1944, '19. Research file storage (0015)', 'a stimulus file matches the hash of its reference image', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "stimulus_image", "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "byte_size": 1024, "mime_type": "image/png", "source_type": "single_image", "reference_image_id": "{image_a1}", "image_width_px": 64, "image_height_px": 40, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}"}}]')$t$, 'affected=1'),
+        (1945, '19. Research file storage (0015)', 'a stimulus file with another hash is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "stimulus_image", "sha256": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", "byte_size": 1024, "mime_type": "image/png", "source_type": "single_image", "reference_image_id": "{image_a1}", "image_width_px": 64, "image_height_px": 40, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1946, '19. Research file storage (0015)', 'a stimulus file for the image of another position is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "stimulus_image", "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "byte_size": 1024, "mime_type": "image/png", "source_type": "single_image", "reference_image_id": "{image_a2}", "image_width_px": 64, "image_height_px": 40, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1947, '19. Research file storage (0015)', 'a stimulus file for an image of another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "stimulus_image", "sha256": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", "byte_size": 1024, "mime_type": "image/png", "source_type": "single_image", "reference_image_id": "{image_b1}", "image_width_px": 64, "image_height_px": 40, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1948, '19. Research file storage (0015)', 'an interrupted upload is completed once the object is there', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_done}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$,
+          $t$select count(*) from public.research_files where id = '{rf_done}' and upload_status = 'stored' and stored_at is not null$t$, 'count=1'),
+        (1949, '19. Research file storage (0015)', 'another member may complete it, in their own name', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_done}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_admin_a}", "archived": false}}]')$t$,
+          $t$select count(*) from public.research_files where id = '{rf_done}' and upload_status = 'stored' and uploaded_by_member_id = '{m_admin_a}'$t$, 'count=1'),
+        (1950, '19. Research file storage (0015)', 'a file without an object is not confirmed', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_gaze}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=RLF01'),
+        (1951, '19. Research file storage (0015)', 'an object of another size is not confirmed', 'researcher_a', $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 4095}')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_gaze}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=RLF02'),
+        (1952, '19. Research file storage (0015)', 'a file with gaze data is not confirmed without its recordings', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 2048, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": []}}]'); insert into storage.objects (bucket_id, name, metadata) values ('study-enrichments', '{study_a}/{new_id}', '{"size": 2048}')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{new_id}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=23514'),
+        (1953, '19. Research file storage (0015)', 'a given up upload frees the content for a new attempt', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_gaze}", "version": 1, "values": {"upload_status": "failed", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "raw_gaze", "sha256": "f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_recording_export", "mapper_variant": null, "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'affected=1'),
+        (1954, '19. Research file storage (0015)', 'a given up upload is final', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_gaze}", "version": 1, "values": {"upload_status": "failed", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_gaze}", "version": 2, "values": {"upload_status": "reserved", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=23514'),
+        (1955, '19. Research file storage (0015)', 'a stored file is not marked missing while its object exists', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_fix}", "version": 2, "values": {"upload_status": "missing", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=23514'),
+        (1956, '19. Research file storage (0015)', 'a confirmation based on an old version is a conflict', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_done}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_done}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=RLC01'),
+        (1957, '19. Research file storage (0015)', 'a viewer confirms nothing', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_done}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": false}}]')$t$, 'error=42501'),
+        (1958, '19. Research file storage (0015)', 'a file of another study is not changed', 'admin_b', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "research_file", "kind": "update", "id": "{rf_fix}", "version": 2, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_admin_b}", "archived": false}}]')$t$, 'error=RLN01'),
+        (1959, '19. Research file storage (0015)', 'the hash of a stored file does not change', 'admin_a', null,
+          $t$update public.research_files set sha256 = repeat('00', 32) where id = '{rf_fix}'$t$, 'error=42501'),
+        (1960, '19. Research file storage (0015)', 'the path of a stored file does not change', 'admin_a', null,
+          $t$update public.research_files set object_path = 'x' where id = '{rf_fix}'$t$, 'error=42501'),
+        (1961, '19. Research file storage (0015)', 'no file record is deleted', 'admin_a', null,
+          $t$delete from public.research_files where id = '{rf_fix}'$t$, 'error=42501'),
+        (1962, '19. Research file storage (0015)', 'the recordings of a stored file do not change', 'researcher_a', null,
+          $t$insert into public.research_file_recordings (study_id, file_id, recording_id) values ('{study_a}', '{rf_fix}', '{recording_a}')$t$, 'error=23514'),
+        (1963, '19. Research file storage (0015)', 'a replacement is the next version and the replaced row stays', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"], "replaces_file_id": "{rf_fix}"}}]')$t$,
+          $t$select (select version_number from public.research_files where id = '{new_id}') * 10 + (select count(*) from public.research_files where id = '{rf_fix}' and upload_status = 'stored')$t$, 'count=21'),
+        (1964, '19. Research file storage (0015)', 'a file is replaced once', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"], "replaces_file_id": "{rf_fix}"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id2}", "values": {"file_kind": "mapped_fixations", "sha256": "e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"], "replaces_file_id": "{rf_fix}"}}]')$t$, 'error=23505'),
+        (1965, '19. Research file storage (0015)', 'a file does not replace a file of another kind', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "raw_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_recording_export", "mapper_variant": null, "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"], "replaces_file_id": "{rf_fix}"}}]')$t$, 'error=23514'),
+        (1966, '19. Research file storage (0015)', 'an administrator archives a file; the object stays readable', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_fix}", "version": 2, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": true}}]')$t$,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%']) and name = '{study_a}/{rf_fix}'$t$, 'count=1'),
+        (1967, '19. Research file storage (0015)', 'a researcher archives nothing', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_fix}", "version": 2, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "archived": true}}]')$t$, 'error=42501'),
+        (1968, '19. Research file storage (0015)', 'a stored export names stored files', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_enrichment", "kind": "create", "id": "{new_id}", "values": {"group_sha256": "9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "member_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "file_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "mapper_variant": "reference_image", "stored_by_member_id": "{m_researcher_a}"}}]')$t$, 'affected=1'),
+        (1969, '19. Research file storage (0015)', 'an export with a file that is not stored is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_enrichment", "kind": "create", "id": "{new_id}", "values": {"group_sha256": "9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "member_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "file_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "7777777777777777777777777777777777777777777777777777777777777777"], "mapper_variant": "reference_image", "stored_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (1970, '19. Research file storage (0015)', 'an export is stored once per study', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_enrichment", "kind": "create", "id": "{new_id}", "values": {"group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "member_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "file_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "mapper_variant": "reference_image", "stored_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23505'),
+        (1971, '19. Research file storage (0015)', 'a replacing export is the next version', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_enrichment", "kind": "create", "id": "{new_id}", "values": {"group_sha256": "9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "member_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "file_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "mapper_variant": "reference_image", "stored_by_member_id": "{m_researcher_a}", "replaces_enrichment_id": "{enr_a}"}}]')$t$,
+          $t$select count(*) from public.research_enrichments where id = '{new_id}' and version_number = 2 and replaces_enrichment_id = '{enr_a}'$t$, 'count=1'),
+        (1972, '19. Research file storage (0015)', 'an export does not replace an export of another study', 'admin_b', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "research_enrichment", "kind": "create", "id": "{new_id}", "values": {"group_sha256": "9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "member_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "file_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "mapper_variant": "reference_image", "stored_by_member_id": "{m_admin_b}", "replaces_enrichment_id": "{enr_a}"}}]')$t$, 'error=23514'),
+        (1973, '19. Research file storage (0015)', 'files are not removed from a stored export', 'researcher_a', null,
+          $t$update public.research_enrichments set file_sha256s = array[repeat('a9', 32)] where id = '{enr_a}'$t$, 'error=42501'),
+        (1974, '19. Research file storage (0015)', 'a viewer records no export', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_enrichment", "kind": "create", "id": "{new_id}", "values": {"group_sha256": "9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c", "member_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "file_sha256s": ["f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1"], "mapper_variant": "reference_image", "stored_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=42501'),
+        (1975, '19. Research file storage (0015)', 'an archived study receives no reservation', 'admin_a', $t$update public.studies set archived_at = now() where id = '{study_a}'$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7", "byte_size": 100, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_admin_a}", "recording_ids": ["{recording_a}"]}}]')$t$, 'error=42501'),
+        (1976, '19. Research file storage (0015)', 'an archived study receives no object', 'admin_a', $t$update public.studies set archived_at = now() where id = '{study_a}'$t$,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 4096}')$t$, 'error=42501'),
+        (1977, '19. Research file storage (0015)', 'the files of an archived study stay readable for its researchers', 'admin_a', $t$update public.studies set archived_at = now() where id = '{study_a}'$t$,
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=2'),
+        (1978, '19. Research file storage (0015)', 'the audit log of a confirmation names the changed columns, not the values', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_done}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_admin_a}", "archived": false}}]')$t$,
+          $t$select count(*) from public.audit_log where entity_type = 'research_files' and record_id = '{rf_done}' and action = 'update' and changed_columns @> array['upload_status', 'stored_at'] and details is null$t$, 'count=1'),
+        (1979, '19. Research file storage (0015)', 'content whose copy was found damaged can be stored again', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_fix}", "version": 2, "values": {"upload_status": "stored", "validation_status": "invalid", "processing_status": "processed", "archived": false}}, {"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "byte_size": 2048, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$,
+          $t$select count(*) from public.research_files where study_id = '{study_a}' and sha256 = repeat('f1', 32) and archived_at is null$t$, 'count=2')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

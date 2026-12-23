@@ -83,7 +83,7 @@ import { AccessError } from './AccessError';
  */
 
 /** אוצר מילים סגור. `Record<T, true>` מבטיח שהרשימה תואמת בדיוק את טיפוס המודל. */
-function vocabulary<T extends string>(values: Record<T, true>) {
+export function vocabulary<T extends string>(values: Record<T, true>) {
   const allowed = new Set<string>(Object.keys(values));
   return z.custom<T>((value) => typeof value === 'string' && allowed.has(value));
 }
@@ -544,7 +544,7 @@ export const studyRow = z.object({
   analysis_exports_enabled: z.boolean(),
 });
 
-const studyMemberRow = z.object({
+export const studyMemberRow = z.object({
   id,
   researcher_code: z.string().nullable(),
   status: membershipStatus,

@@ -44,6 +44,18 @@ export {
   SERVER_CONNECTION_STATES,
   type EdgeFunctionResponse,
 } from './pupilConnectionResponse';
+export {
+  createDemoResearchFileGateway,
+  InMemoryResearchFileGateway,
+  ResearchFileMemory,
+  type MemoryActor,
+} from './InMemoryResearchFileGateway';
+export {
+  ResearchFileError,
+  toResearchFileFailure,
+  type ResearchFileGateway,
+  type TransferOptions,
+} from './ResearchFileGateway';
 export { isLocalRepository } from './StudyRepository';
 export type {
   LocalStudyRepository,

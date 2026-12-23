@@ -197,6 +197,25 @@ export function buildNewEditionChanges(
   };
 }
 
+/**
+ * מהדורות (גם בארכיון) שכל תמונותיהן זהות בתוכנן ובמקומן לסט שנבחר. משמש כדי למנוע
+ * יצירה בטעות של אותה מהדורה פעם שנייה.
+ */
+export function findEditionsWithSameImages(
+  dataset: StudyDataset,
+  images: readonly Pick<LoadedReferenceImage, 'sequence' | 'sha256'>[],
+): StimulusEdition[] {
+  if (images.length === 0) return [];
+  const wanted = new Map(images.map((image) => [image.sequence, image.sha256]));
+  return dataset.stimulusEditions.filter((edition) => {
+    const slots = listEditionSlots(dataset, edition.id);
+    return (
+      slots.length === wanted.size &&
+      slots.every((slot) => slot.revisions.some((image) => image.sha256 === wanted.get(slot.sequence)))
+    );
+  });
+}
+
 /* ---------- בחירה מחדש של התמונות ---------- */
 
 export type SlotMatch =
@@ -255,16 +274,17 @@ export function planReselection(
   const matches = slots.map((slot): SlotMatch => {
     const image = loaded.get(slot.sequence);
     if (image === undefined) throw new RangeError('Structure was checked above');
-    if (slot.current.sha256 === image.sha256) {
-      return { status: 'match', slot, image, revision: slot.current };
-    }
-    const earlier = [...slot.revisions].reverse().find((revision) => revision.sha256 === image.sha256);
-    if (earlier !== undefined) {
-      return { status: 'matches_earlier_revision', slot, image, revision: earlier };
-    }
-    return { status: 'changed', slot, image };
+    return matchSlot(slot, image);
   });
   return { ok: true, matches };
+}
+
+/** משווה תמונה אחת לגרסאות של מקום אחד ברצף, לפי גיבוב התוכן בלבד. */
+export function matchSlot(slot: EditionSlot, image: LoadedReferenceImage): SlotMatch {
+  if (slot.current.sha256 === image.sha256) return { status: 'match', slot, image, revision: slot.current };
+  const earlier = [...slot.revisions].reverse().find((revision) => revision.sha256 === image.sha256);
+  if (earlier !== undefined) return { status: 'matches_earlier_revision', slot, image, revision: earlier };
+  return { status: 'changed', slot, image };
 }
 
 /**

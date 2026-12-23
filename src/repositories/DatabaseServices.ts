@@ -1,5 +1,6 @@
 import type { AuthRepository } from './AuthRepository';
 import type { PupilCloudGateway } from './PupilCloudGateway';
+import type { ResearchFileGateway } from './ResearchFileGateway';
 import type { SessionScopedStudyRepository } from './StudyRepository';
 import type { AccessLostReason, StudyAccessScope } from './SupabaseStudyRepository';
 
@@ -22,4 +23,9 @@ export interface DatabaseServices {
    * נוצרת לכל הפעלה של מחקר; הדפדפן שולח את מזהה המחקר בלבד.
    */
   createPupilCloudGateway(studyId: string): PupilCloudGateway;
+  /**
+   * מאגר הקבצים הפרטי של מחקר מורשה (שלב 18C, מיגרציה 0015), עם ההתחברות של המשתמש/ת.
+   * ההרשאות והמתגים נאכפים במסד ובמדיניות של Supabase Storage.
+   */
+  createResearchFileGateway(scope: StudyAccessScope): ResearchFileGateway;
 }

@@ -2,6 +2,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyDataset, StudyRecord, StudyRole } from '../models';
+import { ResearchFileMemory } from '../repositories';
+import { assessRecordingAvailability } from '../services/recordingAvailability';
 import { SAVE_FAILURE_MESSAGES } from '../utils/labels';
 import { at } from './fixtures';
 import { localExportFiles, localFixture } from './localFixtures';
@@ -15,10 +17,10 @@ import { buildZip } from './zipFixture';
 
 const fixture = localFixture();
 
-function exportZip(): File {
+function exportZip(source: Parameters<typeof localExportFiles>[0] = fixture): File {
   const encoder = new TextEncoder();
   const zip = buildZip(
-    Object.entries(localExportFiles(fixture)).map(([name, content]) => ({
+    Object.entries(localExportFiles(source)).map(([name, content]) => ({
       name,
       data: typeof content === 'string' ? encoder.encode(content) : content,
     })),
@@ -70,13 +72,14 @@ interface OpenOptions {
   databases?: Map<string, FakeDatabase>;
   dataset?: StudyDataset;
   study?: StudyRecord;
+  researchFiles?: Map<string, ResearchFileMemory>;
 }
 
-async function openAs({ role, researcherCode = 'RA-01', databases = new Map<string, FakeDatabase>(), dataset = fixture.dataset, study = STUDY_A }: OpenOptions) {
+async function openAs({ role, researcherCode = 'RA-01', databases = new Map<string, FakeDatabase>(), dataset = fixture.dataset, study = STUDY_A, researchFiles }: OpenOptions) {
   const auth = new FakeAuthRepository();
   auth.studies = [study];
   auth.memberships = [membershipIn(study, { role, researcherCode, id: `member-${researcherCode}` })];
-  const view = renderDatabaseApp({ auth, route: '/analysis', databases, dataset: () => dataset });
+  const view = renderDatabaseApp({ auth, route: '/analysis', databases, dataset: () => dataset, ...(researchFiles ? { researchFiles } : {}) });
   await view.user.type(await screen.findByLabelText('דוא״ל'), TEST_EMAIL);
   await view.user.type(screen.getByLabelText('סיסמה'), TEST_PASSWORD);
   await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
@@ -417,5 +420,114 @@ describe('a local_aoi run from the import to the JASP files', () => {
     expect(await screen.findByText(SAVE_FAILURE_MESSAGES.conflict)).toBeInTheDocument();
     const after = await database.store.getDataset();
     expect(after?.analysisCoordinateVerifications.find((entry) => entry.id === verification.id)?.withdrawnBy).toBe('RA-02');
+  });
+});
+
+/* ---------- קבצים שמורים במאגר (שלב 18C). מאגר בזיכרון: אינו מוכיח את הרשאות Supabase Storage. ---------- */
+
+describe('stored export files', () => {
+  const memoryMap = (enrichments = true) =>
+    new Map([[STUDY_A.id, new ResearchFileMemory({ stimuli: false, enrichments, eye_tracking: false })]]);
+  const memoryOf = (files: Map<string, ResearchFileMemory>) => {
+    const memory = files.get(STUDY_A.id);
+    if (memory === undefined) throw new Error('memory expected');
+    return memory;
+  };
+
+  async function storeFolder(view: View, name: string) {
+    await view.user.click(await within(folder(name)).findByRole('button', { name: 'בחירת קבצים לשמירה…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'שמירת הייצוא במאגר המחקר' });
+    await view.user.click(within(dialog).getByRole('button', { name: /^שמירה/ }));
+    await within(folder(name)).findByText(/^שמור במאגר: \d+ קבצים$/);
+  }
+
+  it('reopens a saved run from the stored files, and a replaced export outdates its approvals', { timeout: 40_000 }, async () => {
+    const databases = new Map<string, FakeDatabase>();
+    const researchFiles = memoryMap();
+    const first = await openAs({ role: 'researcher', databases, researchFiles });
+    await saveLocalRun(first);
+    await storeFolder(first, 'rim_he');
+    await storeFolder(first, 'rim_en');
+    const memory = memoryOf(researchFiles);
+    expect(memory.enrichments).toHaveLength(2);
+    expect(JSON.stringify([memory.files, memory.enrichments])).not.toMatch(/rim_|fixations\.csv|synthetic_export|"007"/);
+    const reviewsBefore = (await first.databaseOf(STUDY_A.id).store.getDataset())?.analysisSectionReviews;
+    const availability = async (view: typeof first) => {
+      const dataset = await view.databaseOf(STUDY_A.id).store.getDataset();
+      const recording = dataset?.recordings.find((entry) => entry.pupilCloudId === fixture.child.hebrewRef);
+      if (!dataset || recording === undefined) throw new Error('recording expected');
+      const items = assessRecordingAvailability(dataset, recording, { snapshot: memory, canSeeRawFiles: true });
+      return Object.fromEntries(items.map((item) => [item.key, item.status]));
+    };
+    expect(await availability(first)).toMatchObject({
+      mapped_fixations: 'available',
+      raw_gaze: 'missing',
+      reference_images: 'available',
+      aoi_approved: 'available',
+      coordinates_verified: 'available',
+      measurement: 'available',
+      export_ready: 'available',
+    });
+    first.unmount();
+
+    // ביקור חדש, בלי הקבצים במכשיר.
+    const second = await openAs({ role: 'researcher', researcherCode: 'RA-02', databases, researchFiles });
+    await openRun(second, 'LOCAL-1');
+    expect(within(savedStatus()).getByText('שמור – נספר לפי הסכומים השמורים: 2')).toBeInTheDocument();
+    await second.user.click(await screen.findByRole('button', { name: 'טעינה מהמאגר (2 ייצואים)' }));
+    expect(await within(savedStatus()).findByText('שמור ואומת מול הקבצים: 2')).toBeInTheDocument();
+    expect(screen.getAllByText(/נפתח, והגיבוב של כל קובץ נבדק/).length).toBeGreaterThan(0);
+    for (const value of ['0.15', '0.08', '0.115', '0.07']) expect(childRow('007')).toHaveTextContent(value);
+
+    // ייצוא חדש של אותה הקלטה: חובה לבחור את היחס לייצוא הקודם.
+    const changed = { ...fixture, hebrewRows: fixture.hebrewRows.slice(0, -1) };
+    await second.user.upload(screen.getByLabelText('בחירת קובצי ZIP'), exportZip(changed));
+    await screen.findByText('rim_he: נקראה ונוספה.');
+    await second.user.click(within(folder('rim_he')).getByRole('button', { name: 'בחירת קבצים לשמירה…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'שמירת הייצוא במאגר המחקר' });
+    const save = within(dialog).getByRole('button', { name: /^שמירה/ });
+    expect(save).toBeDisabled();
+    await second.user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'היחס לייצוא שמור של אותן הקלטות' }),
+      within(dialog).getByRole('option', { name: /^מחליף את/ }),
+    );
+    await second.user.click(save);
+    expect(await within(savedStatus()).findByText('שמור – האישור אינו תקף: 1')).toBeInTheDocument();
+    expect(childRow('007')).not.toHaveTextContent('0.115');
+    expect(await availability(second)).toMatchObject({ measurement: 'invalid', export_ready: 'invalid' });
+    // ההיסטוריה עצמה לא השתנתה.
+    expect((await second.databaseOf(STUDY_A.id).store.getDataset())?.analysisSectionReviews).toEqual(reviewsBefore);
+    expect(memory.files.filter((file) => file.kind === 'mapped_fixations').map((file) => file.versionNumber)).toEqual([1, 1, 2]);
+  });
+
+  it('offers no storing while the switch is off, to a viewer or in an archived study', { timeout: 20_000 }, async () => {
+    for (const options of [
+      { role: 'researcher' as const, researchFiles: memoryMap(false) },
+      { role: 'viewer' as const, researchFiles: memoryMap() },
+      { role: 'admin' as const, researchFiles: memoryMap(), study: { ...STUDY_A, isArchived: true } },
+    ]) {
+      const view = await openAs(options);
+      await importExport(view);
+      expect(within(folder('rim_he')).queryByRole('button', { name: 'בחירת קבצים לשמירה…' })).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('does not store a file that holds a recording outside the study', async () => {
+    const researchFiles = memoryMap();
+    const dataset = {
+      ...fixture.dataset,
+      recordings: fixture.dataset.recordings.map((recording) =>
+        recording.pupilCloudId === fixture.child.hebrewRef ? { ...recording, pupilCloudId: null } : recording,
+      ),
+    };
+    const view = await openAs({ role: 'researcher', researchFiles, dataset });
+    await importExport(view);
+    await view.user.click(await within(folder('rim_he')).findByRole('button', { name: 'בחירת קבצים לשמירה…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'שמירת הייצוא במאגר המחקר' });
+    expect(within(dialog).getByText(/בקובץ יש הקלטות שאינן במחקר/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('checkbox', { name: /^קיבועים ממופים/ })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: /^שמירה/ })).toBeDisabled();
+    expect(memoryOf(researchFiles).files).toHaveLength(0);
   });
 });

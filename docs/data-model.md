@@ -1220,6 +1220,38 @@ of a slot in the edition card).
 - **Backup version 10** carries the source, the verifications and the local
   provenance; earlier versions are read as `pupil_aoi`.
 
+### Stored research files (Phase 18C)
+
+Storage rules, access, recovery and capacity: [`research-file-storage.md`](research-file-storage.md).
+The registry (`ResearchFile`, `ResearchEnrichment`, `src/models/researchFile.ts`) is
+**not part of `StudyDataset`** and not part of the JSON backup: it is read by
+`ResearchFileGateway` and joined to the dataset on screen. Earlier sections that say
+"in memory only" describe a visit without stored files; since Phase 18C an explicit
+action may also keep a copy in private Storage, when the study's switch is on.
+
+- **Reference images.** A stored image belongs to one `ReferenceImage` revision and must
+  have its hash, size and dimensions. Attaching a file to a record saved earlier changes
+  no record, AOI version or segment. Opening an edition, the AOI editor or the spread
+  timeline loads the stored image by itself.
+- **Exports.** The researcher chooses which recognised files to keep. A file with any
+  recording the study does not hold is refused whole; nothing is cut out of a source
+  file. An export is stored only together with its `fixations.csv`. Opening it feeds the
+  same readers as a file from the device, so a run is verified by the same fingerprints.
+- **Replacement.** A new export may be registered as replacing an earlier one. Approvals
+  given on the replaced export no longer count (`outdated`) until approved again on the
+  new one; the saved decisions are unchanged. Archiving the new export revives them.
+- **Raw recording exports** (`services/pupilStorage.ts`, `readRawRecordingExport`) are kept
+  for a later phase and used in no calculation.
+- **File centre** (`services/fileCenter.ts`). Conditions are derived: incomplete, missing,
+  unmatched, error, duplicate, replaced, archived. The reference image of an export that
+  equals the library image is normal and not a duplicate. What a viewer may not see and
+  what the application does not support (video) is "–", never 0.
+- **Availability** (`services/recordingAvailability.ts`). Ten separate items per recording,
+  each `available`, `missing`, `unknown` (cannot be known here: registry not read, files
+  hidden from the role), `not_checked`, `invalid` or `not_applicable`, with a reason. It
+  is derived on screen, never saved, and decides nothing. "Ready for export" means that
+  the recording's counted data can enter an analysis file of its hypothesis.
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -1789,6 +1821,15 @@ These points were decided provisionally and should be confirmed:
     coordinates always means missing mapping; whether the person who verifies
     or approves must differ from the one who drew the AOIs; and whether low
     mapped shares should ever block an approval (today they are reported only).
+41. **Stored research files (Phase 18C).** The retention period and what happens to a
+    withdrawn child's files (today nothing is deleted); whether viewers should see the
+    scanned book pages (today they do); whether `gaze.csv` is worth its size before a use
+    for it exists; whether refusing a whole file for one unknown recording is acceptable
+    in practice; whether a replaced export should invalidate every approval given on it
+    (today it does, and archiving the replacement revives them); whether stored files
+    should be downloadable to a device (today they are not); the definition of "ready
+    for export"; the 50 MB limit and uploads without resumption; and who decides on a
+    capacity upgrade and on scene videos.
 
 ## מילון נתונים
 
@@ -2113,3 +2154,23 @@ These points were decided provisionally and should be confirmed:
 | `warnings`              | קוד ומספר           | כן   | אזהרות על נתונים חסרים.                                                                  |
 | `childCount`, `h1Count` ועוד | מספרים         | כן   | מספר הילדים ומספר השורות בכל קובץ השערה.                                                 |
 | `exportedBy`, `exportedAt` | קוד חוקר/ת, מועד | כן   | מנהל/ת המחקר שייצא/ה, ומועד שנקבע במסד. הרשומה אינה משתנה.                               |
+
+### קובץ מחקר שמור – `ResearchFile` (שלב 18C)
+
+| שדה | סוג | חובה | משמעות |
+| --- | --- | ---- | ------ |
+| `kind`, `source` | קודים | כן | סוג הקובץ ומקורו. שם הקובץ המקורי אינו נשמר. |
+| `sha256`, `byteSize`, `mimeType` | גיבוב, מספר, קוד | כן | זהות התוכן. נבדקת בכל הורדה. |
+| `versionNumber`, `replacesFileId` | מספר, מזהה או `null` | כן | הגרסה והקובץ שהוחלף. הקובץ הקודם נשאר. |
+| `referenceImageId` | מזהה או `null` | כן | גרסת התמונה בספרייה, לתמונת ספר בלבד. |
+| `recordingIds` | מזהים | כן | ההקלטות שנתוניהן בקובץ. הנבדק/ת והניסוי נגזרים מהן. |
+| `uploadStatus`, `validation`, `processing` | קודים | כן | שלושה מצבים נפרדים: העלאה, בדיקת תוכן ושימוש. |
+| `uploadedBy`, `reservedAt`, `storedAt`, `archivedAt` | קוד חוקר/ת, מועדים | כן | מי שמר/ה ומתי (המועדים נקבעים במסד). |
+
+### ייצוא שמור – `ResearchEnrichment` (שלב 18C)
+
+| שדה | סוג | חובה | משמעות |
+| --- | --- | ---- | ------ |
+| `groupSha256` | גיבוב | כן | זהות תיקיית ההעשרה, כמו בריצות הניתוח. |
+| `fileSha256s` | גיבובים | כן | הקבצים שנשמרו מהייצוא. |
+| `versionNumber`, `replacesEnrichmentId` | מספר, מזהה או `null` | כן | הגרסה והייצוא שהוחלף. |

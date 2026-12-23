@@ -1,0 +1,266 @@
+import type {
+  NewResearchEnrichment,
+  NewResearchFile,
+  ResearchEnrichment,
+  ResearchFile,
+  ResearchFileCategory,
+  ResearchFileKind,
+  ResearchFilePatch,
+  ResearchFileSnapshot,
+  StudyRole,
+} from '../models';
+import { ResearchFileError, type ResearchFileGateway, type TransferOptions } from './ResearchFileGateway';
+
+/** קטגוריית המתג, כפי ש-`private.research_storage_enabled` קובעת במסד. */
+function categoryOf(kind: ResearchFileKind): ResearchFileCategory {
+  if (kind === 'stimulus_image') return 'stimuli';
+  return kind === 'raw_fixations' || kind === 'raw_gaze' ? 'eye_tracking' : 'enrichments';
+}
+
+/** המרשם והקבצים של מחקר אחד, בזיכרון. כמה שערים יכולים לחלוק אותו, כמו כמה דפדפנים. */
+export class ResearchFileMemory {
+  enabled: Record<ResearchFileCategory, boolean>;
+  files: ResearchFile[] = [];
+  enrichments: ResearchEnrichment[] = [];
+  readonly objects = new Map<string, Uint8Array>();
+  private counter = 0;
+
+  constructor(enabled: Record<ResearchFileCategory, boolean>) {
+    this.enabled = enabled;
+  }
+
+  nextId(prefix: string): string {
+    this.counter += 1;
+    return `${prefix}-${String(this.counter).padStart(4, '0')}`;
+  }
+}
+
+export interface MemoryActor {
+  role: StudyRole;
+  memberCode: string | null;
+  isArchivedStudy?: boolean;
+}
+
+/**
+ * מאגר קבצים בזיכרון. משמש את מצב ההדגמה (שום קובץ אינו נשלח, והכול נעלם בטעינה מחדש)
+ * ואת הבדיקות. הוא מיישם את כללי המרשם של מיגרציה 0015 כדי שהממשק יפעל כמו מול המסד;
+ * **הוא אינו הוכחה להתנהגות של Supabase Storage או של ה-RLS.**
+ */
+export class InMemoryResearchFileGateway implements ResearchFileGateway {
+  readonly storage: 'shared' | 'memory';
+  protected readonly memory: ResearchFileMemory;
+  private readonly actor: () => MemoryActor;
+  private readonly now: () => string;
+
+  constructor(
+    memory: ResearchFileMemory,
+    actor: () => MemoryActor,
+    options: { storage?: 'shared' | 'memory'; now?: () => string } = {},
+  ) {
+    this.memory = memory;
+    this.actor = actor;
+    this.storage = options.storage ?? 'memory';
+    this.now = options.now ?? (() => new Date().toISOString());
+  }
+
+  load(): Promise<ResearchFileSnapshot> {
+    const raw = this.actor().role !== 'viewer';
+    return this.run(() => ({
+      enabled: { ...this.memory.enabled },
+      files: this.memory.files
+        .filter((file) => raw || file.kind === 'stimulus_image')
+        .map((file) => ({ ...file, recordingIds: raw ? [...file.recordingIds] : [] })),
+      enrichments: raw ? structuredClone(this.memory.enrichments) : [],
+    }));
+  }
+
+  reserve(input: NewResearchFile): Promise<string> {
+    return this.run(() => {
+      this.assertWriter();
+      if (!this.memory.enabled[categoryOf(input.kind)]) throw new ResearchFileError('forbidden');
+      if (this.memory.files.some((file) => isActive(file) && file.kind === input.kind && file.sha256 === input.sha256)) {
+        throw new ResearchFileError('duplicate');
+      }
+      const replaced = this.memory.files.find((file) => file.id === input.replacesFileId) ?? null;
+      if (input.replacesFileId !== null) {
+        if (replaced?.kind !== input.kind || (replaced.uploadStatus !== 'stored' && replaced.uploadStatus !== 'missing')) {
+          throw new ResearchFileError('invalid');
+        }
+        if (this.memory.files.some((file) => isActive(file) && file.replacesFileId === replaced.id)) {
+          throw new ResearchFileError('duplicate');
+        }
+      }
+      const id = this.memory.nextId('RF');
+      this.memory.files.push({
+        id,
+        ...input,
+        recordingIds: [...input.recordingIds],
+        versionNumber: (replaced?.versionNumber ?? 0) + 1,
+        uploadStatus: 'reserved',
+        uploadedBy: this.actor().memberCode,
+        reservedAt: this.now(),
+        storedAt: null,
+        archivedAt: null,
+        version: 1,
+      });
+      return id;
+    });
+  }
+
+  upload(file: Pick<ResearchFile, 'id'>, bytes: Uint8Array, options: TransferOptions = {}): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      if (options.signal?.aborted === true) throw new ResearchFileError('cancelled');
+      const stored = this.fileOf(file.id);
+      if (this.memory.objects.has(file.id)) throw new ResearchFileError('already_uploaded');
+      if (stored.uploadStatus !== 'reserved' || !this.memory.enabled[categoryOf(stored.kind)]) {
+        throw new ResearchFileError('forbidden');
+      }
+      this.memory.objects.set(file.id, bytes.slice());
+      options.onProgress?.(bytes.byteLength);
+    });
+  }
+
+  download(file: Pick<ResearchFile, 'id' | 'kind'>, options: { signal?: AbortSignal | undefined } = {}): Promise<Uint8Array> {
+    return this.run(() => {
+      if (options.signal?.aborted === true) throw new ResearchFileError('cancelled');
+      const stored = this.fileOf(file.id);
+      if (this.actor().role === 'viewer' && stored.kind !== 'stimulus_image') throw new ResearchFileError('object_missing');
+      const bytes = stored.uploadStatus === 'stored' ? this.memory.objects.get(file.id) : undefined;
+      if (bytes === undefined) throw new ResearchFileError('object_missing');
+      return bytes.slice();
+    });
+  }
+
+  update(file: ResearchFile, patch: ResearchFilePatch): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      const stored = this.fileOf(file.id);
+      if (stored.version !== file.version) throw new ResearchFileError('conflict');
+      const next: ResearchFile = { ...stored, version: stored.version + 1 };
+      const status = patch.uploadStatus ?? stored.uploadStatus;
+      if (status !== stored.uploadStatus) {
+        const allowed =
+          (stored.uploadStatus === 'reserved' && (status === 'stored' || status === 'failed')) ||
+          (stored.uploadStatus === 'stored' && status === 'missing') ||
+          (stored.uploadStatus === 'missing' && status === 'stored');
+        if (!allowed) throw new ResearchFileError('invalid');
+        const bytes = this.memory.objects.get(file.id);
+        if (status === 'stored') {
+          if (bytes === undefined) throw new ResearchFileError('object_missing');
+          if (bytes.byteLength !== stored.byteSize) throw new ResearchFileError('size_mismatch');
+          const holdsGaze = ['mapped_fixations', 'mapped_gaze', 'raw_fixations', 'raw_gaze'].includes(stored.kind);
+          if (holdsGaze && stored.recordingIds.length === 0) throw new ResearchFileError('invalid');
+          next.storedAt = stored.storedAt ?? this.now();
+          if (patch.takeOver === true && stored.uploadStatus === 'reserved') next.uploadedBy = this.actor().memberCode;
+        } else if (status === 'missing' && bytes !== undefined) {
+          throw new ResearchFileError('invalid');
+        }
+        next.uploadStatus = status;
+      }
+      if (patch.validation !== undefined) next.validation = patch.validation;
+      if (patch.processing !== undefined) next.processing = patch.processing;
+      if (patch.archived !== undefined && patch.archived !== (stored.archivedAt !== null)) {
+        this.assertAdmin();
+        next.archivedAt = patch.archived ? this.now() : null;
+      }
+      this.memory.files = this.memory.files.map((entry) => (entry.id === file.id ? next : entry));
+    });
+  }
+
+  createEnrichment(input: NewResearchEnrichment): Promise<string> {
+    return this.run(() => {
+      this.assertWriter();
+      if (!this.memory.enabled.enrichments) throw new ResearchFileError('forbidden');
+      this.assertStored(input.fileSha256s);
+      const active = this.memory.enrichments.filter((entry) => entry.archivedAt === null);
+      if (active.some((entry) => entry.groupSha256 === input.groupSha256)) throw new ResearchFileError('duplicate');
+      const replaced = active.find((entry) => entry.id === input.replacesEnrichmentId);
+      if (input.replacesEnrichmentId !== null) {
+        if (replaced === undefined) throw new ResearchFileError('invalid');
+        if (active.some((entry) => entry.replacesEnrichmentId === replaced.id)) throw new ResearchFileError('duplicate');
+      }
+      const id = this.memory.nextId('RE');
+      this.memory.enrichments.push({
+        id,
+        groupSha256: input.groupSha256,
+        memberSha256s: [...input.memberSha256s],
+        fileSha256s: [...input.fileSha256s],
+        mapperVariant: input.mapperVariant,
+        versionNumber: (replaced?.versionNumber ?? 0) + 1,
+        replacesEnrichmentId: input.replacesEnrichmentId,
+        storedBy: this.actor().memberCode,
+        storedAt: this.now(),
+        archivedAt: null,
+        version: 1,
+      });
+      return id;
+    });
+  }
+
+  updateEnrichment(
+    enrichment: ResearchEnrichment,
+    patch: { fileSha256s?: readonly string[]; archived?: boolean },
+  ): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      const stored = this.memory.enrichments.find((entry) => entry.id === enrichment.id);
+      if (stored === undefined) throw new ResearchFileError('failed');
+      if (stored.version !== enrichment.version) throw new ResearchFileError('conflict');
+      const next = { ...stored, version: stored.version + 1 };
+      if (patch.fileSha256s !== undefined) {
+        const added = patch.fileSha256s;
+        if (stored.fileSha256s.some((sha256) => !added.includes(sha256))) throw new ResearchFileError('forbidden');
+        this.assertStored(added);
+        next.fileSha256s = [...added];
+      }
+      if (patch.archived !== undefined && patch.archived !== (stored.archivedAt !== null)) {
+        this.assertAdmin();
+        next.archivedAt = patch.archived ? this.now() : null;
+      }
+      this.memory.enrichments = this.memory.enrichments.map((entry) => (entry.id === stored.id ? next : entry));
+    });
+  }
+
+  /** נקודת התערבות אחת לכל פעולה (השהיה או תקלה בבדיקות). */
+  protected async run<T>(action: () => T): Promise<T> {
+    await Promise.resolve();
+    return action();
+  }
+
+  private fileOf(id: string): ResearchFile {
+    const file = this.memory.files.find((entry) => entry.id === id);
+    if (file === undefined) throw new ResearchFileError('failed');
+    return file;
+  }
+
+  private assertWriter(): void {
+    const actor = this.actor();
+    if (actor.role === 'viewer' || actor.isArchivedStudy === true) throw new ResearchFileError('forbidden');
+  }
+
+  private assertAdmin(): void {
+    if (this.actor().role !== 'admin') throw new ResearchFileError('forbidden');
+  }
+
+  private assertStored(shas: readonly string[]): void {
+    const stored = new Set(
+      this.memory.files
+        .filter((file) => file.uploadStatus === 'stored' && isActive(file) && categoryOf(file.kind) === 'enrichments')
+        .map((file) => file.sha256),
+    );
+    if (shas.length === 0 || shas.some((sha256) => !stored.has(sha256))) throw new ResearchFileError('invalid');
+  }
+}
+
+function isActive(file: ResearchFile): boolean {
+  return file.archivedAt === null && file.validation !== 'invalid' && (file.uploadStatus === 'reserved' || file.uploadStatus === 'stored');
+}
+
+/** מאגר ההדגמה: כל הקטגוריות מופעלות, בזיכרון הדפדפן בלבד. */
+export function createDemoResearchFileGateway(): ResearchFileGateway {
+  return new InMemoryResearchFileGateway(
+    new ResearchFileMemory({ stimuli: true, enrichments: true, eye_tracking: true }),
+    () => ({ role: 'admin', memberCode: 'RA-01' }),
+  );
+}

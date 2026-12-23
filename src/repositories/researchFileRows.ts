@@ -1,0 +1,154 @@
+import { z } from 'zod';
+import type {
+  PupilMapperVariant,
+  ResearchEnrichment,
+  ResearchFile,
+  ResearchFileKind,
+  ResearchFileMimeType,
+  ResearchFileProcessing,
+  ResearchFileSnapshot,
+  ResearchFileSource,
+  ResearchFileUploadStatus,
+  ResearchFileValidation,
+} from '../models';
+import { parseRows, studyMemberRow, vocabulary } from './supabaseRows';
+
+/* שורות המרשם של קובצי המחקר (מיגרציה 0015). כל תשובה נבדקת לפני שהיא נכנסת לזיכרון. */
+
+export const RESEARCH_FILE_COLUMNS = {
+  switches: 'stimulus_storage_enabled, enrichment_storage_enabled, eye_tracking_storage_enabled',
+  files:
+    'id, file_kind, sha256, byte_size, mime_type, source_type, version_number, replaces_file_id, reference_image_id, mapper_variant, row_count, image_width_px, image_height_px, upload_status, validation_status, processing_status, uploaded_by_member_id, reserved_at, stored_at, archived_at, version',
+  recordings: 'id, file_id, recording_id',
+  enrichments:
+    'id, group_sha256, member_sha256s, file_sha256s, mapper_variant, version_number, replaces_enrichment_id, stored_by_member_id, created_at, archived_at, version',
+} as const;
+
+const text = z.string().min(1);
+const mapper = vocabulary<PupilMapperVariant>({ reference_image: true, surface: true, manual: true }).nullable();
+
+const switchRow = z.object({
+  stimulus_storage_enabled: z.boolean(),
+  enrichment_storage_enabled: z.boolean(),
+  eye_tracking_storage_enabled: z.boolean(),
+});
+
+const fileRow = z.object({
+  id: text,
+  file_kind: vocabulary<ResearchFileKind>({
+    stimulus_image: true,
+    mapped_fixations: true,
+    aoi_fixations: true,
+    aoi_metrics: true,
+    sections: true,
+    mapped_gaze: true,
+    export_reference_image: true,
+    raw_fixations: true,
+    raw_gaze: true,
+  }),
+  sha256: text,
+  byte_size: z.number(),
+  mime_type: vocabulary<ResearchFileMimeType>({ 'image/png': true, 'image/jpeg': true, 'text/csv': true }),
+  source_type: vocabulary<ResearchFileSource>({
+    stimulus_set: true,
+    single_image: true,
+    pupil_enrichment_export: true,
+    pupil_recording_export: true,
+  }),
+  version_number: z.number().int(),
+  replaces_file_id: text.nullable(),
+  reference_image_id: text.nullable(),
+  mapper_variant: mapper,
+  row_count: z.number().int().nullable(),
+  image_width_px: z.number().int().nullable(),
+  image_height_px: z.number().int().nullable(),
+  upload_status: vocabulary<ResearchFileUploadStatus>({ reserved: true, stored: true, failed: true, missing: true }),
+  validation_status: vocabulary<ResearchFileValidation>({ valid: true, unverified: true, invalid: true }),
+  processing_status: vocabulary<ResearchFileProcessing>({ processed: true, not_processed: true, failed: true }),
+  uploaded_by_member_id: text,
+  reserved_at: text,
+  stored_at: text.nullable(),
+  archived_at: text.nullable(),
+  version: z.number().int(),
+});
+
+const recordingLinkRow = z.object({ id: text, file_id: text, recording_id: text });
+
+const enrichmentRow = z.object({
+  id: text,
+  group_sha256: text,
+  member_sha256s: z.array(text),
+  file_sha256s: z.array(text),
+  mapper_variant: mapper,
+  version_number: z.number().int(),
+  replaces_enrichment_id: text.nullable(),
+  stored_by_member_id: text,
+  created_at: text,
+  archived_at: text.nullable(),
+  version: z.number().int(),
+});
+
+export function mapResearchFileRows(rows: {
+  switches: unknown;
+  members: unknown;
+  files: unknown;
+  recordings: unknown;
+  enrichments: unknown;
+}): ResearchFileSnapshot {
+  const [switches] = parseRows(switchRow, [rows.switches], 'studies');
+  const codes = new Map(
+    parseRows(studyMemberRow, rows.members, 'study_members').map((member) => [member.id, member.researcher_code]),
+  );
+  const recordingsOf = new Map<string, string[]>();
+  for (const link of parseRows(recordingLinkRow, rows.recordings, 'research_file_recordings')) {
+    recordingsOf.set(link.file_id, [...(recordingsOf.get(link.file_id) ?? []), link.recording_id]);
+  }
+  return {
+    enabled: {
+      stimuli: switches?.stimulus_storage_enabled === true,
+      enrichments: switches?.enrichment_storage_enabled === true,
+      eye_tracking: switches?.eye_tracking_storage_enabled === true,
+    },
+    files: parseRows(fileRow, rows.files, 'research_files').map(
+      (row): ResearchFile => ({
+        id: row.id,
+        kind: row.file_kind,
+        sha256: row.sha256,
+        byteSize: row.byte_size,
+        mimeType: row.mime_type,
+        source: row.source_type,
+        versionNumber: row.version_number,
+        replacesFileId: row.replaces_file_id,
+        referenceImageId: row.reference_image_id,
+        mapperVariant: row.mapper_variant,
+        rowCount: row.row_count,
+        widthPx: row.image_width_px,
+        heightPx: row.image_height_px,
+        recordingIds: recordingsOf.get(row.id) ?? [],
+        uploadStatus: row.upload_status,
+        validation: row.validation_status,
+        processing: row.processing_status,
+        uploadedBy: codes.get(row.uploaded_by_member_id) ?? null,
+        reservedAt: row.reserved_at,
+        storedAt: row.stored_at,
+        archivedAt: row.archived_at,
+        version: row.version,
+      }),
+    ),
+    enrichments: parseRows(enrichmentRow, rows.enrichments, 'research_enrichments').map(
+      (row): ResearchEnrichment => ({
+        id: row.id,
+        groupSha256: row.group_sha256,
+        memberSha256s: row.member_sha256s,
+        fileSha256s: row.file_sha256s,
+        mapperVariant: row.mapper_variant,
+        versionNumber: row.version_number,
+        replacesEnrichmentId: row.replaces_enrichment_id,
+        storedBy: codes.get(row.stored_by_member_id) ?? null,
+        storedAt: row.created_at,
+        archivedAt: row.archived_at,
+        version: row.version,
+      }),
+    ),
+  };
+}

@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type FormEvent } from 'react';
 import { useReferenceImageStore } from '../../hooks/useReferenceImageStore';
 import { useReportUnsaved } from '../../hooks/useReportUnsaved';
 import { useSaveAction } from '../../hooks/useSaveAction';
+import { useStoreStimulusImages } from '../../hooks/useStoreStimulusImages';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import type { ReferenceImageKind, StudyDataset, ValidationErrors } from '../../models';
 import type { ImageSetReadResult } from '../../services/stimulusImport';
@@ -9,6 +10,7 @@ import {
   buildNewEditionChanges,
   createEditionDraft,
   EDITION_FICTIONAL_BOOK,
+  findEditionsWithSameImages,
   validateEditionDraft,
   type EditionDraft,
 } from '../../services/stimulusLibrary';
@@ -18,10 +20,12 @@ import { PRINTED_LANGUAGE_LABELS, REFERENCE_IMAGE_KIND_LABELS } from '../../util
 import { errorText, focusFirstInvalidField, withEmptyOption } from '../participants/formHelpers';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Button } from '../ui/Button';
+import { CheckboxField } from '../ui/CheckboxField';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { Modal } from '../ui/Modal';
 import { SelectInput } from '../ui/SelectInput';
 import { ImageSetIssues, ImageSetPicker } from './ImageSetPicker';
+import { editionTitle, newImageLabels } from './stimulusText';
 
 /** סיכום של סט שנקרא בהצלחה: מספר התמונות לפי סוג, והקבצים שלא נקראו. */
 export function ImageSetSummary({ result }: { result: ImageSetReadResult }) {
@@ -58,7 +62,8 @@ const LANGUAGE_OPTIONS = withEmptyOption(
 
 /**
  * מהדורה חדשה בספריית הגירויים: ספר, שפת הדפסה, קוד מהדורה וסט תמונות שנבחר במכשיר.
- * נשמרים מטא-נתונים וגיבוב התוכן של כל תמונה בלבד; התמונות נשארות בזיכרון הדפדפן.
+ * נשמרים מטא-נתונים וגיבוב התוכן של כל תמונה. התמונות עצמן נשמרות במאגר הפרטי של המחקר
+ * כשהשמירה מופעלת ונבחרה; אחרת הן נשארות בזיכרון הדפדפן בלבד.
  */
 export function NewEditionDialog({ dataset, onClose }: NewEditionDialogProps) {
   const formId = useId();
@@ -68,6 +73,14 @@ export function NewEditionDialog({ dataset, onClose }: NewEditionDialogProps) {
   const [result, setResult] = useState<ImageSetReadResult | null>(null);
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [setMissing, setSetMissing] = useState(false);
+  const files = useStoreStimulusImages();
+  const [storeImages, setStoreImages] = useState(true);
+  const [separateEdition, setSeparateEdition] = useState(false);
+  const [duplicateBlocked, setDuplicateBlocked] = useState(false);
+  const identical = useMemo(
+    () => (result === null ? [] : findEditionsWithSameImages(dataset, result.images)),
+    [dataset, result],
+  );
   const isDirty =
     draft.book !== '' || draft.printedLanguage !== '' || draft.editionCode !== '' || result !== null;
   useReportUnsaved(isDirty);
@@ -103,11 +116,26 @@ export function NewEditionDialog({ dataset, onClose }: NewEditionDialogProps) {
       focusFirstInvalidField(event.currentTarget);
       return;
     }
+    if (identical.length > 0 && !separateEdition) {
+      setDuplicateBlocked(true);
+      return;
+    }
     const changes = buildNewEditionChanges(dataset, draft, images);
     void save(changes, `נוספה מהדורה ${draft.editionCode.trim()} לספריית הגירויים`).then((outcome) => {
       if (!outcome.ok) return;
       // התמונות נכנסות לזיכרון רק אחרי שהשמירה אושרה.
       store.register(images);
+      if (files.canStore && storeImages) {
+        const labels = newImageLabels(images);
+        void files.store(
+          (changes.referenceImages ?? []).map((image, index) => ({
+            image: { ...image, id: outcome.createdIds[image.id] ?? image.id },
+            bytes: images[index]?.bytes ?? new Uint8Array(),
+            label: labels[index] ?? '',
+          })),
+          'stimulus_set',
+        );
+      }
       onClose();
     });
   };
@@ -119,7 +147,7 @@ export function NewEditionDialog({ dataset, onClose }: NewEditionDialogProps) {
   return (
     <Modal
       title="מהדורה חדשה"
-      description="ספר, שפת הדפסה ומהדורה, עם סט תמונות הייחוס שלה. נשמרים מטא-נתונים וגיבוב התוכן בלבד."
+      description="ספר, שפת הדפסה ומהדורה, עם סט תמונות הייחוס שלה."
       onClose={close}
       footer={
         <>
@@ -205,6 +233,8 @@ export function NewEditionDialog({ dataset, onClose }: NewEditionDialogProps) {
           <ImageSetPicker
             onLoaded={(next) => {
               setSetMissing(false);
+              setSeparateEdition(false);
+              setDuplicateBlocked(false);
               setResult(next);
             }}
           />
@@ -213,7 +243,42 @@ export function NewEditionDialog({ dataset, onClose }: NewEditionDialogProps) {
           ) : (
             <ImageSetSummary result={result} />
           )}
+          {identical.length > 0 ? (
+            <div
+              role="alert"
+              className="space-y-1 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-ink"
+            >
+              <p>
+                {`אותן תמונות בדיוק כבר נמצאות במהדורה קיימת: ${identical
+                  .map((edition) => `${editionTitle(edition, dataset.stories)}${edition.archivedOn === null ? '' : ' (בארכיון)'}`)
+                  .join(', ')}. כדי לצרף קבצים למהדורה קיימת בוחרים אותם בכרטיס שלה.`}
+              </p>
+              <CheckboxField
+                checked={separateEdition}
+                onChange={(checked) => {
+                  setSeparateEdition(checked);
+                  setDuplicateBlocked(false);
+                }}
+              >
+                זו מהדורה נפרדת, ויש ליצור אותה למרות הזהות
+              </CheckboxField>
+              {duplicateBlocked ? <p className="font-medium">המהדורה לא נשמרה: נדרש אישור.</p> : null}
+            </div>
+          ) : null}
         </fieldset>
+        {files.canStore ? (
+          <CheckboxField
+            checked={storeImages}
+            onChange={setStoreImages}
+            hint={
+              files.isMemory
+                ? 'הדגמה: התמונות נשמרות בזיכרון הדפדפן בלבד ונעלמות בטעינה מחדש.'
+                : 'התמונות נשמרות כעותקים במאגר הפרטי של המחקר, ונטענות אוטומטית בפתיחת הספר.'
+            }
+          >
+            שמירת התמונות במאגר המחקר
+          </CheckboxField>
+        ) : null}
         <p className="text-xs leading-relaxed text-ink-2">
           מבנה המהדורה (המקומות ברצף וסוג כל תמונה) נקבע בשמירה זו ואינו משתנה. מספרי העמודים
           המודפסים מוצגים בלבד ואינם קובעים סדר.

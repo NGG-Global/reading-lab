@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useReferenceImageStore } from '../../hooks/useReferenceImageStore';
 import type { ReferenceImage } from '../../models';
 import { cn } from '../../utils/cn';
+import { Button } from '../ui/Button';
 
 interface ReferenceImageViewProps {
   image: ReferenceImage;
@@ -14,7 +15,7 @@ interface ReferenceImageViewProps {
 }
 
 /**
- * תמונת ייחוס מתוך הזיכרון. אם התמונה לא נבחרה במכשיר בביקור זה, מוצג מקום ריק במידות
+ * תמונת ייחוס מתוך הזיכרון. אם התמונה לא נבחרה במכשיר ולא הורדה מהמאגר, מוצג מקום ריק במידות
  * התמונה – לעולם לא תמונה אחרת במקומה.
  */
 export function ReferenceImageView({ image, label, className, showLoadHint = false }: ReferenceImageViewProps) {
@@ -31,19 +32,36 @@ export function ReferenceImageView({ image, label, className, showLoadHint = fal
       />
     );
   }
+  const state = store.stateOf(image.sha256);
+  const text =
+    state === 'loading' || state === 'stored'
+      ? 'התמונה נטענת מהמאגר…'
+      : state === 'failed'
+        ? 'טעינת התמונה מהמאגר נכשלה'
+        : 'התמונה לא נטענה בביקור זה';
   return (
     <div
-      role="img"
-      aria-label={`${label} – התמונה לא נטענה בביקור זה`}
       style={{ aspectRatio: ratio }}
       className={cn(
         'flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong bg-surface-sunken p-3 text-center text-xs text-ink-2',
         className,
       )}
     >
-      <ImageOff size={18} className="text-ink-3" aria-hidden="true" />
-      <span aria-hidden="true">התמונה לא נטענה בביקור זה</span>
-      {showLoadHint ? (
+      <div role="img" aria-label={`${label} – ${text}`} className="flex flex-col items-center gap-1.5">
+        <ImageOff size={18} className="text-ink-3" aria-hidden="true" />
+        <span aria-hidden="true">{text}</span>
+      </div>
+      {state === 'failed' ? (
+        <Button
+          size="sm"
+          onClick={() => {
+            store.loadStored([image], { retry: true });
+          }}
+        >
+          ניסיון חוזר
+        </Button>
+      ) : null}
+      {showLoadHint && (state === 'not_stored' || state === 'failed') ? (
         <Link to="/stimuli" className="font-medium text-accent-ink underline underline-offset-2">
           בחירת התמונות בעמוד ספרי הניסוי
         </Link>

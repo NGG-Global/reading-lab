@@ -127,6 +127,8 @@ export function tableResponder(
   };
 }
 
+export type DownloadResponder = (bucket: string, path: string) => { data: Blob | null; error: unknown };
+
 export interface FakeSupabase {
   client: SupabaseClient;
   calls: QueryCall[];
@@ -134,6 +136,10 @@ export interface FakeSupabase {
   rpcCalls: RpcCall[];
   /** מחליף את התשובה לקריאות לפונקציות. ברירת המחדל: הצלחה ללא נתונים. */
   setRpcResponder: (respond: RpcResponder) => void;
+  /** הורדות מ-Storage, לפי הסדר. */
+  downloads: { bucket: string; path: string; signal: AbortSignal | undefined }[];
+  /** מחליף את התשובה להורדה. ברירת המחדל: הקובץ לא נמצא. */
+  setDownloadResponder: (respond: DownloadResponder) => void;
   auth: {
     getSession: ReturnType<typeof vi.fn>;
     signInWithPassword: ReturnType<typeof vi.fn>;
@@ -149,6 +155,11 @@ export function createFakeSupabase(respond: Responder): FakeSupabase {
   const calls: QueryCall[] = [];
   const rpcCalls: RpcCall[] = [];
   let rpcResponder: RpcResponder = () => ok(null);
+  const downloads: FakeSupabase['downloads'] = [];
+  let downloadResponder: DownloadResponder = () => ({
+    data: null,
+    error: { name: 'StorageApiError', message: 'Object not found', status: 400, statusCode: '404' },
+  });
   const listeners = new Set<(event: string) => void>();
   const auth = {
     getSession: vi.fn(() => Promise.resolve({ data: { session: null }, error: null })),
@@ -186,6 +197,14 @@ export function createFakeSupabase(respond: Responder): FakeSupabase {
       rpcCalls.push(call);
       return Promise.resolve().then(() => rpcResponder(call));
     },
+    storage: {
+      from: (bucket: string) => ({
+        download: (path: string, _options: unknown, parameters?: { signal?: AbortSignal }) => {
+          downloads.push({ bucket, path, signal: parameters?.signal });
+          return Promise.resolve().then(() => downloadResponder(bucket, path));
+        },
+      }),
+    },
     auth,
   } as unknown as SupabaseClient;
   return {
@@ -194,6 +213,10 @@ export function createFakeSupabase(respond: Responder): FakeSupabase {
     rpcCalls,
     setRpcResponder: (next) => {
       rpcResponder = next;
+    },
+    downloads,
+    setDownloadResponder: (next) => {
+      downloadResponder = next;
     },
     auth,
     emitAuthEvent: (event) => {

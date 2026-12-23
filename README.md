@@ -412,7 +412,10 @@ privacy restrictions and the phased development plan.
   memory on sign-out.
 - No analytics, external AI services, or third-party requests. The only other
   origin the browser may contact is the configured Supabase project. Files
-  selected for import are read in the browser and are never uploaded; in the
+  selected for import are read in the browser and are never uploaded. Copies of
+  book images and Pupil Cloud exports are uploaded to the study's private
+  storage only by an explicit action, and only in a study whose storage switch
+  was turned on by hand (`docs/research-file-storage.md`). In the
   database workspace only the validated, allowlisted records the user confirmed
   are saved to the study.
 - No Pupil Labs token in the browser, the repository or a GitHub variable. The
