@@ -25,8 +25,7 @@ const CATEGORIES: readonly ResearchFileCategory[] = ['stimuli', 'enrichments', '
 export function FileCenter({ dataset }: { dataset: StudyDataset }) {
   const { status, snapshot, failure, refresh, storage } = useResearchFiles();
   const canSeeRaw = useCanSeeRawFiles();
-  const { filters, setFilters } = useFileCenterFilters();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const { filters, setFilters, openFileId: openId, setOpenFileId: setOpenId } = useFileCenterFilters();
   const [refreshing, setRefreshing] = useState(false);
   const rows = useMemo(() => (snapshot === null ? [] : buildFileRows(dataset, snapshot)), [dataset, snapshot]);
   const shown = useMemo(() => filterFileRows(dataset, rows, filters), [dataset, rows, filters]);

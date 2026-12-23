@@ -1,4 +1,5 @@
 import type {
+  AcquisitionOutcome,
   DiagnosticCapability,
   DiagnosticEvidence,
   DiagnosticExportFile,
@@ -128,6 +129,7 @@ import type {
 } from '../models';
 import type { FileCondition } from '../services/fileCenter';
 import type { StorageBlocker } from '../services/pupilStorage';
+import type { AcquisitionBlocker, AssetKey, CloudAssetState, StoredAssetState } from '../services/dataAcquisition';
 import type { ArchiveProblem } from '../services/recordingAcquisition';
 import type {
   AvailabilityItemKey,
@@ -1879,4 +1881,74 @@ export const AVAILABILITY_REASON_LABELS: Record<AvailabilityReason, string> = {
   ready: 'המדידה נספרת בריצה. הזכאות לכל השערה נקבעת בעמוד "הכנה לניתוח".',
   h3_eligible: 'יש הכרעת H3 מאושרת לילד/ה.',
   h3_not_decided: 'אין הכרעת H3 שמאפשרת הכללה.',
+};
+
+/* ---------- משיכת נתוני מחקר (שלב 18D) ---------- */
+
+export const ASSET_LABELS: Record<AssetKey, string> = {
+  ...RESEARCH_FILE_KIND_LABELS,
+  scene_video: 'וידאו הסצנה',
+  camera_calibration: 'כיול המצלמות',
+};
+
+export const CLOUD_ASSET_LABELS: Record<CloudAssetState, string> = {
+  not_checked: 'טרם נבדק',
+  available: 'זמין ב-Pupil Cloud',
+  processing: 'בעיבוד ב-Pupil Cloud',
+  requires_mapping: 'נדרש מיפוי',
+  enrichment_import: 'דרך ייבוא העשרה',
+  manual_export: 'נדרש ייצוא ידני',
+  unsupported: 'לא נתמך',
+  denied: 'אין הרשאה',
+  failed: 'הבדיקה לא הושלמה',
+  unknown: 'לא ידוע',
+  not_linked: 'לא מקושרת',
+};
+
+/** הסבר למצב המקור. `null` – הכותרת מספיקה. */
+export const CLOUD_ASSET_DESCRIPTIONS: Record<CloudAssetState, string | null> = {
+  not_checked: null,
+  available: null,
+  processing: 'ההעלאה או העיבוד ב-Pupil Cloud טרם הסתיימו. אפשר לבדוק שוב מאוחר יותר.',
+  requires_mapping: 'לפי הסטטוס שתועד, ההקלטה טרם מופתה. המיפוי נעשה בהעשרה ב-Pupil Cloud.',
+  enrichment_import: 'נתונים ממופים נמצאים בייצוא של ההעשרה. מייבאים אותם במרכז הקבצים, בכרטיס "ייבוא העשרות".',
+  manual_export: 'הגישה הניסיונית להעשרות כבויה בשרת. מורידים את ייצוא ההעשרה מ-Pupil Cloud ומייבאים אותו במרכז הקבצים.',
+  unsupported: null,
+  denied: 'לאסימון שבשרת אין הרשאה להקלטה. אין ללמוד מכך שהנתונים חסרים.',
+  failed: 'לא התקבל מידע ברור על ההקלטה. אין ללמוד מכך שהנתונים חסרים.',
+  unknown: 'Pupil Cloud השיב בלי סטטוס מוכר. אין ללמוד מכך שהנתונים חסרים.',
+  not_linked: 'להקלטה אין מזהה של Pupil Cloud, ולכן אי אפשר לבדוק או למשוך.',
+};
+
+export const STORED_ASSET_LABELS: Record<StoredAssetState, string> = {
+  stored: 'שמור במערכת',
+  not_stored: 'לא שמור',
+  incomplete: 'ההעלאה לא הושלמה',
+  invalid: 'העותק נפסל',
+  disabled: 'השמירה כבויה',
+  not_ready: 'המאגר אינו מוכן',
+  hidden: 'לא מוצג לתפקיד שלך',
+  unsupported: 'אינו נשמר',
+};
+
+export const UNSUPPORTED_ASSET_REASONS: Record<'scene_video' | 'camera_calibration', string> = {
+  scene_video: 'וידאו אינו נמשך ואינו נשמר במערכת. אפשר לצפות בו מקובץ במכשיר, בלשונית "ממתינות לסיווג".',
+  camera_calibration: 'הכיול כלול בייצוא של Pupil Cloud, אבל אינו נדרש למדידה ולכן אינו נשמר.',
+};
+
+export const ACQUISITION_BLOCKER_LABELS: Record<AcquisitionBlocker, string> = {
+  not_linked: 'אין מזהה של Pupil Cloud',
+  ambiguous: 'כמה הקלטות במחקר נושאות את אותו מזהה',
+  all_stored: 'כל מה שנבחר כבר שמור',
+  processing: 'עדיין בעיבוד ב-Pupil Cloud',
+  denied: 'אין הרשאה ב-Pupil Cloud',
+  failed: 'הבדיקה בענן לא הושלמה',
+};
+
+export const ACQUISITION_OUTCOME_LABELS: Record<AcquisitionOutcome, string> = {
+  stored: 'הושלמה',
+  partial: 'הושלמה חלקית',
+  nothing_new: 'ללא קבצים חדשים',
+  failed: 'נכשלה',
+  cancelled: 'בוטלה',
 };

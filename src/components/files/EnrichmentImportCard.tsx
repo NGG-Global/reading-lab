@@ -213,7 +213,7 @@ export function EnrichmentImportCard({ dataset, snapshot }: { dataset: StudyData
             disabled={busy !== null}
             onArchive={async (enrichmentId, bytes) => {
               setBusy('reading');
-              const [archiveSha256, result] = await Promise.all([sha256Hex(bytes), readPupilZip(bytes, 'Pupil Cloud')]);
+              const [archiveSha256, result] = await Promise.all([sha256Hex(bytes), readPupilZip(bytes, `Pupil Cloud · ${enrichmentId.slice(0, 8)}`)]);
               add([result], { enrichmentId, archiveSha256, archiveBytes: bytes.byteLength });
               setBusy(null);
             }}

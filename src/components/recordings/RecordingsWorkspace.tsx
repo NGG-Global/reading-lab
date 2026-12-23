@@ -1,6 +1,8 @@
 import { Download, FilterX, Search, SlidersHorizontal } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useRecordingFilters } from '../../hooks/useRecordingFilters';
+import { useDataAcquisition } from '../../hooks/dataAcquisitionContext';
+import { useResearchFiles } from '../../hooks/useResearchFiles';
 import { useCapabilities } from '../../hooks/useWorkspace';
 import type { RecordingGrouping, RecordingRowScope, StudyDataset } from '../../models';
 import { buildRecordingTableExport } from '../../services/exportCsv';
@@ -22,6 +24,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { INPUT_CLASS } from '../ui/Field';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { BatchAcquisitionBar } from './BatchAcquisitionBar';
 import { RecordingDetailDrawer } from './RecordingDetailDrawer';
 import { RecordingFiltersPanel } from './RecordingFiltersPanel';
 import { RecordingsTable } from './RecordingsTable';
@@ -46,6 +49,10 @@ export function RecordingsWorkspace({ dataset }: RecordingsWorkspaceProps) {
   const filtersPanelId = useId();
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   // ההקלטה שנבחרה נשמרת במצב הרכיב בלבד – לא בכתובת העמוד.
+  const { isOffered } = useDataAcquisition();
+  const { canStore } = useResearchFiles();
+  const canAcquire = isOffered && canStore('eye_tracking');
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [openRecordingId, setOpenRecordingId] = useState<string | null>(null);
 
   const rows = useMemo(() => buildRecordingRows(dataset), [dataset]);
@@ -185,6 +192,15 @@ export function RecordingsWorkspace({ dataset }: RecordingsWorkspaceProps) {
         )}
       </div>
 
+      {canAcquire ? (
+        <BatchAcquisitionBar
+          dataset={dataset}
+          visibleIds={visibleRows.flatMap((row) => (row.recordingId === null ? [] : [row.recordingId]))}
+          selected={selected}
+          onChange={setSelected}
+        />
+      ) : null}
+
       {visibleRows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line-strong bg-surface px-6 py-10 text-center">
           <p className="text-sm font-semibold text-ink">
@@ -209,6 +225,21 @@ export function RecordingsWorkspace({ dataset }: RecordingsWorkspaceProps) {
           sort={sort}
           onSortChange={setSort}
           onOpen={setOpenRecordingId}
+          selection={
+            canAcquire
+              ? {
+                  selected,
+                  onToggle: (recordingId, on) => {
+                    setSelected((current) => {
+                      const next = new Set(current);
+                      if (on) next.add(recordingId);
+                      else next.delete(recordingId);
+                      return next;
+                    });
+                  },
+                }
+              : undefined
+          }
         />
       )}
 

@@ -44,13 +44,20 @@ function storyTitle(stories: readonly Story[], storyId: string | null): string |
   return stories.find((story) => story.id === storyId)?.titleHe ?? storyId;
 }
 
+/** בחירת הקלטות לפעולה קבוצתית. בלי הערך הזה הטבלה מוצגת בלי תיבות סימון. */
+export interface RecordingSelection {
+  selected: ReadonlySet<string>;
+  onToggle: (recordingId: string, selected: boolean) => void;
+}
+
 interface RowProps {
   row: RecordingRow;
   stories: readonly Story[];
   onOpen: (recordingId: string) => void;
+  selection: RecordingSelection | undefined;
 }
 
-function RecordingTableRow({ row, stories, onOpen }: RowProps) {
+function RecordingTableRow({ row, stories, onOpen, selection }: RowProps) {
   const story = storyTitle(stories, row.storyId);
   const isMissing = row.kind === 'missing';
   return (
@@ -68,6 +75,20 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
             <span className="text-2xs font-normal text-ink-3">מפגש {formatNumber(row.sessionSequence)}</span>
           </span>
         ) : (
+          <span className="flex items-center">
+          {selection === undefined ? null : (
+            <label className="inline-flex min-h-11 min-w-10 cursor-pointer items-center justify-center">
+              <input
+                type="checkbox"
+                className="size-4 accent-teal-700"
+                aria-label={`בחירת ההקלטה ${row.recordingId} למשיכת נתונים`}
+                checked={selection.selected.has(row.recordingId)}
+                onChange={(event) => {
+                  if (row.recordingId !== null) selection.onToggle(row.recordingId, event.target.checked);
+                }}
+              />
+            </label>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -89,6 +110,7 @@ function RecordingTableRow({ row, stories, onOpen }: RowProps) {
             </span>
             <ChevronLeft size={14} className="text-ink-3" aria-hidden="true" />
           </button>
+          </span>
         )}
       </th>
       <td className={cn(BODY_CELL, 'whitespace-nowrap')}>
@@ -250,6 +272,7 @@ interface RecordingsTableProps {
   sort: RecordingSort;
   onSortChange: (sort: RecordingSort) => void;
   onOpen: (recordingId: string) => void;
+  selection?: RecordingSelection | undefined;
 }
 
 /**
@@ -264,6 +287,7 @@ export function RecordingsTable({
   sort,
   onSortChange,
   onOpen,
+  selection,
 }: RecordingsTableProps) {
   const sortProps = { sort, onSortChange };
   return (
@@ -305,7 +329,7 @@ export function RecordingsTable({
         {groups === null || grouping === 'none' ? (
           <tbody className="divide-y divide-line">
             {rows.map((row) => (
-              <RecordingTableRow key={row.key} row={row} stories={stories} onOpen={onOpen} />
+              <RecordingTableRow key={row.key} row={row} stories={stories} onOpen={onOpen} selection={selection} />
             ))}
           </tbody>
         ) : (
@@ -313,7 +337,7 @@ export function RecordingsTable({
             <tbody key={group.key} className="divide-y divide-line border-b border-line-strong">
               <GroupHeading group={group} />
               {group.rows.map((row) => (
-                <RecordingTableRow key={row.key} row={row} stories={stories} onOpen={onOpen} />
+                <RecordingTableRow key={row.key} row={row} stories={stories} onOpen={onOpen} selection={selection} />
               ))}
             </tbody>
           ))
