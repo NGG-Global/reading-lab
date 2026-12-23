@@ -23,6 +23,8 @@ import { formatCount, formatNumber } from '../../utils/format';
 import { AOI_SET_STATUS_LABELS, formatSlotLabel, SLOT_MATCH_LABELS, STRUCTURE_DIFFERENCE_LABELS } from '../../utils/labels';
 import { AoiEditorDialog } from '../aoi/AoiEditorDialog';
 import { SaveFeedback } from '../sync/SaveFeedback';
+import { bookKey } from '../../services/fileCenter';
+import { OpenFilesButton } from '../files/OpenFilesButton';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -180,6 +182,18 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
             {archived ? <Badge tone="neutral">בארכיון</Badge> : null}
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        {savedCount > 0 ? (
+          <OpenFilesButton
+            filters={{
+              type: 'stimuli',
+              book: bookKey(edition),
+              printedLanguage: edition.printedLanguage,
+            }}
+          >
+            קבצים במרכז הקבצים
+          </OpenFilesButton>
+        ) : null}
         {canArchive && !archived ? (
           <Button
             size="sm"
@@ -193,6 +207,7 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
             העברה לארכיון
           </Button>
         ) : null}
+        </div>
       </div>
       <SaveFeedback failure={archiveAction.failure} />
 

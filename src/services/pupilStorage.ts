@@ -358,6 +358,29 @@ export function storageRequest(
   };
 }
 
+/**
+ * הקובץ הגולמי השמור שקובץ חדש עשוי להחליף: אותו סוג, אותן הקלטות בדיוק, תוכן שונה, וטרם
+ * הוחלף. הצעה בלבד; ההחלפה נעשית בבחירה מפורשת, והקובץ הקודם נשאר במאגר.
+ */
+export function rawReplacementOf(
+  snapshot: ResearchFileSnapshot,
+  file: Pick<StorableFile, 'kind' | 'sha256'>,
+  recordingIds: readonly string[],
+): ResearchFile | null {
+  const already = replacedFileIds(snapshot.files);
+  const wanted = [...recordingIds].sort().join('|');
+  const matches = snapshot.files.filter(
+    (entry) =>
+      entry.kind === file.kind &&
+      entry.sha256 !== file.sha256 &&
+      isAvailableFile(entry) &&
+      !already.has(entry.id) &&
+      [...entry.recordingIds].sort().join('|') === wanted,
+  );
+  const [only] = matches;
+  return matches.length === 1 && only !== undefined ? only : null;
+}
+
 /** הייצוא השמור (הפעיל) של תיקייה, לפי המזהה שלה. */
 export function storedEnrichmentOf(snapshot: ResearchFileSnapshot | null, groupSha256: string): ResearchEnrichment | null {
   return snapshot?.enrichments.find((entry) => entry.groupSha256 === groupSha256 && entry.archivedAt === null) ?? null;

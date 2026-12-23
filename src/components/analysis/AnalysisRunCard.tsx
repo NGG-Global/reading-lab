@@ -28,6 +28,7 @@ import {
   SECTION_SAVE_BLOCKER_LABELS,
 } from '../../utils/labels';
 import { LoadRunFiles } from '../files/LoadRunFiles';
+import { OpenFilesButton } from '../files/OpenFilesButton';
 import { SaveFeedback } from '../sync/SaveFeedback';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -340,6 +341,7 @@ export function AnalysisRunCard({
             </section>
 
             <LoadRunFiles missing={missing} />
+            <OpenFilesButton filters={{ runId: activeRun.id }}>קובצי הריצה במרכז הקבצים</OpenFilesButton>
             {missing.length > 0 ? (
               <section aria-labelledby="run-missing-heading" className="space-y-2">
                 <h3 id="run-missing-heading" className="text-sm font-semibold text-ink">

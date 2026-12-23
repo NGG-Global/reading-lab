@@ -126,7 +126,13 @@ import type {
   ResearchFileUploadStatus,
   ResearchFileValidation,
 } from '../models';
+import type { FileCondition } from '../services/fileCenter';
 import type { StorageBlocker } from '../services/pupilStorage';
+import type {
+  AvailabilityItemKey,
+  AvailabilityReason,
+  AvailabilityStatus,
+} from '../services/recordingAvailability';
 import type { SupabaseConfigProblem } from './supabaseConfig';
 import type {
   AnalysisMeasurementSource,
@@ -1770,4 +1776,79 @@ export const OPEN_STORED_PROBLEM_LABELS: Record<'fixations_missing' | 'identity_
   fixations_missing: 'אין במאגר עותק זמין של קובץ הקיבועים. יש לבחור את הקבצים מהמכשיר.',
   identity_mismatch: 'הקבצים אינם תואמים את המזהה הרשום של הייצוא, ולכן לא נפתחו.',
   unreadable: 'הקבצים השמורים אינם מזוהים כייצוא העשרה.',
+};
+
+/* ---------- מרכז הקבצים וזמינות נתונים (שלב 18C.4) ---------- */
+
+export const FILE_CONDITION_LABELS: Record<FileCondition, string> = {
+  incomplete: 'העלאה שלא הושלמה',
+  missing: 'חסר במאגר',
+  unmatched: 'ללא שיוך',
+  error: 'שגיאת תוכן או עיבוד',
+  duplicate: 'תוכן כפול',
+  replaced: 'גרסה קודמת',
+  archived: 'בארכיון',
+};
+
+export const AVAILABILITY_ITEM_LABELS: Record<AvailabilityItemKey, string> = {
+  metadata: 'מטא-נתוני ההקלטה סונכרנו',
+  scene_video: 'וידאו הסצנה זמין',
+  raw_gaze: 'נתוני מבט גולמיים',
+  raw_fixations: 'קיבועים גולמיים',
+  mapped_fixations: 'קיבועים ממופים',
+  reference_images: 'תמונות ייחוס משויכות',
+  aoi_approved: 'אזורי העניין אושרו',
+  coordinates_verified: 'מערכת הקואורדינטות אומתה',
+  measurement: 'המדידה הופקה',
+  export_ready: 'מוכן לייצוא המחקרי',
+};
+
+export const AVAILABILITY_STATUS_LABELS: Record<AvailabilityStatus, string> = {
+  available: 'קיים',
+  missing: 'חסר',
+  unknown: 'לא ידוע',
+  not_checked: 'טרם נבדק',
+  invalid: 'לא תקין',
+  not_applicable: 'לא רלוונטי',
+};
+
+export const AVAILABILITY_REASON_LABELS: Record<AvailabilityReason, string> = {
+  metadata_complete: 'המזהה, מועד ההתחלה והמשך תועדו.',
+  not_linked: 'להקלטה אין מזהה Pupil Cloud.',
+  time_or_duration_unknown: 'יש מזהה Pupil Cloud, אך מועד ההתחלה או המשך אינם ידועים.',
+  video_in_cloud: 'לפי הסטטוס שתועד. הווידאו נמצא ב-Pupil Cloud ואינו נשמר במאגר.',
+  video_pending: 'לפי הסטטוס שתועד: הקובץ ממתין להעברה.',
+  video_missing: 'לפי הסטטוס שתועד: הקובץ חסר.',
+  video_corrupted: 'לפי הסטטוס שתועד: הקובץ פגום.',
+  file_stored: 'קובץ שמור במאגר.',
+  file_not_stored: 'לא נשמר קובץ במאגר.',
+  file_missing_in_storage: 'הקובץ נרשם, אך אינו נמצא עוד במאגר.',
+  file_content_invalid: 'תוכן הקובץ אינו תואם את הגיבוב הרשום.',
+  file_upload_incomplete: 'ההעלאה לא הושלמה.',
+  registry_unavailable: 'מרשם הקבצים לא נקרא.',
+  files_hidden: 'קובצי מעקב אינם מוצגים לתפקיד צפייה.',
+  test_clip: 'קטע בדיקה.',
+  fictional_script: 'הספר בכתב המומצא נבחן ב-H3 בלבד.',
+  awaiting_classification: 'ההקלטה ממתינה לסיווג לספר ולשפה.',
+  images_linked: 'לפי שיוך שאושר בריצה או מקטעים בציר הכפולות.',
+  images_not_linked: 'לא אושר שיוך לתמונת ייחוס ולא סומנו כפולות.',
+  no_images_to_check: 'אין עדיין תמונה משויכת לבדיקה.',
+  aoi_all_approved: 'לכל תמונה משויכת יש גרסה מאושרת.',
+  aoi_partly_approved: 'רק לחלק מהתמונות המשויכות יש גרסה מאושרת.',
+  aoi_none_approved: 'אין גרסה מאושרת לתמונות המשויכות.',
+  aoi_integrity: 'גרסה מאושרת אינה תואמת את תמונת הייחוס שלה.',
+  pupil_source: 'המדידה לפי אזורי העניין של Pupil Cloud, ואינה דורשת אימות.',
+  no_export_in_run: 'אין ייצוא של ההקלטה עם שיוך מאושר בריצה.',
+  coordinates_all: 'אומתה בכל הייצואים של ההקלטה בריצות לפי AOI מקומי.',
+  coordinates_partly: 'אומתה רק בחלק מהייצואים של ההקלטה.',
+  coordinates_none: 'אין אימות פעיל לייצוא של ההקלטה.',
+  coordinates_outdated: 'האימות ניתן על תמונה אחרת, ויש לאמת מחדש.',
+  measurement_counted: 'בריצה שמורה יש מקטע מאושר ותקף.',
+  measurement_outdated: 'האישור השמור אינו תקף עוד, ויש לאשר מחדש.',
+  measurement_none: 'אין החלטה שמורה על מקטע של ההקלטה.',
+  measurement_not_counted: 'המקטעים השמורים נדחו או שאישורם בוטל.',
+  withdrawn: 'הילד/ה פרש/ה מהמחקר.',
+  ready: 'המדידה נספרת בריצה. הזכאות לכל השערה נקבעת בעמוד "הכנה לניתוח".',
+  h3_eligible: 'יש הכרעת H3 מאושרת לילד/ה.',
+  h3_not_decided: 'אין הכרעת H3 שמאפשרת הכללה.',
 };

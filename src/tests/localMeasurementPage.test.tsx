@@ -3,6 +3,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyDataset, StudyRecord, StudyRole } from '../models';
 import { ResearchFileMemory } from '../repositories';
+import { assessRecordingAvailability } from '../services/recordingAvailability';
 import { SAVE_FAILURE_MESSAGES } from '../utils/labels';
 import { at } from './fixtures';
 import { localExportFiles, localFixture } from './localFixtures';
@@ -451,6 +452,22 @@ describe('stored export files', () => {
     expect(memory.enrichments).toHaveLength(2);
     expect(JSON.stringify([memory.files, memory.enrichments])).not.toMatch(/rim_|fixations\.csv|synthetic_export|"007"/);
     const reviewsBefore = (await first.databaseOf(STUDY_A.id).store.getDataset())?.analysisSectionReviews;
+    const availability = async (view: typeof first) => {
+      const dataset = await view.databaseOf(STUDY_A.id).store.getDataset();
+      const recording = dataset?.recordings.find((entry) => entry.pupilCloudId === fixture.child.hebrewRef);
+      if (!dataset || recording === undefined) throw new Error('recording expected');
+      const items = assessRecordingAvailability(dataset, recording, { snapshot: memory, canSeeRawFiles: true });
+      return Object.fromEntries(items.map((item) => [item.key, item.status]));
+    };
+    expect(await availability(first)).toMatchObject({
+      mapped_fixations: 'available',
+      raw_gaze: 'missing',
+      reference_images: 'available',
+      aoi_approved: 'available',
+      coordinates_verified: 'available',
+      measurement: 'available',
+      export_ready: 'available',
+    });
     first.unmount();
 
     // ביקור חדש, בלי הקבצים במכשיר.
@@ -477,6 +494,7 @@ describe('stored export files', () => {
     await second.user.click(save);
     expect(await within(savedStatus()).findByText('שמור – האישור אינו תקף: 1')).toBeInTheDocument();
     expect(childRow('007')).not.toHaveTextContent('0.115');
+    expect(await availability(second)).toMatchObject({ measurement: 'invalid', export_ready: 'invalid' });
     // ההיסטוריה עצמה לא השתנתה.
     expect((await second.databaseOf(STUDY_A.id).store.getDataset())?.analysisSectionReviews).toEqual(reviewsBefore);
     expect(memory.files.filter((file) => file.kind === 'mapped_fixations').map((file) => file.versionNumber)).toEqual([1, 1, 2]);

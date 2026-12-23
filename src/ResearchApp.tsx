@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
 import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
+import { FileCenterFiltersProvider } from './components/FileCenterFiltersProvider';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
@@ -35,6 +36,7 @@ const StimuliPage = lazy(() =>
 const AnalysisPage = lazy(() =>
   import('./pages/AnalysisPage').then((module) => ({ default: module.AnalysisPage })),
 );
+const FilesPage = lazy(() => import('./pages/FilesPage').then((module) => ({ default: module.FilesPage })));
 const IntegrationsPage = lazy(() =>
   import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
 );
@@ -64,6 +66,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
             <ResearchFilesProvider gateway={researchFiles}>
+            <FileCenterFiltersProvider>
             <ReferenceImageStoreProvider>
               <SceneVideoBatchProvider>
               <GazeImportProvider>
@@ -97,6 +100,14 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
                       }
                     />
                     <Route
+                      path="files"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <FilesPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
                       path="import-export"
                       element={
                         <Suspense fallback={<PageFallback />}>
@@ -119,6 +130,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
               </GazeImportProvider>
               </SceneVideoBatchProvider>
             </ReferenceImageStoreProvider>
+            </FileCenterFiltersProvider>
             </ResearchFilesProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>

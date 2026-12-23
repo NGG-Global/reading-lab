@@ -17,10 +17,12 @@ import {
   QUALITY_REVIEW_LABELS,
   RECORDING_AVAILABILITY_LABELS,
 } from '../../utils/labels';
+import { OpenFilesButton } from '../files/OpenFilesButton';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
+import { RecordingAvailability } from '../recordings/RecordingAvailability';
 import { RecordingFormDialog } from './RecordingFormDialog';
 import { SessionPicker } from './SessionPicker';
 import { ParticipationBadge } from './ParticipationBadge';
@@ -39,6 +41,7 @@ interface EditorState {
 }
 
 interface RecordingItemProps {
+  dataset: StudyDataset;
   recording: Recording;
   onEdit: () => void;
   onRemove: () => void;
@@ -48,7 +51,7 @@ interface RecordingItemProps {
   canRemove: boolean;
 }
 
-function RecordingItem({ recording, onEdit, onRemove, canEdit, canRemove }: RecordingItemProps) {
+function RecordingItem({ dataset, recording, onEdit, onRemove, canEdit, canRemove }: RecordingItemProps) {
   const isAvailable = recording.availability === 'available';
   return (
     <li className="rounded-md border border-line bg-surface-sunken p-3">
@@ -120,6 +123,12 @@ function RecordingItem({ recording, onEdit, onRemove, canEdit, canRemove }: Reco
           </>
         ) : null}
       </dl>
+      <details className="mt-2">
+        <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium text-accent-ink">
+          זמינות הנתונים
+        </summary>
+        <RecordingAvailability dataset={dataset} recording={recording} />
+      </details>
     </li>
   );
 }
@@ -165,8 +174,10 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
 
       <p className="flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm text-ink-2">
         <VideoOff size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
-        נרשמות הפניות להקלטות בלבד. בשלב זה אין העלאה של קובצי וידאו, והמערכת אינה מחזיקה קבצים.
+        נרשמות הפניות להקלטות. אין העלאה של קובצי וידאו; קובצי נתונים שנשמרו במאגר מוצגים
+        במרכז הקבצים.
       </p>
+      <OpenFilesButton filters={{ participantId: row.child.id }}>הקבצים של הנבדק/ת במרכז הקבצים</OpenFilesButton>
 
       <div className="grid gap-4 lg:grid-cols-3">
         {view.slots.map((slot) => {
@@ -205,6 +216,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
                   {slot.recordings.map((recording) => (
                     <RecordingItem
                       key={recording.id}
+                      dataset={dataset}
                       recording={recording}
                       canEdit={canEdit}
                       canRemove={canRemove}
@@ -256,6 +268,7 @@ export function RecordingsTab({ dataset, row, view, onSelectSession }: Recording
             {unassigned.map((recording) => (
               <RecordingItem
                 key={recording.id}
+                dataset={dataset}
                 recording={recording}
                 canEdit={canEdit}
                 canRemove={canRemove}
