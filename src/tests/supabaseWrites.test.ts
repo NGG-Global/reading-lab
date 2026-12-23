@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
   AnalysisAoiVersion,
+  AnalysisCoordinateVerification,
   AnalysisExportRecord,
   AnalysisLabelAssignment,
   AnalysisRun,
@@ -100,6 +101,8 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     analysis_source_files: [] as Row[],
     analysis_label_assignments: [] as Row[],
     analysis_reference_confirmations: [] as Row[],
+    analysis_coordinate_verifications: [] as Row[],
+    analysis_section_review_history: [] as Row[],
     analysis_aoi_versions: [] as Row[],
     analysis_section_reviews: [] as Row[],
     analysis_session_choices: [] as Row[],
@@ -124,6 +127,7 @@ const TABLE_OF: Record<string, string> = {
   analysis_source_file: 'analysis_source_files',
   analysis_label_assignment: 'analysis_label_assignments',
   analysis_reference_confirmation: 'analysis_reference_confirmations',
+  analysis_coordinate_verification: 'analysis_coordinate_verifications',
   analysis_aoi_version: 'analysis_aoi_versions',
   analysis_section_review: 'analysis_section_reviews',
   analysis_session_choice: 'analysis_session_choices',
@@ -141,6 +145,7 @@ const SERVER_TIME_COLUMN: Record<string, string> = {
   analysis_source_file: 'decided_at',
   analysis_label_assignment: 'decided_at',
   analysis_reference_confirmation: 'decided_at',
+  analysis_coordinate_verification: 'decided_at',
   analysis_aoi_version: 'decided_at',
   analysis_section_review: 'decided_at',
   analysis_session_choice: 'decided_at',
@@ -151,6 +156,7 @@ const SERVER_TIME_COLUMN: Record<string, string> = {
 /** ערכים שהשרת קובע ואינם נשלחים: ציר הזמן של מקטע קבוע (מיגרציה 0011). */
 const SERVER_DEFAULTS: Record<string, Record<string, unknown>> = {
   spread_segment: { timebase: 'scene_video_ms' },
+  analysis_coordinate_verification: { withdrawn_by_member_id: null, withdrawn_at: null },
   // גרסת AOI חדשה היא תמיד טיוטה, והמועדים נקבעים בשרת (מיגרציה 0013).
   aoi_set: {
     status: 'draft',
@@ -227,6 +233,24 @@ function saveFunction(tables: Tables) {
         row.archived_at = '2026-12-18T10:00:00Z';
       } else {
         const { archived, ...values } = operation.values ?? {};
+        // הטריגר של מיגרציה 0014: המצב הקודם של החלטה שהוחלפה, וזמן הביטול של אימות.
+        if (operation.entity === 'analysis_section_review') {
+          draft.analysis_section_review_history?.push({
+            id: uuid(9000 + draft.analysis_section_review_history.length),
+            study_id: STUDY_ID,
+            run_id: row.run_id,
+            review_id: row.id,
+            review_version: row.version,
+            snapshot: { ...row },
+            replaced_by_member_id: values.decided_by_member_id,
+            replaced_at: SERVER_NOW,
+            version: 1,
+          });
+        }
+        if (operation.entity === 'analysis_coordinate_verification') {
+          Object.assign(row, values, { withdrawn_at: SERVER_NOW, version: Number(row.version) + 1 });
+          continue;
+        }
         const serverTime = SERVER_TIME_COLUMN[operation.entity];
         if (serverTime !== undefined && Object.entries(values).some(([key, value]) => row[key] !== value)) {
           row[serverTime] = SERVER_NOW;
@@ -998,6 +1022,7 @@ describe('SupabaseStudyRepository – saving', () => {
     const run: AnalysisRun = {
       id: 'RL-AR-001',
       code: 'PILOT-1',
+      measurementSource: 'pupil_aoi',
       durationUnit: 'ms',
       startUnit: 'ms',
       metricsUnit: null,
@@ -1067,6 +1092,7 @@ describe('SupabaseStudyRepository – saving', () => {
         mapping_missing: zero,
         unknown: zero,
       },
+      local: null,
       flags: [],
       quarantineReasons: [],
       decidedBy: 'RA-01',
@@ -1099,6 +1125,7 @@ describe('SupabaseStudyRepository – saving', () => {
       id: id(run.id),
       values: {
         code: 'PILOT-1',
+        measurement_source: 'pupil_aoi',
         duration_unit: 'ms',
         start_unit: 'ms',
         metrics_unit: null,
@@ -1116,6 +1143,10 @@ describe('SupabaseStudyRepository – saving', () => {
       aoi_version_id: id(aoi.id),
       decision: 'approved',
       reason_code: null,
+      measurement_source: 'pupil_aoi',
+      aoi_set_id: null,
+      coordinate_verification_id: null,
+      ignore_ms: null,
       print_ms: 1000.5,
       off_book_count: 1,
       decided_by_member_id: MEMBERSHIP_ID,
@@ -1177,12 +1208,158 @@ describe('SupabaseStudyRepository – saving', () => {
     expect(fake.rpcCalls).toHaveLength(calls);
   });
 
+  it('saves a local decision with its AOI version and verification, reads its history, and sends only the withdrawal of a verification', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const sha = (character: string) => character.repeat(64);
+    const decided = { decidedBy: 'RA-01', decidedAt: '2030-01-01T00:00:00.000Z' };
+    const image = referenceImage('RL-IMG-0001', 'RL-ED-001', 1, { sha256: sha('e') });
+    const set = aoiSet('RL-AOI-0001', image);
+    const run: AnalysisRun = {
+      id: 'RL-AR-001',
+      code: 'LOCAL-1',
+      measurementSource: 'local_aoi',
+      durationUnit: null,
+      startUnit: null,
+      metricsUnit: null,
+      fixationColumns: {},
+      metricsColumns: {},
+      cdiScoringVerified: false,
+      archivedOn: null,
+      ...decided,
+    };
+    const verification: AnalysisCoordinateVerification = {
+      id: 'RL-AP-0001',
+      runId: run.id,
+      groupSha256: sha('a'),
+      referenceImageId: image.id,
+      libraryImageSha256: sha('e'),
+      exportImageSha256: sha('e'),
+      imageWidthPx: 64,
+      imageHeightPx: 40,
+      dimensionBasis: 'content',
+      sourceFormat: 'pupil_reference_image_fixations',
+      convention: 'top_left_y_down_px',
+      checks: ['source_format', 'image_identity', 'horizontal_orientation', 'vertical_orientation', 'scale'],
+      knownPoints: { top_left: 'match', top_right: 'no_points', bottom_left: 'no_points', bottom_right: 'match' },
+      withdrawnBy: null,
+      withdrawnAt: null,
+      ...decided,
+    };
+    const zero = { ms: 0, count: 0 };
+    const review: AnalysisSectionReview = {
+      id: 'RL-AS-00001',
+      runId: run.id,
+      sectionSha256: sha('d'),
+      logicalSha256: sha('f'),
+      origin: 'pupil_native',
+      groupSha256: sha('a'),
+      recordingId: RECORDING,
+      sessionId: SESSION,
+      conditionId: uuid(5),
+      printedLanguage: 'hebrew',
+      decision: 'approved',
+      reason: null,
+      referenceImageId: image.id,
+      aoiVersionId: null,
+      sourceFileSha256s: [sha('c')],
+      labelSha256s: [],
+      contextSha256: sha('1'),
+      configurationSha256: sha('2'),
+      dataSha256: sha('3'),
+      rowCount: 4,
+      quarantinedRowCount: 0,
+      totals: {
+        print: { ms: 1500, count: 1 },
+        illustration: { ms: 8500, count: 1 },
+        other_print: zero,
+        other_page: zero,
+        off_book: zero,
+        mapping_missing: zero,
+        unknown: zero,
+      },
+      local: {
+        aoi: { setId: set.id, versionNumber: 1, geometrySha256: set.geometrySha256, imageSha256: sha('e') },
+        verificationId: verification.id,
+        algorithm: 'aoi-half-open-1',
+        ignore: { ms: 40.5, count: 1 },
+        outsideAllAois: { ms: 60, count: 1 },
+      },
+      flags: [],
+      quarantineReasons: [],
+      ...decided,
+    };
+    const receipt = await repository.save([
+      { kind: 'create', entity: 'stimulusEdition', record: stimulusEdition('RL-ED-001', { storyId: 'story_a' }) },
+      { kind: 'create', entity: 'referenceImage', record: image },
+      { kind: 'create', entity: 'aoiSet', record: set },
+      { kind: 'create', entity: 'analysisRun', record: run },
+      { kind: 'create', entity: 'analysisCoordinateVerification', record: verification },
+      { kind: 'create', entity: 'analysisSectionReview', record: review },
+    ]);
+    const id = (local: string) => receipt.createdIds[local] ?? '';
+    const created = fake.rpcCalls[0]?.args.p_operations as RpcOperation[];
+    expect(created.find((operation) => operation.entity === 'analysis_run')?.values?.measurement_source).toBe('local_aoi');
+    expect(created.find((operation) => operation.entity === 'analysis_section_review')?.values).toMatchObject({
+      measurement_source: 'local_aoi',
+      aoi_version_id: null,
+      aoi_set_id: id(set.id),
+      aoi_set_version: 1,
+      aoi_geometry_sha256: set.geometrySha256,
+      aoi_image_sha256: sha('e'),
+      coordinate_verification_id: id(verification.id),
+      classification_algorithm: 'aoi-half-open-1',
+      ignore_ms: 40.5,
+      outside_all_aois_count: 1,
+    });
+    const stored = (await repository.getSnapshot()).dataset;
+    const storedReview = stored.analysisSectionReviews[0];
+    const storedVerification = stored.analysisCoordinateVerifications[0];
+    if (storedReview === undefined || storedVerification === undefined) throw new Error('not read back');
+    expect(storedReview.local).toEqual({
+      ...review.local,
+      aoi: { setId: id(set.id), versionNumber: 1, geometrySha256: set.geometrySha256, imageSha256: sha('e') },
+      verificationId: id(verification.id),
+    });
+    expect(storedVerification).toEqual({
+      ...verification,
+      id: id(verification.id),
+      runId: id(run.id),
+      referenceImageId: id(image.id),
+      decidedAt: SERVER_NOW,
+    });
+
+    // ביטול: המצב הקודם נקרא בחזרה מההיסטוריה, והאימות נשלח כביטול בלבד.
+    await repository.save([
+      { kind: 'update', entity: 'analysisSectionReview', record: { ...storedReview, decision: 'withdrawn' }, expectedVersion: 1 },
+      {
+        kind: 'update',
+        entity: 'analysisCoordinateVerification',
+        record: { ...storedVerification, withdrawnBy: 'RA-01', withdrawnAt: decided.decidedAt },
+        expectedVersion: 1,
+      },
+    ]);
+    const updates = fake.rpcCalls[1]?.args.p_operations as RpcOperation[];
+    expect(updates.find((operation) => operation.entity === 'analysis_coordinate_verification')?.values).toEqual({
+      withdrawn_by_member_id: MEMBERSHIP_ID,
+    });
+    expect(updates.find((operation) => operation.entity === 'analysis_section_review')?.values).not.toHaveProperty(
+      'measurement_source',
+    );
+    const after = (await repository.getSnapshot()).dataset;
+    expect(after.analysisCoordinateVerifications[0]).toMatchObject({ withdrawnBy: 'RA-01', withdrawnAt: SERVER_NOW });
+    expect(after.analysisSectionReviews[0]?.decision).toBe('withdrawn');
+    expect(after.analysisReviewHistory).toHaveLength(1);
+    expect(after.analysisReviewHistory[0]).toMatchObject({ reviewId: id(review.id), reviewVersion: 1, review: storedReview });
+  });
+
   it('records an analysis export with hashes, counts and codes only, and refuses an exporter who is not a member', async () => {
     const { repository, fake } = setup('admin');
     await repository.getSnapshot();
     const run: AnalysisRun = {
       id: 'RL-AR-001',
       code: 'PILOT-1',
+      measurementSource: 'pupil_aoi',
       durationUnit: null,
       startUnit: null,
       metricsUnit: null,

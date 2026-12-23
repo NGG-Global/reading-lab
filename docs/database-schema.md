@@ -79,6 +79,14 @@ the schema implements is described in [`data-model.md`](data-model.md).
   reference images stay in the browser's memory as before. Built and tested on
   synthetic data and a local PostgreSQL only; the project owner reported
   running it on the Supabase project (reported on 20 December 2026).
+- **Phase 18B adds the measurement source** (migration 0014; see
+  [below](#measurement-source-and-coordinate-verification-migration-0014)):
+  a required, immutable source per analysis run, two tables
+  (`analysis_coordinate_verifications`, `analysis_section_review_history`)
+  and the local provenance columns of `analysis_section_reviews`. Existing runs
+  and decisions are marked `pupil_aoi`; no other stored value changes and no
+  preflight query is needed. Built and tested on synthetic data and a local
+  PostgreSQL only; **not yet run on the Supabase project**.
 - **Real data only in a study classified `study`.** Every study is created with
   `data_origin = 'synthetic'`, and the API cannot change that value; the team
   reclassifies a study by hand in the SQL Editor. Real research data may be
@@ -104,7 +112,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0011_stimulus_library_and_spread_timeline.sql` | `stimulus_editions`, `reference_images`, `spread_segments` with their RLS policies, grants, guards and audit; `save_study_changes` with the three entities |
 | `supabase/migrations/0012_persistent_analysis_and_controlled_exports.sql` | `studies.analysis_exports_enabled`; the eight `analysis_*` tables with their RLS policies, grants, guards and audit; `save_study_changes` with the eight entities |
 | `supabase/migrations/0013_aoi_geometry.sql` | `aoi_sets` (versioned AOI geometry of a reference image revision) with its RLS policies, grants, guard, succession check and audit; `save_study_changes` with the `aoi_set` entity |
-| `supabase/setup.sql` | The thirteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0014_local_aoi_measurement_source.sql` | `analysis_runs.measurement_source`; `analysis_coordinate_verifications` and `analysis_section_review_history` with their RLS policies, grants, guards and audit; local provenance of `analysis_section_reviews`; `save_study_changes` with the new entity and columns |
+| `supabase/setup.sql` | The fourteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -118,7 +127,7 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 0010; one that ran 0001–0008 needs 0009 and 0010; one that ran 0001–0009 needs
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
-needs only 0013.
+needs 0013 and 0014; one that ran 0001–0013 needs only 0014.
 
 ## Entity-relationship diagram
 
@@ -346,6 +355,20 @@ the members who created, edited, reviewed and approved it with the times, and
 the supersession. No image, file name, path or free text. See
 [below](#aoi-geometry-migration-0013).
 
+### 25. `analysis_coordinate_verifications` (migration 0014)
+
+The explicit confirmation that the mapped coordinates of one export folder lie
+on its reference image as assumed: `run_id`, `group_sha256` (the enrichment
+folder by content), `reference_image_id`, both image hashes, the dimensions and
+their basis, `source_format`, `coordinate_convention`, `check_codes`,
+`known_points` (a code per quadrant), who decided and when, and the withdrawal.
+
+### 26. `analysis_section_review_history` (migration 0014)
+
+The previous state of a section decision, written by a trigger before the
+decision is replaced or withdrawn. Read only for members; no API role can write
+to it.
+
 ## Cross-study integrity
 
 Every study-owned table has `study_id`, and every relationship between such
@@ -401,7 +424,7 @@ a viewer in another.
    `SELECT`, and `INSERT`/`UPDATE` where the role model needs them. No role has
    `DELETE` or `TRUNCATE` through the API, and nobody has a write privilege on
    `audit_log`.
-2. **Row Level Security** is enabled on every table (twenty-five after 0013). Every policy is
+2. **Row Level Security** is enabled on every table (twenty-seven after 0014). Every policy is
    written for the `authenticated` role, and every policy requires an **active
    membership** of the study that owns the row. Update policies carry both
    `USING` and `WITH CHECK`; insert policies carry `WITH CHECK`. There is no
@@ -897,6 +920,35 @@ create unique index recordings_pupil_cloud_recording_unique
   `aoi_sets` and cannot load the study before 0013 has run
   ([`supabase-setup.md`](supabase-setup.md), section 20).
 - Tests: `rls-tests.sql` 1700–1743.
+
+## Measurement source and coordinate verification (migration 0014)
+
+- **No preflight.** Existing runs and section decisions receive `pupil_aoi`;
+  the default is then dropped, so a new run or decision without a source fails
+  (`23502`). A frontend older than Phase 18B therefore keeps reading, and
+  cannot create runs or save section decisions once 0014 has run.
+- **The source is fixed.** `measurement_source` is a protected column of a run
+  (`42501` on change); a section decision must carry the source of its run.
+- **A verification** belongs to a `local_aoi` run that is not archived and
+  needs an active reference confirmation of the same folder and image. The
+  library hash and dimensions must equal the revision; `dimension_basis` is
+  `content` only for identical hashes. It carries all five check codes and
+  `match` in two opposite quadrants: points on one side cannot rule out a
+  mirrored axis. A mismatch is never stored. At most one active verification
+  per run and folder (`23505`); it is never edited, only withdrawn. The member
+  is the caller and the times come from the database.
+- **A local approval** names the approved `aoi_sets` version of its reference
+  image with the same number, geometry hash and image hash, the active
+  matching verification and the classification algorithm, and holds the totals
+  of `ignore` and `outside_all_aois` (`23514` otherwise). A `pupil_aoi`
+  decision carries none of these columns.
+- **History.** Every replaced or withdrawn decision is kept in
+  `analysis_section_review_history` by a trigger; the table is append only.
+- **Not stored:** fixation rows, coordinates, images, file names, paths or free
+  text.
+- **Deployment:** [`phase-18b-deployment.md`](phase-18b-deployment.md). A
+  configured Phase 18B frontend cannot load the study before 0014 has run.
+- Tests: `rls-tests.sql` 1800–1852.
 
 ## Mapping to the TypeScript model
 

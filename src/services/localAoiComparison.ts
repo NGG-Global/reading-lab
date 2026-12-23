@@ -1,6 +1,5 @@
 import type {
   AoiSet,
-  FixationQuarantineReason,
   GazeCategory,
   LocalAoiBasis,
   LocalAoiOutcome,
@@ -8,18 +7,19 @@ import type {
   LocalAoiSkip,
   StudyDataset,
 } from '../models';
-import { createAoiClassifier, parseExactDecimal, type AoiPointOutcome } from './aoiGeometry';
-import { aoiSetGeometry, aoiSetIntegrity, findApprovedAoiSet } from './aoiSets';
+import { createAoiClassifier, type AoiPointOutcome } from './aoiGeometry';
+import { aoiSetGeometry } from './aoiSets';
 import type { GazeAnalysis, GazeSectionSummary } from './gazeImport';
 import type { FixationRecord } from './gazeRecords';
+import { locateFixation, resolveLocalSetup } from './localMeasurement';
 
 export type { LocalAoiBasis, LocalAoiOutcome, LocalAoiSectionBlocker, LocalAoiSkip } from '../models';
 
 /*
  * סיווג מקומי של קיבועים ממופים מול הגדרת AOI מאושרת, והשוואה לשיוך של Pupil Cloud
- * (שלב 16). הכול בזיכרון ובפונקציות טהורות: התוצאה אינה משנה את הקטגוריה של Pupil, אינה
- * נכנסת לסכומים שנספרים, לאישורים, לריצות השמורות או לקובצי הניתוח, ואינה נשלחת לשום
- * מקום. שני המקורות מזוהים בנפרד: `pupil_aoi` – התוויות שבייצוא והשיוך המפורש שלהן;
+ * (שלב 16). הכול בזיכרון ובפונקציות טהורות: ההשוואה אינה משנה את הקטגוריה של Pupil ואינה
+ * נשלחת לשום מקום. המדידה הנספרת בריצת `local_aoi` מחושבת ב-`localMeasurement` (שלב 18B),
+ * באותם תנאים ובאותו מנוע; כאן אין השפעה על סכומים, אישורים או קבצים. שני המקורות מזוהים בנפרד: `pupil_aoi` – התוויות שבייצוא והשיוך המפורש שלהן;
  * `local_aoi` – גרסת ה-AOI המאושרת (מזהה, מספר גרסה וגיבוב הגאומטריה).
  *
  * הסיווג נעשה רק כשמערכת הצירים זהה בוודאות סבירה: ייצוא Reference/Auto Image Mapper
@@ -89,8 +89,8 @@ export interface LocalAoiSectionComparison {
    */
   hasPupilAssignment: boolean;
   /**
-   * היחס המקומי ללא תלות בתוויות של Pupil Cloud: כולל גם קיבועים שהוסגרו רק משום שתווית
-   * לא שויכה או שהיו בשני AOI. לתצוגה בלבד; אינו נספר ואינו מיוצא.
+   * היחס המקומי ללא תלות בתוויות של Pupil Cloud: כולל גם קיבועים שהוסגרו רק בגלל
+   * התוויות של Pupil Cloud ולא בגלל הקיבוע עצמו. לתצוגה בלבד; אינו נספר ואינו מיוצא.
    */
   independent: { attention: AttentionBySource; labelOnlyQuarantineCount: number } | null;
   attention: { pupil: AttentionBySource; local: AttentionBySource } | null;
@@ -141,7 +141,10 @@ export function attentionClassOf(value: PupilAoiState | LocalAoiOutcome | LocalA
   return 'other';
 }
 
-function outcomeOf(result: AoiPointOutcome): { outcome: LocalAoiOutcome; regionIds: string[] } {
+function outcomeOf(result: AoiPointOutcome | { kind: LocalAoiSkip }): {
+  outcome: LocalAoiOutcome | LocalAoiSkip;
+  regionIds: string[];
+} {
   switch (result.kind) {
     case 'category':
       return { outcome: result.category, regionIds: result.regionIds };
@@ -152,7 +155,9 @@ function outcomeOf(result: AoiPointOutcome): { outcome: LocalAoiOutcome; regionI
     case 'none':
       return { outcome: 'none', regionIds: [] };
     case 'outside_image':
-      return { outcome: 'outside_image', regionIds: [] };
+    case 'not_mapped':
+    case 'invalid_coordinates':
+      return { outcome: result.kind, regionIds: [] };
   }
 }
 
@@ -186,31 +191,16 @@ function sectionSetup(
   analysis: GazeAnalysis,
   section: GazeSectionSummary,
 ): { blockers: LocalAoiSectionBlocker[]; set: AoiSet | null; basis: LocalAoiBasis | null } {
-  if (section.origin !== 'pupil' || section.groupId === null) {
-    return { blockers: ['not_native_export'], set: null, basis: null };
-  }
-  const report = analysis.pupilGroups.find((entry) => entry.group.id === section.groupId);
+  const report =
+    section.origin === 'pupil' ? analysis.pupilGroups.find((entry) => entry.group.id === section.groupId) : undefined;
   if (report === undefined) return { blockers: ['not_native_export'], set: null, basis: null };
-  const blockers: LocalAoiSectionBlocker[] = [];
-  if (report.analysis.variant !== 'reference_image') blockers.push('mapper_without_image_coordinates');
-  const imageId = report.confirmedChoice?.imageId ?? null;
-  const image = imageId === null ? null : (dataset.referenceImages.find((entry) => entry.id === imageId) ?? null);
-  if (image === null) blockers.push('reference_not_confirmed');
-  const set = image === null ? null : findApprovedAoiSet(dataset, image.id);
-  if (image !== null && set === null) blockers.push('no_approved_aoi');
-  if (set !== null && aoiSetIntegrity(set, image).length > 0) blockers.push('aoi_integrity_failed');
-  const exported = report.group.referenceImage;
-  if (exported === null) blockers.push('export_image_missing');
-  else if (exported.widthPx === null || exported.heightPx === null) blockers.push('export_image_dimensions_unknown');
-  else if (set !== null && (exported.widthPx !== set.imageWidthPx || exported.heightPx !== set.imageHeightPx)) {
-    blockers.push('dimensions_mismatch');
-  }
-  if (blockers.length > 0 || set === null || exported === null) return { blockers, set: null, basis: null };
-  return { blockers, set, basis: exported.sha256 === set.imageSha256 ? 'content' : 'confirmed_dimensions' };
+  return resolveLocalSetup(
+    dataset,
+    report.analysis.variant,
+    report.confirmedChoice?.imageId ?? null,
+    report.group.referenceImage,
+  );
 }
-
-/** הסגר שמקורו בתוויות של Pupil Cloud בלבד: הקיבוע עצמו והקואורדינטות שלו תקינים. */
-const LABEL_ONLY_QUARANTINE: ReadonlySet<FixationQuarantineReason> = new Set(['label_not_assigned', 'ambiguous_assignment']);
 
 function pupilStateOf(record: FixationRecord): PupilAoiState {
   if (record.quarantine !== null || record.category === null) return 'quarantined';
@@ -278,13 +268,7 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
     let labelOnlyQuarantineCount = 0;
     for (const record of recordsBySection.get(section.key) ?? []) {
       const pupilState = pupilStateOf(record);
-      let local: { outcome: LocalAoiOutcome | LocalAoiSkip; regionIds: string[] };
-      if (!record.onBook || record.referencePoint === null) local = { outcome: 'not_mapped', regionIds: [] };
-      else {
-        const x = parseExactDecimal(record.referencePoint.x);
-        const y = parseExactDecimal(record.referencePoint.y);
-        local = x === null || y === null ? { outcome: 'invalid_coordinates', regionIds: [] } : outcomeOf(classifier.classify(x, y));
-      }
+      const local = outcomeOf(locateFixation(record, classifier));
       comparison.fixations.push({
         fileSha: record.fileSha,
         line: record.line,
@@ -295,7 +279,7 @@ export function buildLocalAoiComparison(dataset: StudyDataset, analysis: GazeAna
       });
       if (pupilState === 'quarantined') {
         comparison.quarantinedCount += 1;
-        if (record.quarantine !== null && LABEL_ONLY_QUARANTINE.has(record.quarantine)) {
+        if (record.fundamentalQuarantine === null) {
           labelOnlyQuarantineCount += 1;
           if (local.outcome === 'print') labelOnlyPrint += record.durationMs ?? 0;
           if (local.outcome === 'illustration') labelOnlyIllustration += record.durationMs ?? 0;

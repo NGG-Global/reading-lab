@@ -67,7 +67,7 @@ function seededDataset(): StudyDataset {
   const creation = buildRunCreation(
     analysisDataset,
     'PILOT-1',
-    { settings: canonicalSettings(), confirmations: {}, sessionSelections: {}, cdiScoringVerified: false, groups: [] },
+    { measurementSource: 'pupil_aoi', settings: canonicalSettings(), confirmations: {}, verifications: {}, sessionSelections: {}, cdiScoringVerified: false, groups: [] },
     context,
   );
   const withRun = applyDatasetChanges(analysisDataset, creation);
@@ -187,6 +187,9 @@ function savedStatus(): HTMLElement {
 
 async function createAndSaveRun(view: { user: UserEvent }, code: string) {
   await view.user.type(screen.getByLabelText('קוד ריצה חדשה'), code);
+  // בלי בחירה מפורשת של מקור המדידה אין יצירה.
+  expect(screen.getByRole('button', { name: 'יצירת ריצה' })).toBeDisabled();
+  await view.user.click(within(screen.getByRole('group', { name: /מקור המדידה של הריצה/ })).getByRole('radio', { name: /^AOI של Pupil Cloud/ }));
   await view.user.click(screen.getByRole('button', { name: 'יצירת ריצה' }));
   await screen.findByText(`הריצה ${code} נוצרה, וההגדרות הנוכחיות נשמרו בה.`);
   const pending = screen.getByRole('heading', { name: 'שינויים שטרם נשמרו' }).parentElement;
@@ -197,7 +200,7 @@ async function createAndSaveRun(view: { user: UserEvent }, code: string) {
 }
 
 async function openRun(view: { user: UserEvent }, code: string) {
-  await view.user.selectOptions(screen.getByLabelText('ריצה קיימת'), code);
+  await view.user.selectOptions(screen.getByLabelText('ריצה קיימת'), `${code} · AOI של Pupil Cloud`);
   await view.user.click(screen.getByRole('button', { name: 'פתיחת הריצה' }));
   await screen.findByRole('heading', { name: 'ההחלטות השמורות על מקטעים' });
 }

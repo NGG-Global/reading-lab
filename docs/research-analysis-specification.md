@@ -378,6 +378,13 @@ eligibility stay independent of H3. No statistical test is run.
   Cloud. **Phase 18A** introduced one bounded exception at the project owner's
   request: an administrator's diagnostic that reads the structure of one
   export in server memory and returns codes, counts and column names only.
+- Measurement source: **Phase 18B** lets a run be created with `local_aoi`, in
+  which the category of every fixation comes from the approved AOI version of
+  Daniel Test and not from Pupil Cloud labels. The definitions of H1, H2 and H3
+  and the columns of their files are unchanged. A local run counts nothing
+  before an explicit coordinate verification of each export folder. **Use on
+  genuine research data waits for the validation in
+  `docs/acceptance-phase18b.md`, part 3**, which has not been completed.
 - The published site may never contain real research data or these exports.
 
 ## 8. Suggested order of later phases

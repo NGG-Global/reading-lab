@@ -22,9 +22,11 @@ export function createEmptyDataset(asOf: IsoDate, origin: DataOrigin): StudyData
     analysisSourceFiles: [],
     analysisLabelAssignments: [],
     analysisReferenceConfirmations: [],
+    analysisCoordinateVerifications: [],
     analysisAoiVersions: [],
     aoiSets: [],
     analysisSectionReviews: [],
+    analysisReviewHistory: [],
     analysisSessionChoices: [],
     analysisExports: [],
   };

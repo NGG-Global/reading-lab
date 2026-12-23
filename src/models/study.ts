@@ -1,8 +1,10 @@
 import type {
   AnalysisAoiVersion,
+  AnalysisCoordinateVerification,
   AnalysisExportRecord,
   AnalysisLabelAssignment,
   AnalysisReferenceConfirmation,
+  AnalysisReviewHistoryEntry,
   AnalysisRun,
   AnalysisSectionReview,
   AnalysisSessionChoice,
@@ -50,8 +52,12 @@ export interface StudyDataset {
   analysisSourceFiles: AnalysisSourceFile[];
   analysisLabelAssignments: AnalysisLabelAssignment[];
   analysisReferenceConfirmations: AnalysisReferenceConfirmation[];
+  /** אימותי הקואורדינטות של תיקיות העשרה (שלב 18B), כולל אימותים שבוטלו. */
+  analysisCoordinateVerifications: AnalysisCoordinateVerification[];
   analysisAoiVersions: AnalysisAoiVersion[];
   analysisSectionReviews: AnalysisSectionReview[];
+  /** מצבים קודמים של החלטות שהוחלפו או בוטלו (שלב 18B). לקריאה בלבד. */
+  analysisReviewHistory: AnalysisReviewHistoryEntry[];
   analysisSessionChoices: AnalysisSessionChoice[];
   /** רישומי ייצוא הניתוח הרשמיים. */
   analysisExports: AnalysisExportRecord[];
@@ -196,6 +202,7 @@ export type DataEntity =
   | 'analysis_source_file'
   | 'analysis_label_assignment'
   | 'analysis_reference_confirmation'
+  | 'analysis_coordinate_verification'
   | 'analysis_aoi_version'
   | 'analysis_section_review'
   | 'analysis_session_choice'

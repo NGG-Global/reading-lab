@@ -2,7 +2,13 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { GazeImportContext, type GazeImportValue } from '../hooks/gazeImportContext';
 import { useReportUnsaved } from '../hooks/useReportUnsaved';
 import { useStudyData } from '../hooks/useStudyData';
-import type { GazeImportSettings, GazeSectionReview, PupilReferenceConfirmation } from '../models';
+import type {
+  AnalysisMeasurementSource,
+  GazeCoordinateVerification,
+  GazeImportSettings,
+  GazeSectionReview,
+  PupilReferenceConfirmation,
+} from '../models';
 import {
   createRunOverrides,
   persistedReviewLookup,
@@ -11,6 +17,7 @@ import {
   recordConfirmationChange,
   recordReviewBase,
   recordSettingsChange,
+  recordVerificationChange,
   resolveRunState,
   runRecordsOf,
   type RunOverrides,
@@ -37,6 +44,7 @@ function hasOverrides(overrides: RunOverrides): boolean {
     overrides.cdiScoringVerified !== null ||
     Object.values(overrides.labels).some((entries) => Object.keys(entries).length > 0) ||
     Object.keys(overrides.confirmations).length > 0 ||
+    Object.keys(overrides.verifications).length > 0 ||
     Object.keys(overrides.choices).length > 0
   );
 }
@@ -56,6 +64,10 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
   const [pupilGroups, setPupilGroups] = useState<readonly PupilExportGroup[]>([]);
   const [localConfirmations, setLocalConfirmations] = useState<
     Readonly<Record<string, PupilReferenceConfirmation>>
+  >({});
+  const [localSource, setLocalSource] = useState<AnalysisMeasurementSource>('pupil_aoi');
+  const [localVerifications, setLocalVerifications] = useState<
+    Readonly<Record<string, GazeCoordinateVerification>>
   >({});
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<RunOverrides>(createRunOverrides);
@@ -78,6 +90,8 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
 
   const settings = effectiveRun?.settings ?? localSettings;
   const referenceConfirmations = effectiveRun?.confirmations ?? localConfirmations;
+  const measurementSource = runRecords?.run.measurementSource ?? localSource;
+  const coordinateVerifications = effectiveRun?.verifications ?? localVerifications;
   const sessionSelections = effectiveRun?.sessionSelections ?? localSelections;
   const cdiScoringVerified = effectiveRun?.cdiScoringVerified ?? localCdi;
   const hasRunChanges = runRecords !== null && (hasOverrides(overrides) || Object.keys(reviews).length > 0);
@@ -130,9 +144,13 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
       setLocalConfirmations((current) =>
         Object.fromEntries(Object.entries(current).filter(([key]) => key !== groupId)),
       );
+      setLocalVerifications((current) =>
+        Object.fromEntries(Object.entries(current).filter(([key]) => key !== groupId)),
+      );
       setOverrides((current) => ({
         ...current,
         confirmations: Object.fromEntries(Object.entries(current.confirmations).filter(([key]) => key !== groupId)),
+        verifications: Object.fromEntries(Object.entries(current.verifications).filter(([key]) => key !== groupId)),
       }));
       const shas = (group === undefined ? [] : usableFiles(group, 'fixations')).flatMap((file) =>
         file.sha256 === null ? [] : [file.sha256],
@@ -151,6 +169,20 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
       setLocalConfirmations((current) => {
         const next = Object.fromEntries(Object.entries(current).filter(([key]) => key !== groupId));
         return confirmation === null ? next : { ...next, [groupId]: confirmation };
+      });
+    },
+    [runRecords, versions],
+  );
+
+  const verifyCoordinates = useCallback(
+    (groupId: string, verification: GazeCoordinateVerification | null) => {
+      if (runRecords !== null) {
+        setOverrides((current) => recordVerificationChange(current, groupId, verification, runRecords, versions));
+        return;
+      }
+      setLocalVerifications((current) => {
+        const next = Object.fromEntries(Object.entries(current).filter(([key]) => key !== groupId));
+        return verification === null ? next : { ...next, [groupId]: verification };
       });
     },
     [runRecords, versions],
@@ -248,12 +280,19 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
     if (effectiveRun !== null) {
       setLocalSettings(effectiveRun.settings);
       setLocalConfirmations(effectiveRun.confirmations);
+      // האימותים ממשיכים כאימותים מקומיים: הרשומות השמורות נשארות בריצה בלבד.
+      setLocalVerifications(
+        Object.fromEntries(
+          Object.entries(effectiveRun.verifications).map(([key, entry]) => [key, { ...entry, recordId: null }]),
+        ),
+      );
+      setLocalSource(measurementSource);
       setLocalSelections(effectiveRun.sessionSelections);
       setLocalCdi(effectiveRun.cdiScoringVerified);
     }
     resetRunState();
     setActiveRunId(null);
-  }, [effectiveRun, resetRunState]);
+  }, [effectiveRun, measurementSource, resetRunState]);
 
   const markRunSaved = useCallback((keptReviewKeys: readonly string[]) => {
     const keep = new Set(keptReviewKeys);
@@ -274,6 +313,8 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
     setReviewState({});
     setLocalSelections({});
     setLocalCdi(false);
+    setLocalSource('pupil_aoi');
+    setLocalVerifications({});
     setOverrides(createRunOverrides());
     setActiveRunId(null);
   }, []);
@@ -290,6 +331,10 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
       removePupilGroup,
       referenceConfirmations,
       confirmReference,
+      measurementSource,
+      setMeasurementSource: setLocalSource,
+      coordinateVerifications,
+      verifyCoordinates,
       updateSettings,
       setReviews,
       sessionSelections,
@@ -320,6 +365,9 @@ export function GazeImportProvider({ children }: { children: ReactNode }) {
       removePupilGroup,
       referenceConfirmations,
       confirmReference,
+      measurementSource,
+      coordinateVerifications,
+      verifyCoordinates,
       updateSettings,
       setReviews,
       sessionSelections,

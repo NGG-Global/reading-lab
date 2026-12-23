@@ -13,6 +13,7 @@ import { GazeMappingCard } from './GazeMappingCard';
 import { GazeSectionsCard } from './GazeSectionsCard';
 import { GazeValuesCard } from './GazeValuesCard';
 import { LocalAoiComparisonCard } from './LocalAoiComparisonCard';
+import { MeasurementSourceCard } from './MeasurementSourceCard';
 import { PrintAttentionCard } from './PrintAttentionCard';
 import { PupilExportCard } from './PupilExportCard';
 
@@ -35,14 +36,20 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
     referenceConfirmations,
     runRecords,
     persistedReviews,
+    measurementSource,
+    coordinateVerifications,
   } = useGazeImport();
+  const measurement = useMemo(
+    () => ({ source: measurementSource, verifications: coordinateVerifications }),
+    [measurementSource, coordinateVerifications],
+  );
   const pupil = useMemo(
     () => ({ groups: pupilGroups, confirmations: referenceConfirmations }),
     [pupilGroups, referenceConfirmations],
   );
   const analysis = useMemo(
-    () => analyzeGazeImport(dataset, files, settings, reviews, pupil, persistedReviews),
-    [dataset, files, settings, reviews, pupil, persistedReviews],
+    () => analyzeGazeImport(dataset, files, settings, reviews, pupil, persistedReviews, measurement),
+    [dataset, files, settings, reviews, pupil, persistedReviews, measurement],
   );
   const saved = useMemo(
     () => (runRecords === null ? null : resolveSavedSections(dataset, runRecords, analysis, reviews)),
@@ -87,6 +94,7 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
   return (
     <div className="space-y-5 md:space-y-6">
       <AnalysisRunCard dataset={dataset} analysis={analysis} saved={saved} />
+      <MeasurementSourceCard />
       <PupilExportCard dataset={dataset} analysis={analysis} />
       <GazeFilesCard dataset={dataset} analysis={analysis} />
       <GazeMappingCard gaps={analysis.gaps} />

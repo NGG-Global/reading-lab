@@ -89,8 +89,8 @@ function MatrixTable({ matrix, caption }: { matrix: Matrix; caption: string }) {
 
 /**
  * השוואה בין שיוך ה-AOI של Pupil Cloud לבין סיווג מקומי של אותם קיבועים מול גרסת AOI
- * מאושרת מספריית הגירויים (שלב 16). להשוואה בלבד: הסיווג המקומי מחושב בזיכרון ואינו
- * משנה את הקטגוריות, את המקטעים שנספרים, את הריצה השמורה או את קובצי הניתוח.
+ * מאושרת מספריית הגירויים (שלב 16). להשוואה בלבד, בשני מקורות המדידה: היא אינה משנה
+ * את המקטעים שנספרים, את הריצה השמורה או את קובצי הניתוח.
  */
 export function LocalAoiComparisonCard({ dataset, analysis }: { dataset: StudyDataset; analysis: GazeAnalysis }) {
   const comparison = useMemo(() => buildLocalAoiComparison(dataset, analysis), [dataset, analysis]);
@@ -113,7 +113,7 @@ export function LocalAoiComparisonCard({ dataset, analysis }: { dataset: StudyDa
     <Card
       title="השוואת AOI: Pupil Cloud מול הגדרה מקומית"
       headingId="local-aoi-heading"
-      description="סיווג מקומי של הקיבועים שמופו אל תמונת הייחוס, מול גרסת ה-AOI המאושרת שבספריית הגירויים, לצד השיוך שבייצוא. להשוואה בלבד: אינו משנה את הקטגוריות של Pupil Cloud, את המקטעים שנספרים, את הריצה השמורה או את קובצי הניתוח, ואינו נשלח לשום מקום."
+      description="סיווג מקומי של הקיבועים שמופו אל תמונת הייחוס, מול גרסת ה-AOI המאושרת שבספריית הגירויים, לצד השיוך שבייצוא. ההשוואה עצמה אינה משנה את הקטגוריות של Pupil Cloud, את המקטעים שנספרים, את הריצה השמורה או את קובצי הניתוח, ואינה נשלחת לשום מקום; המקור שנספר הוא מקור המדידה שנבחר."
     >
       <div className="space-y-5">
         <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -133,11 +133,11 @@ export function LocalAoiComparisonCard({ dataset, analysis }: { dataset: StudyDa
           אמיתי.
         </p>
 
-        {totals.withoutPupilAssignmentCount === 0 ? null : (
+        {totals.withoutPupilAssignmentCount === 0 || analysis.measurementSource === 'local_aoi' ? null : (
           <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2.5 text-sm text-warning-ink">
             ב-{formatNumber(totals.withoutPupilAssignmentCount)} מהמקטעים שסווגו אין בייצוא שיוך AOI של Pupil Cloud.
             הקיבועים שלהם מסומנים "לא ידוע" ואינם נכנסים ליחס הקשב לטקסט ולקובצי הניתוח. היחס המקומי מחושב כאן
-            מההגדרה המאושרת, לבדיקה בלבד; השימוש בו כמקור המדידה מחייב החלטה של צוות המחקר.
+            מההגדרה המאושרת, לבדיקה בלבד; כדי למדוד לפיו יש לבחור במפורש את מקור המדידה "AOI מקומי מאושר".
           </p>
         )}
 

@@ -16,6 +16,7 @@ import type {
   WriteOperation,
 } from '../models';
 import { aoiSetUniquenessViolation, checkAoiSetWrite } from './aoiSetRules';
+import { checkAnalysisWrites, reviewHistoryOf } from './analysisRules';
 import { applyDatasetChanges } from './applyChanges';
 import type {
   LocalStudyRepository,
@@ -40,6 +41,7 @@ const LIST_OF = {
   analysisSourceFile: 'analysisSourceFiles',
   analysisLabelAssignment: 'analysisLabelAssignments',
   analysisReferenceConfirmation: 'analysisReferenceConfirmations',
+  analysisCoordinateVerification: 'analysisCoordinateVerifications',
   analysisAoiVersion: 'analysisAoiVersions',
   analysisSectionReview: 'analysisSectionReviews',
   analysisSessionChoice: 'analysisSessionChoices',
@@ -82,6 +84,7 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.analysisSourceFiles,
     ...dataset.analysisLabelAssignments,
     ...dataset.analysisReferenceConfirmations,
+    ...dataset.analysisCoordinateVerifications,
     ...dataset.analysisAoiVersions,
     ...dataset.analysisSectionReviews,
     ...dataset.analysisSessionChoices,
@@ -216,6 +219,15 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
     }
 
     const next = applyDatasetChanges(dataset, changes);
+    // מקור המדידה, האימותים והאישורים המקומיים: כמו במסד הנתונים (מיגרציה 0014).
+    const analysisViolation = checkAnalysisWrites(dataset, next, operations);
+    if (analysisViolation !== null) {
+      return Promise.reject(new WriteError(analysisViolation.reason, analysisViolation.id));
+    }
+    next.analysisReviewHistory = [
+      ...dataset.analysisReviewHistory,
+      ...reviewHistoryOf(dataset, operations, this.versions, new Date().toISOString()),
+    ];
     const conflictingImage = aoiSetUniquenessViolation(next.aoiSets);
     if (conflictingImage !== null) return Promise.reject(new WriteError('invalid', conflictingImage));
     this.dataset = next;

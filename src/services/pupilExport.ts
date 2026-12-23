@@ -277,10 +277,15 @@ export interface PupilReferenceImageFile {
   format: 'png' | 'jpeg';
   /**
    * מידות התמונה לפי הכותרת שבקובץ (שלב 16), לבדיקת מערכת הצירים של הקואורדינטות.
-   * `null` – הכותרת לא נקראה. הפיקסלים אינם מפוענחים ואינם נשמרים.
+   * `null` – הכותרת לא נקראה.
    */
   widthPx: number | null;
   heightPx: number | null;
+  /**
+   * תוכן התמונה, לתצוגת הקיבועים ולאימות הקואורדינטות (שלב 18B). מוחזק בזיכרון בלבד כל עוד
+   * התיקייה נבחרת, ואינו נשמר או נשלח. `null` – לא זוהתה תמונה תקינה.
+   */
+  bytes: Uint8Array | null;
 }
 
 /** תיקיית העשרה אחת: הקבצים שבאו מאותה תיקייה (או נבחרו יחד). */
@@ -398,8 +403,6 @@ async function readReferenceEntry(entry: PupilSourceEntry): Promise<PupilReferen
   const read = await entry.read();
   if (!read.ok) return emptyFile(entry.path, 'reference_image', entry.size, readIssueOf(read.issue));
   const format = entry.path.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
-  // התמונה מגובבת ואינה נשמרת: הבתים אינם נשארים בזיכרון אחרי החישוב. נשמרות רק המידות
-  // שבכותרת (שלב 16).
   const dimensions = readImageDimensions(read.data);
   return {
     path: entry.path,
@@ -408,6 +411,7 @@ async function readReferenceEntry(entry: PupilSourceEntry): Promise<PupilReferen
     format,
     widthPx: dimensions?.widthPx ?? null,
     heightPx: dimensions?.heightPx ?? null,
+    bytes: dimensions === null ? null : read.data,
   };
 }
 
@@ -649,6 +653,8 @@ export interface PupilSectionInfo {
   /** שורות AOI של המקטע שאין להן קיבוע תואם. */
   orphanAoiRowCount: number;
   inconsistentIdentifiers: boolean;
+  /** כמו `inconsistentIdentifiers`, לפי קובצי הקיבועים והמקטעים בלבד, בלי קובץ ה-AOI. */
+  fixationIdentifiersInconsistent: boolean;
 }
 
 export interface PupilGroupAnalysis {
@@ -782,11 +788,14 @@ export function analyzePupilGroup(
     return entry;
   };
   const recordingsOfSection = new Map<string, Set<string>>();
-  const noteSection = (recordingRef: string, sectionId: string) => {
+  const fixationRecordingsOfSection = new Map<string, Set<string>>();
+  const noteSection = (recordingRef: string, sectionId: string, fromAoiFile = false) => {
     if (recordingRef === '' || sectionId === '') return;
-    const set = recordingsOfSection.get(sectionId) ?? new Set<string>();
-    set.add(recordingRef);
-    recordingsOfSection.set(sectionId, set);
+    for (const map of fromAoiFile ? [recordingsOfSection] : [recordingsOfSection, fixationRecordingsOfSection]) {
+      const set = map.get(sectionId) ?? new Set<string>();
+      set.add(recordingRef);
+      map.set(sectionId, set);
+    }
   };
 
   /* --- הקיבועים --- */
@@ -838,6 +847,8 @@ export function analyzePupilGroup(
         fixationFile.variant === 'reference_image' && mappingState === 'on'
           ? { x: cell(row, columns.x), y: cell(row, columns.y) }
           : null,
+      mapping,
+      fundamentalQuarantine: quarantine,
       category: null,
       quarantine,
     };
@@ -856,6 +867,7 @@ export function analyzePupilGroup(
     if (list.length < 2) continue;
     for (const entry of list) {
       entry.record.quarantine ??= 'duplicate_fixation_row';
+      entry.record.fundamentalQuarantine = entry.record.quarantine;
     }
   }
 
@@ -888,7 +900,7 @@ export function analyzePupilGroup(
         analysis.invalidAoiRowCount += 1;
         return;
       }
-      noteSection(recordingRef, sectionId);
+      noteSection(recordingRef, sectionId, true);
       const label = labelEntry(labelId);
       label.texts.add(labelText);
       label.aoiRows += 1;
@@ -1024,9 +1036,10 @@ export function analyzePupilGroup(
   }
 
   /* --- המקטעים --- */
-  const inconsistentSectionIds = new Set(
-    [...recordingsOfSection.entries()].filter(([, recordings]) => recordings.size > 1).map(([sectionId]) => sectionId),
-  );
+  const severalRecordings = (map: Map<string, Set<string>>) =>
+    new Set([...map.entries()].filter(([, recordings]) => recordings.size > 1).map(([sectionId]) => sectionId));
+  const inconsistentSectionIds = severalRecordings(recordingsOfSection);
+  const inconsistentFixationSectionIds = severalRecordings(fixationRecordingsOfSection);
   for (const entry of parsed) {
     const record = entry.record;
     if (record.sectionKey === null) continue;
@@ -1039,6 +1052,7 @@ export function analyzePupilGroup(
         fileShas: [fixationSha, ...(aoiFile?.sha256 == null ? [] : [aoiFile.sha256])],
         orphanAoiRowCount: orphanBySection.get(pair) ?? 0,
         inconsistentIdentifiers: inconsistentSectionIds.has(record.sectionId) || notListed,
+        fixationIdentifiersInconsistent: inconsistentFixationSectionIds.has(record.sectionId) || notListed,
       });
     }
   }

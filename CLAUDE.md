@@ -250,6 +250,23 @@ findings, routes, minimum files, Phase 18B architecture),
 `docs/phase-18a-deployment.md` and section 7 of `docs/pupil-cloud-api.md`
 before changing the diagnostic or planning Phase 18B.
 
+Phase 18B makes **local AOIs a selectable primary measurement source**. Every
+analysis run has an immutable source, `pupil_aoi` or `local_aoi`, chosen
+explicitly at creation (older runs are `pupil_aoi` and unchanged). A local run
+needs only `fixations.csv` and the reference image of a Reference/Auto Image
+Mapper export; each mapped fixation is classified by the approved AOI version
+of the confirmed revision into nine categories, and nothing counts before an
+explicit **coordinate verification** per export folder. It adds a fixation
+inspection view, migration 0014 (`measurement_source`,
+`analysis_coordinate_verifications`, `analysis_section_review_history`),
+backup version 10, provenance columns in the metadata exports and manifest
+version 2. It was developed on synthetic data, mocks and a local PostgreSQL
+only: 0014 has not been run on the Supabase project and **the coordinate origin
+has not been verified on a genuine export, so local values must not be used
+scientifically before `docs/acceptance-phase18b.md`, part 3, passes**. Read
+`docs/data-model.md` ("Local AOIs as the measurement source") and
+`docs/phase-18b-deployment.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -342,7 +359,11 @@ src/
                     attention and eligibility, the JASP file preview and
                     downloads, the saved run card (`AnalysisRunCard`), the
                     controlled export dialog (`ControlledExportDialog`) and the
-                    local AOI comparison (`LocalAoiComparisonCard`, Phase 16).
+                    local AOI comparison (`LocalAoiComparisonCard`, Phase 16);
+                    since Phase 18B the measurement source, the coordinate
+                    verification (`CoordinateVerificationDialog`) and the
+                    fixation inspection (`FixationInspectionDialog`,
+                    `FixationCanvas`).
     GazeImportProvider.tsx  Gaze files, native export folders and reference
                     confirmations, mapping, section reviews, session choices
                     and the CDI-III confirmation, in memory; with a run open,
@@ -381,6 +402,7 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase15.md`, `acceptance-phase16.md`,
                   `acceptance-phase17.md`, `acceptance-phase18a.md`,
                   `phase-18a-findings.md`, `phase-18a-deployment.md`,
+                  `acceptance-phase18b.md`, `phase-18b-deployment.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -642,15 +664,32 @@ The rules below are binding.
   from its PNG or JPEG header; basis `content` on an identical hash,
   otherwise `confirmed_dimensions`, marked). Pupil-provided (`pupil_aoi`) and
   locally derived (`local_aoi`: version identifier, number and geometry hash)
-  assignments are kept apart and only compared. **A local result never
-  changes a Pupil category, a counted section, an approval, a saved run or
-  an analysis file**, and nothing is uploaded to or changed in Pupil Cloud.
+  assignments are kept apart. **The comparison card never changes a Pupil
+  category, a counted section, an approval, a saved run or an analysis file**
+  (the local category counts only in a `local_aoi` run, below), and nothing is
+  uploaded to or changed in Pupil Cloud.
   The coordinate origin of the export is an unverified assumption.
   Without Pupil AOI rows (Phase 18A, `hasPupilAssignment: false`) no agreement
   is computed and the card warns that the section is not counted;
-  `independent` includes label-only quarantines and is display only. Making
-  `local_aoi` the counted source is Phase 18B and needs a verified genuine
-  export and an explicit research decision; never mix the two sources.
+  `independent` includes label-only quarantines and is display only.
+- **Local measurement source (Phase 18B)** (`services/localMeasurement.ts`,
+  `coordinateVerification.ts`, `fixationInspection.ts`). The source of a run is
+  chosen explicitly, never changes and is never substituted: a local run
+  without an approved, intact AOI version or a verification counts nothing.
+  Never mix the two sources in a run. Categories: `print`, `illustration`,
+  `other_print`, `other_page`, `ignore`, `outside_all_aois`, `off_book`,
+  `mapping_missing`, `unknown`; only print and illustration enter a ratio,
+  outside every region is never an illustration, and missing mapping is never
+  off-book. Pupil label problems do not quarantine a fixation in a local run;
+  fundamental problems (duplicate row, invalid duration or identifiers) do. A
+  verification (synthetic files included) needs five statements and matches in
+  two opposite quadrants, starts with nothing selected, is blocked by any
+  mismatch, and is bound to the folder, both image hashes, the dimensions and
+  the convention `top_left_y_down_px`; it is withdrawn, never edited. **Never
+  flip, rotate, resize or otherwise transform a coordinate or an image.** The
+  fingerprints of a local section cover the AOI version, the hashes, the
+  verification and `LOCAL_CLASSIFICATION_ALGORITHM`; raise the algorithm
+  version when the rule changes. `pupil_aoi` fingerprints must stay as they are.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -850,8 +889,9 @@ The rules below are binding.
   the synthetic demo files (`services/demoGaze.ts`, the application's own
   field names, not the Pupil Cloud format) are offered in the demo only.
   Native export folders (Phase 13B) and their reference confirmations are
-  held the same way; a reference image in an export is hashed and its bytes
-  discarded. Confirming a reference follows `canEdit`; the synthetic native
+  held the same way. Revised for Phase 18B: the bytes of a valid reference
+  image are kept in memory while its folder is selected, for the inspection
+  and verification views only (`data:` URL), and are never saved or sent. Confirming a reference follows `canEdit`; the synthetic native
   export is offered in the demo only. Since Phase 14 the *decisions* can be
   saved in an analysis run (explicitly, `canEdit`); the files themselves stay
   in memory only.
@@ -965,7 +1005,8 @@ backup"). The points below are binding.
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 9 (AOI versions); version 8 is read without them,
+  current version is 10 (measurement source, coordinate verifications, local
+  provenance); version 9 is read as `pupil_aoi`, version 8 also without AOI versions,
   version 7 also without persistent analysis runs and export records, version 6 also without the stimulus library
   and spread timeline, version 5 also without decisions, versions 4 and 3 also
   with every recording `pending`,
@@ -1315,6 +1356,8 @@ The visual system is defined as tokens in `src/index.css`:
   appear only in the logo (including its boot animation), the
   active-navigation dot, the loader and empty states. They are muted and carry no values, so they can
   never be mistaken for gaze data. Never draw synthetic gaze visualisations.
+  The fixation inspection (Phase 18B) is the one gaze visualisation: imported
+  fixations at their recorded positions, on the analysis page only.
 - **Workflow states** use one vocabulary everywhere (`StageState`): done,
   active, todo, issue, none – each with a distinct *shape* (`StageMarker`), not
   only a colour.
@@ -1653,6 +1696,17 @@ or analysis exports.
   `pupilServiceContract.test.ts`; the card and the strict parser in
   `dataDiagnosticsCard.test.tsx`; sections without Pupil AOIs in
   `localAoiComparison.test.ts`.
+- Local measurement (Phase 18B): the acceptance case without Pupil AOI files
+  (HE 1,500 / 8,500 → 0.15, EN 800 / 9,200 → 0.08, mean 0.115, difference
+  0.07), categories, wrong images and coordinates, duplicates, overlaps, zero
+  and empty denominators, AOI version changes, saved runs, backup and
+  concurrent verifications in `localMeasurement.test.ts` (fixtures in
+  `localFixtures.ts`); positions, quadrants and verification rules in
+  `fixationInspection.test.ts`; the same case through the page, a second
+  visitor without the files and the exported files, the dialogs, the viewer, an
+  archived study and a conflict in `localMeasurementPage.test.tsx`; the demo
+  export without AOI files in `demoLocalMeasurement.test.ts`; migration 0014 in
+  `rls-tests.sql` (1800–1852).
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -1720,6 +1774,7 @@ branch for review. Nothing is merged automatically.
 | 16    | Visual AOI editor, versioned AOI geometry, local AOI comparison, JSON geometry files, migration 0013, backup version 9 | In review |
 | 17    | Data entry: withdrawal only, one experiment per child, experiment date from the recording, book order as a sequence (no migration) | In review |
 | 18A   | Eye tracking pipeline audit, administrator data diagnostic (Edge Function), local classification of exports without Pupil AOIs (display only, no migration) | In review |
+| 18B   | Local AOIs as a selectable measurement source, coordinate verification, fixation inspection, migration 0014, backup version 10 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1786,8 +1841,7 @@ PostgreSQL only (`docs/supabase-setup.md`, section 20; acceptance checklist
 the project owner reported running 0013 on the Supabase project and instructed
 merging Phase 16 into `main`; the results of the verification query and of
 `rls-tests.sql` on the project were not reported, and the manual acceptance
-checklist of Phase 16 has not been completed. The current `rls-tests.sql`
-assumes all thirteen migrations. Phase 17 added no migration, no Edge Function
+checklist of Phase 16 has not been completed. Phase 17 added no migration, no Edge Function
 change and no backup version; it changes what the interface offers and
 derives, on synthetic data only (acceptance checklist
 `docs/acceptance-phase17.md`). On 21 December 2026 the project owner
@@ -1795,7 +1849,13 @@ instructed merging Phase 17 into `main`; the manual acceptance checklist of
 Phase 17 has not been completed. Phase 18A added the Edge Function
 `pupil-data-diagnostics` and no migration; it has not been deployed or run
 against a live account (`docs/phase-18a-deployment.md`; acceptance checklist
-`docs/acceptance-phase18a.md`).
+`docs/acceptance-phase18a.md`). Phase 18B added the measurement source and
+migration 0014, built on synthetic data, mocks and a local PostgreSQL only
+(`docs/phase-18b-deployment.md`; acceptance checklist
+`docs/acceptance-phase18b.md`). 0014 has not been run on the Supabase project. A
+configured build of Phase 18B cannot load the study before 0014 has run, and an
+older build cannot create runs or save section decisions after it. The current
+`rls-tests.sql` assumes all fourteen migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1949,9 +2009,12 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `status` and `registeredOn` should eventually leave the schema, and the
   `registered` status the synchronisation still sets (see
   `docs/data-model.md`, open question 38).
-- Data pipeline (Phase 18A): whether an approved local AOI version becomes the
-  primary measurement source, the agreement threshold, the coordinate origin
-  on a genuine export, and whether fixation data may be downloaded through the
+- Local measurement (Phase 18B): the coordinate origin on a genuine export, EXIF
+  rotation, images of equal dimensions with different content, two opposite
+  quadrants as the minimum, `ignore` and `outside_all_aois` outside the
+  denominator, separation of roles, and whether a low mapped share should block
+  (see `docs/data-model.md`, open question 40).
+- Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).
 - Research analysis: the open questions in

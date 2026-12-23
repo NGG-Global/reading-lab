@@ -1,5 +1,6 @@
 import type {
   AnalysisAoiVersion,
+  AnalysisCoordinateVerification,
   AnalysisExportRecord,
   AnalysisLabelAssignment,
   AnalysisReferenceConfirmation,
@@ -54,6 +55,8 @@ export interface WritableRecords {
   analysisSourceFile: AnalysisSourceFile;
   analysisLabelAssignment: AnalysisLabelAssignment;
   analysisReferenceConfirmation: AnalysisReferenceConfirmation;
+  /** נוצר או מבוטל בלבד. */
+  analysisCoordinateVerification: AnalysisCoordinateVerification;
   /** נוצרת בלבד. */
   analysisAoiVersion: AnalysisAoiVersion;
   analysisSectionReview: AnalysisSectionReview;

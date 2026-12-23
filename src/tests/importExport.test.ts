@@ -72,8 +72,18 @@ function csv(...lines: string[]): string {
   return [HEADER_LINE, ...lines].join('\r\n');
 }
 
+/** מסיר את המדידה המקומית (גרסה 10), שגרסאות 1–9 של הגיבוי לא הכירו. */
+function stripLocalMeasurement(dataset: object): void {
+  const record = dataset as Record<string, unknown>;
+  delete record.analysisCoordinateVerifications;
+  delete record.analysisReviewHistory;
+  for (const run of (record.analysisRuns ?? []) as Record<string, unknown>[]) delete run.measurementSource;
+  for (const review of (record.analysisSectionReviews ?? []) as Record<string, unknown>[]) delete review.local;
+}
+
 /** מסיר את הגדרות ה-AOI (גרסה 9), שגרסאות 1–8 של הגיבוי לא הכירו. */
 function stripAoiSets(dataset: object): void {
+  stripLocalMeasurement(dataset);
   delete (dataset as Record<string, unknown>).aoiSets;
 }
 
@@ -1021,7 +1031,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 10, '1', '2', '3', '4', '5', '6', '7', '8', '9', null, undefined]) {
+    for (const schemaVersion of [0, 11, '1', '2', '3', '4', '5', '6', '7', '8', '9', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }

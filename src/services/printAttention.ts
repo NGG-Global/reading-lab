@@ -1,4 +1,6 @@
 import type {
+  AnalysisLocalProvenance,
+  AnalysisMeasurementSource,
   ChildParticipant,
   GazeCategory,
   PaRatioStatus,
@@ -40,7 +42,13 @@ export interface CountableSection {
   totals: Readonly<Record<GazeCategory, { ms: number; count: number }>>;
   sourceFileShas: readonly string[];
   referenceImageId: string | null;
+  /** גרסת ה-AOI כטקסט: הקוד שהוזן (`pupil_aoi`), או `local-v…` (`local_aoi`). */
   aoiVersion: string;
+  measurementSource: AnalysisMeasurementSource;
+  /** המקור והסכומים הנוספים במדידה מקומית. `null` במקור `pupil_aoi`. */
+  local: AnalysisLocalProvenance | null;
+  rowCount: number;
+  quarantinedRowCount: number;
 }
 
 export const PA_LANGUAGES = ['hebrew', 'english'] as const satisfies readonly PaLanguage[];

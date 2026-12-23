@@ -336,7 +336,7 @@ describe('selecting files, folders and archives', () => {
     expect(groupByFolder(result.groups, 'rim_he').issues).toEqual([]);
   });
 
-  it('keeps only the hash of the reference image, never its bytes', async () => {
+  it('keeps the hash of the reference image, and no bytes of a file that is not an image', async () => {
     const group = groupByFolder(await readGroups(enrichmentFolder('rim_he', he)), 'rim_he');
     expect(group.referenceImage).toEqual({
       path: 'rim_he/reference_image.png',
@@ -346,6 +346,7 @@ describe('selecting files, folders and archives', () => {
       // הבתים הסינתטיים אינם כותרת PNG תקינה: המידות אינן ידועות (שלב 16).
       widthPx: null,
       heightPx: null,
+      bytes: null,
     });
   });
 

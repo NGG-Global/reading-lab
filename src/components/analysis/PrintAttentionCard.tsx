@@ -18,6 +18,7 @@ import { Field } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
 import { MissingValue } from '../ui/MissingValue';
 import { SelectInput } from '../ui/SelectInput';
+import { MeasurementSourceNote } from './MeasurementSourceNote';
 
 type ChildFilter = 'with_gaze' | 'all';
 
@@ -89,6 +90,7 @@ export function PrintAttentionCard({ analyses }: { analyses: readonly ChildAnaly
       description="לכל ילד/ה, מפגש ושפת הדפסה: סכום משכי הקיבועים על הטקסט ועל האיור, במילישניות, בכל המקטעים שאושרו ונספרים – ורק אז היחס PA = טקסט / (טקסט + איור)."
     >
       <div className="space-y-4">
+        <MeasurementSourceNote />
         <ul className="list-disc space-y-1 ps-5 text-sm leading-relaxed text-ink-2">
           <li>מכנה 0 – ערך חסר. טקסט 0 עם איור חיובי – 0, ערך שנצפה.</li>
           <li>

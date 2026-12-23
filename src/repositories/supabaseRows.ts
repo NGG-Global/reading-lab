@@ -2,6 +2,10 @@ import { z } from 'zod';
 import type {
   AnalysisAoiVersion,
   AnalysisCategoryTotal,
+  AnalysisCoordinateVerification,
+  AnalysisLocalProvenance,
+  AnalysisReviewHistoryEntry,
+  CoordinateCheck,
   AnalysisExportFileName,
   AnalysisExportRecord,
   AoiCategory,
@@ -393,16 +397,19 @@ export const COLUMNS = {
   spreadSegments:
     'id, recording_id, reference_image_id, start_ms, end_ms, timebase, reviewer_member_id, reviewed_at, archived_at, version',
   analysisRuns:
-    'id, code, duration_unit, start_unit, metrics_unit, fixation_columns, metrics_columns, cdi_scoring_verified, decided_by_member_id, decided_at, archived_at, version',
+    'id, code, measurement_source, duration_unit, start_unit, metrics_unit, fixation_columns, metrics_columns, cdi_scoring_verified, decided_by_member_id, decided_at, archived_at, version',
   analysisSourceFiles:
     'id, run_id, sha256, file_kind, byte_size, row_count, group_sha256, decided_by_member_id, decided_at, version',
   analysisLabelAssignments:
     'id, run_id, label_kind, label_sha256, assignment, decided_by_member_id, decided_at, version',
   analysisReferenceConfirmations:
     'id, run_id, group_sha256, reference_image_id, basis, export_image_sha256, decided_by_member_id, decided_at, version',
+  analysisCoordinateVerifications:
+    'id, run_id, group_sha256, reference_image_id, library_image_sha256, export_image_sha256, image_width_px, image_height_px, dimension_basis, source_format, coordinate_convention, check_codes, known_points, decided_by_member_id, decided_at, withdrawn_by_member_id, withdrawn_at, version',
+  analysisReviewHistory: 'id, run_id, review_id, review_version, snapshot, replaced_by_member_id, replaced_at, version',
   analysisAoiVersions: 'id, reference_image_id, code, decided_by_member_id, decided_at, version',
   analysisSectionReviews:
-    'id, run_id, section_sha256, logical_sha256, origin, group_sha256, recording_id, session_id, condition_id, printed_language, decision, reason_code, reference_image_id, aoi_version_id, source_file_sha256s, label_sha256s, context_sha256, configuration_sha256, data_sha256, row_count, quarantined_row_count, print_ms, print_count, illustration_ms, illustration_count, other_print_ms, other_print_count, other_page_ms, other_page_count, off_book_ms, off_book_count, mapping_missing_ms, mapping_missing_count, unknown_ms, unknown_count, flag_codes, quarantine_codes, decided_by_member_id, decided_at, version',
+    'id, run_id, section_sha256, logical_sha256, origin, group_sha256, recording_id, session_id, condition_id, printed_language, decision, reason_code, reference_image_id, aoi_version_id, source_file_sha256s, label_sha256s, context_sha256, configuration_sha256, data_sha256, row_count, quarantined_row_count, print_ms, print_count, illustration_ms, illustration_count, other_print_ms, other_print_count, other_page_ms, other_page_count, off_book_ms, off_book_count, mapping_missing_ms, mapping_missing_count, unknown_ms, unknown_count, flag_codes, quarantine_codes, measurement_source, aoi_set_id, aoi_set_version, aoi_geometry_sha256, aoi_image_sha256, coordinate_verification_id, classification_algorithm, ignore_ms, ignore_count, outside_all_aois_ms, outside_all_aois_count, decided_by_member_id, decided_at, version',
   analysisSessionChoices: 'id, run_id, participant_id, session_id, decided_by_member_id, decided_at, version',
   analysisExports:
     'id, run_id, analysis_state_sha256, spec_version, file_names, file_sha256s, file_row_counts, warning_codes, warning_counts, child_count, h1_count, h2_count, h3_count, exported_by_member_id, exported_at, version',
@@ -427,8 +434,11 @@ export const WRITABLE_TABLES = {
   analysis_source_files: COLUMNS.analysisSourceFiles,
   analysis_label_assignments: COLUMNS.analysisLabelAssignments,
   analysis_reference_confirmations: COLUMNS.analysisReferenceConfirmations,
+  analysis_coordinate_verifications: COLUMNS.analysisCoordinateVerifications,
   analysis_aoi_versions: COLUMNS.analysisAoiVersions,
   analysis_section_reviews: COLUMNS.analysisSectionReviews,
+  // נקראת בלבד: המסד כותב אליה בעצמו כשהחלטה מוחלפת.
+  analysis_section_review_history: COLUMNS.analysisReviewHistory,
   analysis_session_choices: COLUMNS.analysisSessionChoices,
   analysis_exports: COLUMNS.analysisExports,
   aoi_sets: COLUMNS.aoiSets,
@@ -453,6 +463,7 @@ export const ENTITY_TABLES = {
   analysisSourceFile: 'analysis_source_files',
   analysisLabelAssignment: 'analysis_label_assignments',
   analysisReferenceConfirmation: 'analysis_reference_confirmations',
+  analysisCoordinateVerification: 'analysis_coordinate_verifications',
   analysisAoiVersion: 'analysis_aoi_versions',
   analysisSectionReview: 'analysis_section_reviews',
   analysisSessionChoice: 'analysis_session_choices',
@@ -701,9 +712,11 @@ const spreadSegmentRow = z.object({
 
 const decision = { decided_by_member_id: id, decided_at: timestamp, version };
 
+const measurementSource = z.enum(['pupil_aoi', 'local_aoi']);
 const analysisRunRow = z.object({
   id,
   code: z.string().min(1),
+  measurement_source: measurementSource,
   duration_unit: timeUnit.nullable(),
   start_unit: timeUnit.nullable(),
   metrics_unit: timeUnit.nullable(),
@@ -741,6 +754,38 @@ const analysisReferenceConfirmationRow = z.object({
   reference_image_id: z.string().nullable(),
   basis: z.enum(['hash_match', 'manual']).nullable(),
   export_image_sha256: sha256.nullable(),
+  ...decision,
+});
+
+const COORDINATE_CHECKS = [
+  'source_format',
+  'image_identity',
+  'horizontal_orientation',
+  'vertical_orientation',
+  'scale',
+] as const satisfies readonly CoordinateCheck[];
+const knownPoint = z.enum(['match', 'no_points']);
+const analysisCoordinateVerificationRow = z.object({
+  id,
+  run_id: id,
+  group_sha256: sha256,
+  reference_image_id: id,
+  library_image_sha256: sha256,
+  export_image_sha256: sha256,
+  image_width_px: z.number().int().positive(),
+  image_height_px: z.number().int().positive(),
+  dimension_basis: z.enum(['content', 'confirmed_dimensions']),
+  source_format: z.literal('pupil_reference_image_fixations'),
+  coordinate_convention: z.literal('top_left_y_down_px'),
+  check_codes: z.array(z.enum(COORDINATE_CHECKS)),
+  known_points: z.strictObject({
+    top_left: knownPoint,
+    top_right: knownPoint,
+    bottom_left: knownPoint,
+    bottom_right: knownPoint,
+  }),
+  withdrawn_by_member_id: z.string().nullable(),
+  withdrawn_at: timestamp.nullable(),
   ...decision,
 });
 
@@ -790,7 +835,29 @@ const analysisSectionReviewRow = z.object({
   unknown_count: count,
   flag_codes: z.array(sectionFlag),
   quarantine_codes: z.array(quarantineReason),
+  measurement_source: measurementSource,
+  aoi_set_id: z.string().nullable(),
+  aoi_set_version: z.number().int().positive().nullable(),
+  aoi_geometry_sha256: sha256.nullable(),
+  aoi_image_sha256: sha256.nullable(),
+  coordinate_verification_id: z.string().nullable(),
+  classification_algorithm: z.string().nullable(),
+  ignore_ms: milliseconds.nullable(),
+  ignore_count: count.nullable(),
+  outside_all_aois_ms: milliseconds.nullable(),
+  outside_all_aois_count: count.nullable(),
   ...decision,
+});
+
+const analysisReviewHistoryRow = z.object({
+  id,
+  run_id: id,
+  review_id: id,
+  review_version: z.number().int().positive(),
+  snapshot: analysisSectionReviewRow,
+  replaced_by_member_id: id,
+  replaced_at: timestamp,
+  version,
 });
 
 const analysisSessionChoiceRow = z.object({
@@ -899,6 +966,8 @@ export interface StudyRows {
   analysisSourceFiles: unknown;
   analysisLabelAssignments: unknown;
   analysisReferenceConfirmations: unknown;
+  analysisCoordinateVerifications: unknown;
+  analysisReviewHistory: unknown;
   analysisAoiVersions: unknown;
   analysisSectionReviews: unknown;
   analysisSessionChoices: unknown;
@@ -1193,6 +1262,7 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
   const analysisRuns: AnalysisRun[] = runRows.map((row) => ({
     id: row.id,
     code: row.code,
+    measurementSource: row.measurement_source,
     durationUnit: row.duration_unit,
     startUnit: row.start_unit,
     metricsUnit: row.metrics_unit,
@@ -1258,6 +1328,34 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       decidedAt: row.decided_at,
     }));
 
+  const verificationRows = parseRows(
+    analysisCoordinateVerificationRow,
+    rows.analysisCoordinateVerifications,
+    'analysis_coordinate_verifications',
+  );
+  verificationRows.forEach(track);
+  const analysisCoordinateVerifications: AnalysisCoordinateVerification[] = verificationRows
+    .filter((row) => runIds.has(row.run_id))
+    .map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      groupSha256: row.group_sha256,
+      referenceImageId: row.reference_image_id,
+      libraryImageSha256: row.library_image_sha256,
+      exportImageSha256: row.export_image_sha256,
+      imageWidthPx: row.image_width_px,
+      imageHeightPx: row.image_height_px,
+      dimensionBasis: row.dimension_basis,
+      sourceFormat: row.source_format,
+      convention: row.coordinate_convention,
+      checks: row.check_codes,
+      knownPoints: row.known_points,
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+      withdrawnBy: row.withdrawn_by_member_id === null ? null : decidedBy(row.withdrawn_by_member_id),
+      withdrawnAt: row.withdrawn_at,
+    }));
+
   const aoiRows = parseRows(analysisAoiVersionRow, rows.analysisAoiVersions, 'analysis_aoi_versions');
   aoiRows.forEach(track);
   const analysisAoiVersions: AnalysisAoiVersion[] = aoiRows.map((row) => ({
@@ -1269,6 +1367,64 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
   }));
 
   const total = (ms: number, count: number): AnalysisCategoryTotal => ({ ms, count });
+  const localProvenance = (row: z.output<typeof analysisSectionReviewRow>): AnalysisLocalProvenance | null =>
+    row.measurement_source === 'pupil_aoi'
+      ? null
+      : {
+          aoi:
+            row.aoi_set_id === null ||
+            row.aoi_set_version === null ||
+            row.aoi_geometry_sha256 === null ||
+            row.aoi_image_sha256 === null
+              ? null
+              : {
+                  setId: row.aoi_set_id,
+                  versionNumber: row.aoi_set_version,
+                  geometrySha256: row.aoi_geometry_sha256,
+                  imageSha256: row.aoi_image_sha256,
+                },
+          verificationId: row.coordinate_verification_id,
+          algorithm: row.classification_algorithm ?? '',
+          ignore: total(row.ignore_ms ?? 0, row.ignore_count ?? 0),
+          outsideAllAois: total(row.outside_all_aois_ms ?? 0, row.outside_all_aois_count ?? 0),
+        };
+  const mapReview = (row: z.output<typeof analysisSectionReviewRow>): AnalysisSectionReview => ({
+    id: row.id,
+    runId: row.run_id,
+    sectionSha256: row.section_sha256,
+    logicalSha256: row.logical_sha256,
+    origin: row.origin,
+    groupSha256: row.group_sha256,
+    recordingId: row.recording_id,
+    sessionId: row.session_id,
+    conditionId: row.condition_id,
+    printedLanguage: row.printed_language,
+    decision: row.decision,
+    reason: row.reason_code,
+    referenceImageId: row.reference_image_id,
+    aoiVersionId: row.aoi_version_id,
+    sourceFileSha256s: row.source_file_sha256s,
+    labelSha256s: row.label_sha256s,
+    contextSha256: row.context_sha256,
+    configurationSha256: row.configuration_sha256,
+    dataSha256: row.data_sha256,
+    rowCount: row.row_count,
+    quarantinedRowCount: row.quarantined_row_count,
+    totals: {
+      print: total(row.print_ms, row.print_count),
+      illustration: total(row.illustration_ms, row.illustration_count),
+      other_print: total(row.other_print_ms, row.other_print_count),
+      other_page: total(row.other_page_ms, row.other_page_count),
+      off_book: total(row.off_book_ms, row.off_book_count),
+      mapping_missing: total(row.mapping_missing_ms, row.mapping_missing_count),
+      unknown: total(row.unknown_ms, row.unknown_count),
+    } satisfies Record<GazeCategory, AnalysisCategoryTotal>,
+    local: localProvenance(row),
+    flags: row.flag_codes,
+    quarantineReasons: row.quarantine_codes,
+    decidedBy: decidedBy(row.decided_by_member_id),
+    decidedAt: row.decided_at,
+  });
   const reviewRows = parseRows(
     analysisSectionReviewRow,
     rows.analysisSectionReviews,
@@ -1277,41 +1433,23 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
   reviewRows.forEach(track);
   const analysisSectionReviews: AnalysisSectionReview[] = reviewRows
     .filter((row) => runIds.has(row.run_id))
+    .map(mapReview);
+
+  const historyRows = parseRows(
+    analysisReviewHistoryRow,
+    rows.analysisReviewHistory,
+    'analysis_section_review_history',
+  );
+  const analysisReviewHistory: AnalysisReviewHistoryEntry[] = historyRows
+    .filter((row) => runIds.has(row.run_id))
     .map((row) => ({
       id: row.id,
       runId: row.run_id,
-      sectionSha256: row.section_sha256,
-      logicalSha256: row.logical_sha256,
-      origin: row.origin,
-      groupSha256: row.group_sha256,
-      recordingId: row.recording_id,
-      sessionId: row.session_id,
-      conditionId: row.condition_id,
-      printedLanguage: row.printed_language,
-      decision: row.decision,
-      reason: row.reason_code,
-      referenceImageId: row.reference_image_id,
-      aoiVersionId: row.aoi_version_id,
-      sourceFileSha256s: row.source_file_sha256s,
-      labelSha256s: row.label_sha256s,
-      contextSha256: row.context_sha256,
-      configurationSha256: row.configuration_sha256,
-      dataSha256: row.data_sha256,
-      rowCount: row.row_count,
-      quarantinedRowCount: row.quarantined_row_count,
-      totals: {
-        print: total(row.print_ms, row.print_count),
-        illustration: total(row.illustration_ms, row.illustration_count),
-        other_print: total(row.other_print_ms, row.other_print_count),
-        other_page: total(row.other_page_ms, row.other_page_count),
-        off_book: total(row.off_book_ms, row.off_book_count),
-        mapping_missing: total(row.mapping_missing_ms, row.mapping_missing_count),
-        unknown: total(row.unknown_ms, row.unknown_count),
-      } satisfies Record<GazeCategory, AnalysisCategoryTotal>,
-      flags: row.flag_codes,
-      quarantineReasons: row.quarantine_codes,
-      decidedBy: decidedBy(row.decided_by_member_id),
-      decidedAt: row.decided_at,
+      reviewId: row.review_id,
+      reviewVersion: row.review_version,
+      review: mapReview(row.snapshot),
+      replacedBy: decidedBy(row.replaced_by_member_id),
+      replacedAt: row.replaced_at,
     }));
 
   const choiceRows = parseRows(
@@ -1422,8 +1560,10 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       analysisSourceFiles,
       analysisLabelAssignments,
       analysisReferenceConfirmations,
+      analysisCoordinateVerifications,
       analysisAoiVersions,
       analysisSectionReviews,
+      analysisReviewHistory,
       analysisSessionChoices,
       analysisExports,
       aoiSets,

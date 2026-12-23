@@ -101,6 +101,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['analysis_source_file', dataset.analysisSourceFiles],
     ['analysis_label_assignment', dataset.analysisLabelAssignments],
     ['analysis_reference_confirmation', dataset.analysisReferenceConfirmations],
+    ['analysis_coordinate_verification', dataset.analysisCoordinateVerifications],
     ['analysis_aoi_version', dataset.analysisAoiVersions],
     ['analysis_section_review', dataset.analysisSectionReviews],
     ['analysis_session_choice', dataset.analysisSessionChoices],
@@ -461,6 +462,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['analysis_source_file', dataset.analysisSourceFiles],
     ['analysis_label_assignment', dataset.analysisLabelAssignments],
     ['analysis_reference_confirmation', dataset.analysisReferenceConfirmations],
+    ['analysis_coordinate_verification', dataset.analysisCoordinateVerifications],
     ['analysis_section_review', dataset.analysisSectionReviews],
     ['analysis_session_choice', dataset.analysisSessionChoices],
     ['analysis_export', dataset.analysisExports],
@@ -475,7 +477,25 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
       report('missing_reference', 'analysis_aoi_version', version.id, 'referenceImageId');
     }
   }
+  // אימות קואורדינטות והחלטה מקומית מפנים לתמונה, לגרסת AOI ולאימות שקיימים במערך.
+  const verificationIds = new Set(dataset.analysisCoordinateVerifications.map((entry) => entry.id));
+  const aoiSetIds = new Set(dataset.aoiSets.map((set) => set.id));
+  for (const verification of dataset.analysisCoordinateVerifications) {
+    if (!imagesById.has(verification.referenceImageId)) {
+      report('missing_reference', 'analysis_coordinate_verification', verification.id, 'referenceImageId');
+    }
+  }
+  const runSources = new Map(dataset.analysisRuns.map((run) => [run.id, run.measurementSource]));
   for (const review of dataset.analysisSectionReviews) {
+    if (runSources.has(review.runId) && (runSources.get(review.runId) === 'local_aoi') !== (review.local !== null)) {
+      report('inconsistent_status', 'analysis_section_review', review.id, 'measurementSource');
+    }
+    if (review.local?.aoi && !aoiSetIds.has(review.local.aoi.setId)) {
+      report('missing_reference', 'analysis_section_review', review.id, 'aoiSetId');
+    }
+    if (review.local?.verificationId && !verificationIds.has(review.local.verificationId)) {
+      report('missing_reference', 'analysis_section_review', review.id, 'verificationId');
+    }
     if (review.referenceImageId !== null && !imagesById.has(review.referenceImageId)) {
       report('missing_reference', 'analysis_section_review', review.id, 'referenceImageId');
     }

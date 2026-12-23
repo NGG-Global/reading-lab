@@ -1,5 +1,12 @@
 import { createContext } from 'react';
-import type { AnalysisRun, GazeImportSettings, GazeSectionReview, PupilReferenceConfirmation } from '../models';
+import type {
+  AnalysisMeasurementSource,
+  AnalysisRun,
+  GazeCoordinateVerification,
+  GazeImportSettings,
+  GazeSectionReview,
+  PupilReferenceConfirmation,
+} from '../models';
 import type { EffectiveRunState, RunOverrides, RunRecords } from '../services/analysisRuns';
 import type { AddGazeFileOutcome, GazeSourceFile } from '../services/gazeImport';
 import type { AddPupilGroupOutcome, PupilExportGroup } from '../services/pupilExport';
@@ -34,6 +41,14 @@ export interface GazeImportValue {
   referenceConfirmations: Readonly<Record<string, PupilReferenceConfirmation>>;
   /** מאשר שיוך של תיקייה לתמונת ייחוס; `null` מבטל את האישור. */
   confirmReference: (groupId: string, confirmation: PupilReferenceConfirmation | null) => void;
+  /** מקור המדידה: של הריצה הפתוחה (קבוע), או של העבודה המקומית (שלב 18B). */
+  measurementSource: AnalysisMeasurementSource;
+  /** משנה את מקור המדידה של העבודה המקומית. אין לו השפעה כשריצה פתוחה. */
+  setMeasurementSource: (source: AnalysisMeasurementSource) => void;
+  /** אימותי הקואורדינטות לפי מזהה התיקייה. */
+  coordinateVerifications: Readonly<Record<string, GazeCoordinateVerification>>;
+  /** רושם אימות מפורש של תיקייה; `null` מבטל את האימות. */
+  verifyCoordinates: (groupId: string, verification: GazeCoordinateVerification | null) => void;
   updateSettings: (update: (current: GazeImportSettings) => GazeImportSettings) => void;
   setReviews: (update: (current: Readonly<Record<string, GazeSectionReview>>) => Record<string, GazeSectionReview>) => void;
   /** המפגש שנבחר במפורש לחישוב ה-PA של כל ילד/ה (לפי מזהה הילד/ה). */

@@ -299,6 +299,7 @@ export class FakeDatabase {
         ...(dataset?.analysisSourceFiles ?? []),
         ...(dataset?.analysisLabelAssignments ?? []),
         ...(dataset?.analysisReferenceConfirmations ?? []),
+        ...(dataset?.analysisCoordinateVerifications ?? []),
         ...(dataset?.analysisAoiVersions ?? []),
         ...(dataset?.analysisSectionReviews ?? []),
         ...(dataset?.analysisSessionChoices ?? []),
@@ -309,6 +310,9 @@ export class FakeDatabase {
     return operations.some((operation) => {
       if (operation.kind === 'archive') return false;
       if (operation.entity.startsWith('analysis') && operation.entity !== 'analysisExport') {
+        if (operation.entity === 'analysisCoordinateVerification' && operation.kind === 'update') {
+          return operation.record.withdrawnBy !== researcherCode;
+        }
         const record = operation.record as { id: string; decidedBy: string };
         const old = analysisRecords.get(record.id);
         const changed = old === undefined || withoutBookkeeping(old) !== withoutBookkeeping(record);

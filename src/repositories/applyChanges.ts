@@ -36,6 +36,10 @@ export function applyDatasetChanges(dataset: StudyDataset, changes: DatasetChang
       dataset.analysisReferenceConfirmations,
       changes.analysisReferenceConfirmations,
     ),
+    analysisCoordinateVerifications: upsert(
+      dataset.analysisCoordinateVerifications,
+      changes.analysisCoordinateVerifications,
+    ),
     analysisAoiVersions: upsert(dataset.analysisAoiVersions, changes.analysisAoiVersions),
     aoiSets: upsert(dataset.aoiSets, changes.aoiSets),
     analysisSectionReviews: upsert(dataset.analysisSectionReviews, changes.analysisSectionReviews),

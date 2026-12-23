@@ -1,3 +1,4 @@
+import type { LocalAoiBasis } from './aoi';
 import type { IsoDate } from './common';
 import type {
   AoiMetricsField,
@@ -25,10 +26,18 @@ import type { PrintedLanguage } from './protocol';
 /** גרסת מפרט הניתוח שקובצי הייצוא נבנים לפיה (`ANALYSIS_SPEC_VERSION`). */
 export type AnalysisSpecVersion = 'daniel-test-analysis-1';
 
+/**
+ * מקור המדידה של ריצת ניתוח (שלב 18B): מאין נקבעת הקטגוריה של כל קיבוע.
+ * `pupil_aoi` – מהשיוך של ייצוא Pupil Cloud (או ממיפוי כללי); `local_aoi` – מגרסת ה-AOI
+ * המאושרת של המחקר, על הקואורדינטות הממופות של הייצוא. נבחר ביצירת הריצה ואינו משתנה.
+ */
+export type AnalysisMeasurementSource = 'pupil_aoi' | 'local_aoi';
+
 export interface AnalysisRun {
   id: string;
   /** קוד הריצה, למשל `PILOT-2026-12`. ייחודי במחקר (ללא תלות באותיות). */
   code: string;
+  measurementSource: AnalysisMeasurementSource;
   durationUnit: GazeTimeUnit | null;
   startUnit: GazeTimeUnit | null;
   metricsUnit: GazeTimeUnit | null;
@@ -97,6 +106,51 @@ export interface AnalysisReferenceConfirmation {
   decidedAt: string;
 }
 
+/** מבנה קובץ הקיבועים שהקואורדינטות שלו אומתו: פיקסלים של תמונת הייחוס, לעולם לא מצלמת הסצנה. */
+export type CoordinateSourceFormat = 'pupil_reference_image_fixations';
+
+/** כיווני הצירים שאומתו: ראשית בפינה השמאלית העליונה, y כלפי מטה, ביחידות פיקסל. */
+export type CoordinateConvention = 'top_left_y_down_px';
+
+/** הבדיקות שהמאמת/ת מאשר/ת. כולן נדרשות. */
+export type CoordinateCheck =
+  | 'source_format'
+  | 'image_identity'
+  | 'horizontal_orientation'
+  | 'vertical_orientation'
+  | 'scale';
+
+export type ImageQuadrant = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right';
+
+/** תוצאת הבדיקה של נקודות מוכרות ברבע של התמונה. אי-התאמה אינה נשמרת: אין אימות. */
+export type KnownPointResult = 'match' | 'no_points';
+
+/**
+ * אימות מפורש שהקואורדינטות של תיקיית העשרה נמצאות על תמונת הייחוס כפי שהמערכת מניחה.
+ * אינו משתנה: הוא מבוטל, ואימות חדש נרשם במקומו. אין בו קואורדינטה או תמונה.
+ */
+export interface AnalysisCoordinateVerification {
+  id: string;
+  runId: string;
+  groupSha256: string;
+  referenceImageId: string;
+  /** גיבוב התמונה בספריית הגירויים וגיבוב התמונה שבייצוא. */
+  libraryImageSha256: string;
+  exportImageSha256: string;
+  imageWidthPx: number;
+  imageHeightPx: number;
+  dimensionBasis: LocalAoiBasis;
+  sourceFormat: CoordinateSourceFormat;
+  convention: CoordinateConvention;
+  checks: CoordinateCheck[];
+  knownPoints: Record<ImageQuadrant, KnownPointResult>;
+  /** המאמת/ת ומועד האימות. */
+  decidedBy: string;
+  decidedAt: string;
+  withdrawnBy: string | null;
+  withdrawnAt: string | null;
+}
+
 /** גרסת הגדרת AOI של גרסת תמונת ייחוס. אינה משתנה; הגדרה שהשתנתה היא גרסה חדשה. */
 export interface AnalysisAoiVersion {
   id: string;
@@ -125,6 +179,25 @@ export interface AnalysisCategoryTotal {
   /** מילישניות, מעוגל ל-0.001. */
   ms: number;
   count: number;
+}
+
+/** גרסת ה-AOI המאושרת שעליה התבסס סיווג מקומי. */
+export interface LocalAoiReference {
+  setId: string;
+  versionNumber: number;
+  geometrySha256: string;
+  imageSha256: string;
+}
+
+/** המקור והסכומים הנוספים של החלטה בריצת `local_aoi`. */
+export interface AnalysisLocalProvenance {
+  /** `null` – רק בדחייה או בביטול של מקטע שאין לו גרסה מאושרת. */
+  aoi: LocalAoiReference | null;
+  verificationId: string | null;
+  /** גרסת אלגוריתם הסיווג (`LOCAL_CLASSIFICATION_ALGORITHM`). */
+  algorithm: string;
+  ignore: AnalysisCategoryTotal;
+  outsideAllAois: AnalysisCategoryTotal;
 }
 
 /**
@@ -158,10 +231,27 @@ export interface AnalysisSectionReview {
   rowCount: number;
   quarantinedRowCount: number;
   totals: Record<GazeCategory, AnalysisCategoryTotal>;
+  /** קיים רק בריצת `local_aoi`; `null` – ההחלטה התבססה על השיוך של Pupil Cloud. */
+  local: AnalysisLocalProvenance | null;
   flags: GazeSectionFlag[];
   quarantineReasons: FixationQuarantineReason[];
   decidedBy: string;
   decidedAt: string;
+}
+
+/**
+ * מצב קודם של החלטה על מקטע, שהוחלף או בוטל. נכתב על ידי מסד הנתונים בכל שינוי של
+ * החלטה, ואינו משתנה לעולם: אישור קודם נשאר עם הסכומים והמקור שלו.
+ */
+export interface AnalysisReviewHistoryEntry {
+  id: string;
+  runId: string;
+  reviewId: string;
+  /** גרסת הרשומה שהוחלפה. */
+  reviewVersion: number;
+  review: AnalysisSectionReview;
+  replacedBy: string;
+  replacedAt: string;
 }
 
 /** בחירת המפגש של ילד/ה לחישוב יחסי הקשב להדפסה. `null` – הבחירה בוטלה. */

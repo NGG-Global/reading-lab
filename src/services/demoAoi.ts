@@ -10,7 +10,10 @@ import { aoiGeometrySha256, buildRegion } from './aoiGeometry';
  */
 
 export interface DemoAoiScenarios {
-  /** המקום ברצף במהדורה העברית הראשונה: גרסה מאושרת, וטיוטה חדשה שמבוססת עליה. */
+  /**
+   * המקום ברצף במהדורה העברית הראשונה: גרסה מאושרת, וטיוטה חדשה שמבוססת עליה. בשאר
+   * המהדורות של הספרים: גרסה מאושרת בלבד, לכפולה הראשונה.
+   */
   approvedWithDraft: number;
   /** טיוטה עם חפיפה בין טקסט לאיור שלא הוכרעה. */
   unresolvedOverlap: number;
@@ -204,6 +207,44 @@ export function buildDemoAoiSets(
         reviewedAt: at(4, 13),
         approvedBy: null,
         approvedAt: null,
+      },
+    );
+  }
+
+  // שאר המהדורות של הספרים: גרסה מאושרת לכפולה הראשונה, כדי שאפשר יהיה להדגים מדידה לפי
+  // AOI מקומי בשתי השפות (שלב 18B). באנגלית ה"שורות" משמאל וה"איור" מימין.
+  for (const other of context.stimulusEditions) {
+    if (other.id === edition.id || other.printedLanguage === 'fictional_script') continue;
+    const [image] = context.referenceImages
+      .filter((entry) => entry.editionId === other.id && entry.kind === 'spread' && entry.revision === 1)
+      .sort((a, b) => a.sequence - b.sequence);
+    if (image === undefined) continue;
+    const shift = pictureShift(image.sequence);
+    const place = (category: AoiCategory, x0: number, y0: number, x1: number, y1: number) =>
+      other.printedLanguage === 'english'
+        ? rectangle(category, image.widthPx - x1, y0, image.widthPx - x0, y1)
+        : rectangle(category, x0, y0, x1, y1);
+    add(
+      image,
+      [
+        { id: 'R1', ...place('print', 52, 6, 92, 49) },
+        { id: 'R2', ...place('illustration', 2, 4 + shift, 46, 32 + shift) },
+        { id: 'R3', ...place('other_print', 8, 10 + shift, 20, 16 + shift) },
+        { id: 'R4', ...place('ignore', 0, 52, 36, 60) },
+      ],
+      [{ regionA: 'R2', regionB: 'R3', winner: 'R3' }],
+      {
+        status: 'approved',
+        versionNumber: 1,
+        basedOnSetId: null,
+        createdBy: 'RA-01',
+        createdAt: at(12, 9),
+        editedBy: 'RA-01',
+        editedAt: at(12, 10),
+        reviewedBy: 'RA-02',
+        reviewedAt: at(11, 11),
+        approvedBy: 'RA-03',
+        approvedAt: at(10, 12),
       },
     );
   }

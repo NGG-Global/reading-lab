@@ -22,6 +22,8 @@ import {
   GAZE_SECTION_CONFLICT_LABELS,
   GAZE_SECTION_FLAG_LABELS,
   GAZE_SECTION_REVIEW_LABELS,
+  LOCAL_GAZE_CATEGORY_LABELS,
+  MEASUREMENT_SOURCE_LABELS,
   PRINTED_LANGUAGE_LABELS,
   SAVED_SECTION_STATUS_LABELS,
 } from '../../utils/labels';
@@ -32,6 +34,8 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Field, INPUT_CLASS } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { FixationInspectionDialog } from './FixationInspectionDialog';
+import { pupilGroupName } from './pupilGroupName';
 
 type SectionFilter = 'all' | 'pending' | 'counted' | 'not_counted';
 
@@ -105,6 +109,57 @@ function isReady(section: GazeSectionSummary): boolean {
   );
 }
 
+/** גרסת ה-AOI המאושרת של מדידה מקומית, והאימות שעליו היא נשענת. */
+function LocalSourceSummary({ section }: { section: GazeSectionSummary }) {
+  const aoi = section.local?.aoi ?? null;
+  const verification = section.localDetail?.verification ?? null;
+  return (
+    <>
+      <span className="block text-xs text-ink-2">
+        {aoi === null ? (
+          'אין גרסת AOI מאושרת'
+        ) : (
+          <>
+            AOI מקומי, גרסה {formatNumber(aoi.versionNumber)} · <LtrText mono>{aoi.geometrySha256.slice(0, 12)}</LtrText>
+          </>
+        )}
+      </span>
+      <span className="block text-xs text-ink-2">
+        {verification === null
+          ? 'הקואורדינטות טרם אומתו'
+          : `הקואורדינטות אומתו${verification.verifiedBy === null ? '' : ` · ${verification.verifiedBy}`}`}
+      </span>
+    </>
+  );
+}
+
+/** ההשוואה לקובץ הסיכומים של Pupil Cloud. אינה חלה על מדידה מקומית. */
+function Reconciliation({ section }: { section: GazeSectionSummary }) {
+  const { reconciliation } = section;
+  if (section.local !== null) {
+    return <span className="text-ink-2">לא רלוונטי: קובץ הסיכומים מתאר את ה-AOI של Pupil Cloud</span>;
+  }
+  return (
+    <>
+      {reconciliation.print.level === 'recording' ? (
+        <span className="block text-ink-3">ברמת ההקלטה (לכל מקטעיה), להשוואה בלבד</span>
+      ) : null}
+      <span className="block">
+        {GAZE_CATEGORY_LABELS.print}: {GAZE_RECONCILIATION_LABELS[reconciliation.print.status]}
+        {reconciliation.print.status === 'mismatch' && reconciliation.print.metricsMs !== null
+          ? ` (${ms(reconciliation.print.metricsMs)})`
+          : ''}
+      </span>
+      <span className="block">
+        {GAZE_CATEGORY_LABELS.illustration}: {GAZE_RECONCILIATION_LABELS[reconciliation.illustration.status]}
+        {reconciliation.illustration.status === 'mismatch' && reconciliation.illustration.metricsMs !== null
+          ? ` (${ms(reconciliation.illustration.metricsMs)})`
+          : ''}
+      </span>
+    </>
+  );
+}
+
 const OTHER_CATEGORIES = ['other_print', 'other_page', 'unknown', 'off_book', 'mapping_missing'] as const;
 
 function ReferenceSummary({ dataset, section }: { dataset: StudyDataset; section: GazeSectionSummary }) {
@@ -129,6 +184,7 @@ function SectionRow({
   saved,
   unsaved,
   onChange,
+  onInspect,
 }: {
   dataset: StudyDataset;
   section: GazeSectionSummary;
@@ -136,6 +192,7 @@ function SectionRow({
   saved: SavedSection | undefined;
   unsaved: boolean;
   onChange: (update: Partial<GazeSectionReview>) => void;
+  onInspect: () => void;
 }) {
   const choices = section.recording === null ? [] : listReferenceChoices(dataset, section.recording);
   const imageOptions = [
@@ -147,7 +204,6 @@ function SectionRow({
   ];
   const canApprove = section.blockers.length === 0 && section.conflicts.length === 0;
   const others = OTHER_CATEGORIES.filter((category) => section.totals[category].count > 0);
-  const reconciliation = section.reconciliation;
   const native = section.origin === 'pupil';
 
   return (
@@ -182,7 +238,14 @@ function SectionRow({
             {native && section.groupFolder !== null ? section.groupFolder : section.fileName}
           </LtrText>
         </span>
-        {native ? <span className="block text-xs text-ink-3">ייצוא מקורי</span> : null}
+        {native ? (
+          <>
+            <span className="block text-xs text-ink-3">ייצוא מקורי</span>
+            <Button size="sm" variant="ghost" aria-label={`תצוגת הקיבועים של המקטע ${section.sectionId}`} onClick={onInspect}>
+              תצוגת קיבועים
+            </Button>
+          </>
+        ) : null}
       </td>
       <td className="min-w-44 px-3 py-2.5 tabular-nums">
         <span className="block">
@@ -196,33 +259,33 @@ function SectionRow({
             {GAZE_CATEGORY_LABELS[category]}: {ms(section.totals[category].ms)}
           </span>
         ))}
+        {section.local === null ? null : (
+          <>
+            {section.local.outsideAllAois.count > 0 ? (
+              <span className="block text-xs text-ink-2">
+                {LOCAL_GAZE_CATEGORY_LABELS.outside_all_aois}: {ms(section.local.outsideAllAois.ms)}
+              </span>
+            ) : null}
+            {section.local.ignore.count > 0 ? (
+              <span className="block text-xs text-ink-2">
+                {LOCAL_GAZE_CATEGORY_LABELS.ignore}: {ms(section.local.ignore.ms)}
+              </span>
+            ) : null}
+          </>
+        )}
         {section.quarantinedRowCount > 0 ? (
           <span className="block text-xs text-warning-ink">
             {formatCount(section.quarantinedRowCount, 'שורה אחת בהסגר', 'שורות בהסגר')}
           </span>
         ) : null}
-        {section.orphanAoiRowCount > 0 ? (
+        {section.local === null && section.orphanAoiRowCount > 0 ? (
           <span className="block text-xs text-warning-ink">
             {formatCount(section.orphanAoiRowCount, 'שורת AOI אחת ללא קיבוע', 'שורות AOI ללא קיבוע')}
           </span>
         ) : null}
       </td>
       <td className="min-w-36 px-3 py-2.5 text-xs">
-        {reconciliation.print.level === 'recording' ? (
-          <span className="block text-ink-3">ברמת ההקלטה (לכל מקטעיה), להשוואה בלבד</span>
-        ) : null}
-        <span className="block">
-          {GAZE_CATEGORY_LABELS.print}: {GAZE_RECONCILIATION_LABELS[reconciliation.print.status]}
-          {reconciliation.print.status === 'mismatch' && reconciliation.print.metricsMs !== null
-            ? ` (${ms(reconciliation.print.metricsMs)})`
-            : ''}
-        </span>
-        <span className="block">
-          {GAZE_CATEGORY_LABELS.illustration}: {GAZE_RECONCILIATION_LABELS[reconciliation.illustration.status]}
-          {reconciliation.illustration.status === 'mismatch' && reconciliation.illustration.metricsMs !== null
-            ? ` (${ms(reconciliation.illustration.metricsMs)})`
-            : ''}
-        </span>
+        <Reconciliation section={section} />
       </td>
       <td className="px-3 py-2.5">
         <div className="flex flex-col items-start gap-1">
@@ -258,17 +321,21 @@ function SectionRow({
               }}
             />
           )}
-          <input
-            aria-label={`גרסת AOI למקטע ${section.sectionId}`}
-            dir="ltr"
-            className={INPUT_CLASS}
-            placeholder="גרסת AOI"
-            value={section.review.aoiVersion}
-            disabled={!canEdit}
-            onChange={(event) => {
-              onChange({ aoiVersion: event.target.value });
-            }}
-          />
+          {section.local === null ? (
+            <input
+              aria-label={`גרסת AOI למקטע ${section.sectionId}`}
+              dir="ltr"
+              className={INPUT_CLASS}
+              placeholder="גרסת AOI"
+              value={section.review.aoiVersion}
+              disabled={!canEdit}
+              onChange={(event) => {
+                onChange({ aoiVersion: event.target.value });
+              }}
+            />
+          ) : (
+            <LocalSourceSummary section={section} />
+          )}
         </div>
       </td>
       <td className="px-3 py-2.5">
@@ -357,6 +424,7 @@ export function GazeSectionsCard({
   const [filter, setFilter] = useState<SectionFilter>('all');
   const [bulkVersion, setBulkVersion] = useState('');
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [inspected, setInspected] = useState<GazeSectionSummary | null>(null);
 
   if (analysis.sections.length === 0) return null;
 
@@ -371,8 +439,10 @@ export function GazeSectionsCard({
   const ready = analysis.sections.filter(isReady);
   const reapprovals = ready.filter((section) => section.approvalOutdated).length;
   const outdated = analysis.sections.filter((section) => section.approvalOutdated).length;
+  const inspectedReport = analysis.pupilGroups.find((entry) => entry.group.id === inspected?.groupId);
+  const isLocal = analysis.measurementSource === 'local_aoi';
   const withoutVersion = analysis.sections.filter(
-    (section) => section.review.status !== 'rejected' && !AOI_VERSION_PATTERN.test(section.review.aoiVersion),
+    (section) => !isLocal && section.review.status !== 'rejected' && !AOI_VERSION_PATTERN.test(section.review.aoiVersion),
   );
   const shown = analysis.sections.filter((section) => matchesFilter(section, filter));
   const counted = analysis.sections.filter((section) => section.counted).length;
@@ -398,7 +468,7 @@ export function GazeSectionsCard({
     <Card
       title="סקירת מקטעי המיפוי"
       headingId="gaze-sections-heading"
-      description={`${formatCount(analysis.sections.length, 'מקטע אחד', 'מקטעים')}, מהם ${formatCount(counted, 'אחד נספר', 'נספרים')} בחישוב. הסכומים במילישניות. השיוך לתמונת ייחוס נבחר במפורש – כאן במיפוי הכללי, ובשיוך התיקייה בייצוא מקורי – ואינו נגזר מציר הכפולות. שינוי בפרשנות של מקטע מאושר מבטל את תוקף האישור עד לאישור מחדש.`}
+      description={`מקור המדידה: ${MEASUREMENT_SOURCE_LABELS[analysis.measurementSource]}. ${formatCount(analysis.sections.length, 'מקטע אחד', 'מקטעים')}, מהם ${formatCount(counted, 'אחד נספר', 'נספרים')} בחישוב. הסכומים במילישניות. השיוך לתמונת ייחוס נבחר במפורש – כאן במיפוי הכללי, ובשיוך התיקייה בייצוא מקורי – ואינו נגזר מציר הכפולות. שינוי בפרשנות של מקטע מאושר מבטל את תוקף האישור עד לאישור מחדש.`}
     >
       <div className="space-y-4">
         {outdated > 0 ? (
@@ -410,37 +480,41 @@ export function GazeSectionsCard({
         ) : null}
         {canEdit ? (
           <div className="flex flex-wrap items-end gap-3">
-            <Field
-              label="גרסת AOI לכל המקטעים שאין להם גרסה"
-              hint="קוד מזהה: אותיות לטיניות, ספרות, נקודה, מקף וקו תחתון."
-              className="w-64"
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  dir="ltr"
-                  className={INPUT_CLASS}
-                  value={bulkVersion}
-                  onChange={(event) => {
-                    setBulkVersion(event.target.value);
+            {isLocal ? null : (
+              <>
+                <Field
+                  label="גרסת AOI לכל המקטעים שאין להם גרסה"
+                  hint="קוד מזהה: אותיות לטיניות, ספרות, נקודה, מקף וקו תחתון."
+                  className="w-64"
+                >
+                  {(control) => (
+                    <input
+                      {...control}
+                      dir="ltr"
+                      className={INPUT_CLASS}
+                      value={bulkVersion}
+                      onChange={(event) => {
+                        setBulkVersion(event.target.value);
+                      }}
+                    />
+                  )}
+                </Field>
+                <Button
+                  disabled={!bulkValid || withoutVersion.length === 0}
+                  onClick={() => {
+                    setReviews((current) => {
+                      const next = { ...current };
+                      for (const section of withoutVersion) {
+                        next[section.key] = { ...section.review, aoiVersion: bulkVersion, reviewerCode };
+                      }
+                      return next;
+                    });
                   }}
-                />
-              )}
-            </Field>
-            <Button
-              disabled={!bulkValid || withoutVersion.length === 0}
-              onClick={() => {
-                setReviews((current) => {
-                  const next = { ...current };
-                  for (const section of withoutVersion) {
-                    next[section.key] = { ...section.review, aoiVersion: bulkVersion, reviewerCode };
-                  }
-                  return next;
-                });
-              }}
-            >
-              החלה ({formatNumber(withoutVersion.length)})
-            </Button>
+                >
+                  החלה ({formatNumber(withoutVersion.length)})
+                </Button>
+              </>
+            )}
             <Button
               variant="primary"
               icon={<CheckCheck size={16} aria-hidden="true" />}
@@ -492,6 +566,9 @@ export function GazeSectionsCard({
                   onChange={(change) => {
                     update(section, change);
                   }}
+                  onInspect={() => {
+                    setInspected(section);
+                  }}
                 />
               ))}
             </tbody>
@@ -500,6 +577,18 @@ export function GazeSectionsCard({
         {shown.length === 0 ? <p className="text-sm text-ink-2">אין מקטעים שמתאימים לתצוגה שנבחרה.</p> : null}
       </div>
 
+      {inspected !== null && inspectedReport !== undefined ? (
+        <FixationInspectionDialog
+          dataset={dataset}
+          analysis={analysis}
+          report={inspectedReport}
+          folder={pupilGroupName(inspectedReport.group)}
+          initialSectionKey={inspected.key}
+          onClose={() => {
+            setInspected(null);
+          }}
+        />
+      ) : null}
       {confirmApprove ? (
         <ConfirmDialog
           title="אישור המקטעים המוכנים"

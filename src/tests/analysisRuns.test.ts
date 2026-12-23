@@ -152,7 +152,7 @@ function createRun(dataset: StudyDataset, code = 'PILOT-1', cdiScoringVerified =
   const changes = buildRunCreation(
     dataset,
     code,
-    { settings: SETTINGS, confirmations: {}, sessionSelections: {}, cdiScoringVerified, groups: [] },
+    { measurementSource: 'pupil_aoi', settings: SETTINGS, confirmations: {}, verifications: {}, sessionSelections: {}, cdiScoringVerified, groups: [] },
     CTX,
   );
   const run = at(changes.analysisRuns ?? [], 0);
@@ -604,6 +604,8 @@ describe('the analysis manifest and the export record', () => {
     outdatedSectionCount: 0,
   });
   const manifestInput = {
+    measurementSource: 'pupil_aoi' as const,
+    verifications: [],
     runCode: 'PILOT-1',
     stateSha256,
     workspace: 'database' as const,
@@ -847,7 +849,7 @@ describe('backup version 8', () => {
 
   it('keeps every analysis record, and reads version 7 without them', () => {
     const dataset = withExport();
-    expect(BACKUP_SCHEMA_VERSION).toBe(9);
+    expect(BACKUP_SCHEMA_VERSION).toBe(10);
     const restored = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
     expect(restored).toMatchObject({ ok: true });
     for (const key of ANALYSIS_KEYS) {
@@ -865,6 +867,9 @@ describe('backup version 8', () => {
     for (const key of ANALYSIS_KEYS) delete v7.dataset[key];
     // גרסה 7 גם לא הכירה את הגדרות ה-AOI (גרסה 9).
     delete v7.dataset.aoiSets;
+    // ולא את המדידה המקומית (גרסה 10).
+    delete v7.dataset.analysisCoordinateVerifications;
+    delete v7.dataset.analysisReviewHistory;
     const older = parseBackup(JSON.stringify(v7));
     expect(older).toMatchObject({ ok: true });
     for (const key of ANALYSIS_KEYS) expect(older.ok && older.dataset[key], key).toEqual([]);

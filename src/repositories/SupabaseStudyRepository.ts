@@ -403,8 +403,10 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       analysisSourceFiles,
       analysisLabelAssignments,
       analysisReferenceConfirmations,
+      analysisCoordinateVerifications,
       analysisAoiVersions,
       analysisSectionReviews,
+      analysisReviewHistory,
       analysisSessionChoices,
       analysisExports,
       aoiSets,
@@ -427,8 +429,10 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('analysis_source_files', COLUMNS.analysisSourceFiles),
         table('analysis_label_assignments', COLUMNS.analysisLabelAssignments),
         table('analysis_reference_confirmations', COLUMNS.analysisReferenceConfirmations),
+        table('analysis_coordinate_verifications', COLUMNS.analysisCoordinateVerifications),
         table('analysis_aoi_versions', COLUMNS.analysisAoiVersions),
         table('analysis_section_reviews', COLUMNS.analysisSectionReviews),
+        table('analysis_section_review_history', COLUMNS.analysisReviewHistory),
         table('analysis_session_choices', COLUMNS.analysisSessionChoices),
         table('analysis_exports', COLUMNS.analysisExports),
         table('aoi_sets', COLUMNS.aoiSets),
@@ -466,6 +470,11 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
           analysisReferenceConfirmations,
           'analysis_reference_confirmations',
         ),
+        analysis_coordinate_verifications: byId(
+          analysisCoordinateVerifications,
+          'analysis_coordinate_verifications',
+        ),
+        analysis_section_review_history: byId(analysisReviewHistory, 'analysis_section_review_history'),
         analysis_aoi_versions: byId(analysisAoiVersions, 'analysis_aoi_versions'),
         analysis_section_reviews: byId(analysisSectionReviews, 'analysis_section_reviews'),
         analysis_session_choices: byId(analysisSessionChoices, 'analysis_session_choices'),
@@ -498,6 +507,8 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         analysisSourceFiles: [...cache.tables.analysis_source_files.values()],
         analysisLabelAssignments: [...cache.tables.analysis_label_assignments.values()],
         analysisReferenceConfirmations: [...cache.tables.analysis_reference_confirmations.values()],
+        analysisCoordinateVerifications: [...cache.tables.analysis_coordinate_verifications.values()],
+        analysisReviewHistory: [...cache.tables.analysis_section_review_history.values()],
         analysisAoiVersions: [...cache.tables.analysis_aoi_versions.values()],
         analysisSectionReviews: [...cache.tables.analysis_section_reviews.values()],
         analysisSessionChoices: [...cache.tables.analysis_session_choices.values()],
@@ -586,7 +597,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       return;
     }
     const { studyId } = this.scope;
-    const select = async (table: WritableTable, column: 'id' | 'session_id', ids: string[]) => {
+    const select = async (table: WritableTable, column: 'id' | 'session_id' | 'review_id', ids: string[]) => {
       const rows: unknown[] = [];
       for (const part of chunks([...new Set(ids)], IDS_PER_REQUEST)) {
         const columns: string = WRITABLE_TABLES[table];
@@ -619,7 +630,10 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('analysis_aoi_versions', 'id', affected.analysisAoiVersions),
       select('analysis_label_assignments', 'id', affected.analysisLabelAssignments),
       select('analysis_reference_confirmations', 'id', affected.analysisReferenceConfirmations),
+      select('analysis_coordinate_verifications', 'id', affected.analysisCoordinateVerifications),
       select('analysis_section_reviews', 'id', affected.analysisSectionReviews),
+      // המצב הקודם של כל החלטה שהוחלפה, כפי שנרשם במסד.
+      select('analysis_section_review_history', 'review_id', affected.analysisSectionReviews),
       select('analysis_session_choices', 'id', affected.analysisSessionChoices),
       select('analysis_exports', 'id', affected.analysisExports),
       select('aoi_sets', 'id', affected.aoiSets),

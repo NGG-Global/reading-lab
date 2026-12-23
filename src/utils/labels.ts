@@ -16,6 +16,9 @@ import type {
   LocalAoiOutcome,
   LocalAoiSectionBlocker,
   LocalAoiSkip,
+  LocalGazeCategory,
+  LocalUnknownReason,
+  VerificationProblem,
   PupilFileIssue,
   PupilFileKind,
   PupilGroupIssue,
@@ -39,6 +42,8 @@ import type {
   GazeSectionReviewStatus,
   GazeTimeUnit,
   OnReferenceAssignment,
+  CoordinateCheck,
+  ImageQuadrant,
   ImageSetIssueCode,
   ReferenceImageKind,
   AoiAnnotationStatus,
@@ -116,6 +121,7 @@ import type {
 } from '../models';
 import type { SupabaseConfigProblem } from './supabaseConfig';
 import type {
+  AnalysisMeasurementSource,
   AnalysisRejectionReason,
   ApprovalPart,
   RunCodeIssue,
@@ -1284,6 +1290,14 @@ export const GAZE_SECTION_CONFLICT_LABELS: Record<GazeSectionConflict, string> =
 };
 
 export const GAZE_SECTION_BLOCKER_LABELS: Record<GazeSectionBlocker, string> = {
+  not_native_export: 'מדידה מקומית אפשרית רק בייצוא מקורי של Pupil Cloud',
+  mapper_without_image_coordinates: 'הקואורדינטות אינן בפיקסלים של תמונת הייחוס',
+  no_approved_aoi: 'אין גרסת AOI מאושרת לתמונת הייחוס',
+  aoi_integrity_failed: 'גרסת ה-AOI המאושרת אינה תואמת את תמונת הייחוס',
+  export_image_missing: 'אין בתיקייה תמונת ייחוס',
+  export_image_dimensions_unknown: 'מידות תמונת הייחוס שבייצוא אינן ידועות',
+  dimensions_mismatch: 'מידות התמונה שבייצוא שונות ממידות התמונה שבספרייה',
+  coordinates_not_verified: 'הקואורדינטות של התיקייה טרם אומתו',
   recording_not_found: 'ההקלטה אינה במחקר',
   recording_ambiguous: 'כמה הקלטות במחקר נושאות את המזהה',
   recording_not_classified: 'ההקלטה לא סווגה לתנאי',
@@ -1429,6 +1443,70 @@ export const ANALYSIS_REJECTION_REASON_LABELS: Record<AnalysisRejectionReason, s
   not_in_analysis: 'אינו נכלל בניתוח',
   other: 'אחר',
 };
+
+/** מקור המדידה של ריצת ניתוח (שלב 18B). */
+/** הקטגוריות של מדידה מקומית (שלב 18B). */
+export const LOCAL_GAZE_CATEGORY_LABELS: Record<LocalGazeCategory, string> = {
+  print: 'טקסט',
+  illustration: 'איור',
+  other_print: 'טקסט בתוך איור',
+  other_page: 'שטח אחר בעמוד',
+  ignore: 'אזור שאינו נספר',
+  outside_all_aois: 'מחוץ לכל אזור',
+  off_book: 'מחוץ לספר',
+  mapping_missing: 'ללא מיפוי',
+  unknown: 'לא ידוע',
+};
+
+export const LOCAL_UNKNOWN_REASON_LABELS: Record<LocalUnknownReason, string> = {
+  outside_image: 'סומן על התמונה, אך המיקום מחוץ לגבולותיה',
+  unresolved_overlap: 'בחפיפה בין אזורים שלא הוכרעה',
+  invalid_coordinates: 'מיקום חסר או לא תקין',
+  not_classified: 'לא סווג: חסר תנאי לסיווג מקומי',
+};
+
+export const IMAGE_QUADRANT_LABELS: Record<ImageQuadrant, string> = {
+  top_left: 'למעלה משמאל',
+  top_right: 'למעלה מימין',
+  bottom_left: 'למטה משמאל',
+  bottom_right: 'למטה מימין',
+};
+
+/** ההצהרות שהמאמת/ת מאשר/ת, אחת לכל בדיקה (שלב 18B). */
+export const COORDINATE_CHECK_LABELS: Record<CoordinateCheck, string> = {
+  source_format: 'הקואורדינטות הן של קיבועים שמופו לתמונת הייחוס, ולא של מצלמת הסצנה',
+  image_identity: 'התמונה המוצגת היא אותה כפולה, באותה מהדורה ובאותו חיתוך, כמו התמונה שבספרייה',
+  horizontal_orientation: 'הנקודות אינן הפוכות בציר האופקי: מה שנראה מימין בספר מופיע מימין',
+  vertical_orientation: 'הנקודות אינן הפוכות בציר האנכי: מה שנראה למעלה בספר מופיע למעלה',
+  scale: 'קנה המידה נכון: נקודות בקצוות אינן מכווצות, מתוחות או מוסטות',
+};
+
+export const VERIFICATION_PROBLEM_LABELS: Record<VerificationProblem, string> = {
+  mismatch:
+    'סומנה אי-התאמה. לא ניתן לאמת את התיקייה, והמערכת אינה מתקנת קואורדינטות. יש לבדוק את תמונת הייחוס ואת הייצוא מול מי שמטפל/ת בנתונים.',
+  unanswered_points: 'יש להשיב על כל ארבעת הרבעים.',
+  opposite_points_missing:
+    'נדרשת התאמה בשני רבעים מנוגדים (למשל למעלה משמאל ולמטה מימין). נקודות בצד אחד בלבד אינן שוללות היפוך.',
+  checks_missing: 'יש לאשר את כל סעיפי הבדיקה.',
+};
+
+export const MEASUREMENT_SOURCE_LABELS: Record<AnalysisMeasurementSource, string> = {
+  pupil_aoi: 'AOI של Pupil Cloud',
+  local_aoi: 'AOI מקומי מאושר',
+};
+
+export const MEASUREMENT_SOURCE_OPTIONS: readonly { value: AnalysisMeasurementSource; label: string; hint: string }[] = [
+  {
+    value: 'pupil_aoi',
+    label: MEASUREMENT_SOURCE_LABELS.pupil_aoi,
+    hint: 'הקטגוריה של כל קיבוע נקבעת מתוויות ה-AOI שבייצוא (או ממיפוי הקבצים הכללי) ומהשיוך המפורש שלהן.',
+  },
+  {
+    value: 'local_aoi',
+    label: MEASUREMENT_SOURCE_LABELS.local_aoi,
+    hint: 'הקטגוריה נקבעת מגרסת ה-AOI המאושרת בספריית הגירויים, על הקואורדינטות הממופות של הייצוא. נדרש אימות קואורדינטות לכל תיקיית העשרה.',
+  },
+];
 
 export const SAVED_SECTION_STATUS_LABELS: Record<SavedSectionStatus, string> = {
   verified: 'שמור ואומת מול הקבצים',

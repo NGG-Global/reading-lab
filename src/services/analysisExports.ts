@@ -23,6 +23,7 @@ import {
 import { compareKnownFirst, instantOf } from './pageTurnCoding';
 import {
   computePrintAttention,
+  roundRatio,
   type ChildPrintAttention,
   type CountableSection,
   type PaLanguageResult,
@@ -171,6 +172,11 @@ export function analysisIdOf(code: string): string {
 
 const CATEGORY_COLUMNS = GAZE_CATEGORIES.flatMap((category) => [`${category}_ms`, `${category}_count`]);
 
+/** קטגוריות שקיימות במדידה לפי AOI מקומי בלבד (שלב 18B). במקור אחר – תא ריק, לא 0. */
+const LOCAL_ONLY_COLUMNS = ['ignore_ms', 'ignore_count', 'outside_all_aois_ms', 'outside_all_aois_count'];
+const MAPPING_QUALITY_COLUMNS = ['fixation_rows', 'quarantined_rows', 'mapped_fixation_share'];
+const SOURCE_COLUMNS = ['measurement_source', 'aoi_geometry_sha256', 'classification_algorithm'];
+
 export const H1_EXPORT_HEADERS = [
   'participant_id',
   'pa_he',
@@ -215,6 +221,9 @@ export const MASTER_EXPORT_HEADERS = [
   'gaze_source_sha256',
   'reference_images',
   'aoi_versions',
+  'measurement_source',
+  'aoi_geometry_sha256',
+  'classification_algorithm',
 ] as const;
 
 export const DICTIONARY_HEADERS = [
@@ -326,6 +335,7 @@ export function buildMasterRows(
       // במיפוי הכללי – מהסקירה של המקטע; בייצוא מקורי – מהשיוך המאושר של התיקייה.
       joined(sections.flatMap((section) => referenceCode(dataset, section.referenceImageId) ?? [])),
       joined(sections.map((section) => section.aoiVersion)),
+      ...sourceCells(sections),
     ];
   });
 }
@@ -342,10 +352,13 @@ export const RECORDING_METRICS_HEADERS: readonly string[] = [
   'quality_review',
   'section_count',
   ...CATEGORY_COLUMNS,
+  ...LOCAL_ONLY_COLUMNS,
+  ...MAPPING_QUALITY_COLUMNS,
   'in_selected_session',
   'reference_images',
   'aoi_versions',
   'gaze_source_sha256',
+  ...SOURCE_COLUMNS,
 ];
 
 export const SPREAD_METRICS_HEADERS: readonly string[] = [
@@ -361,9 +374,12 @@ export const SPREAD_METRICS_HEADERS: readonly string[] = [
   'image_revision',
   'section_count',
   ...CATEGORY_COLUMNS,
+  ...LOCAL_ONLY_COLUMNS,
+  ...MAPPING_QUALITY_COLUMNS,
   'in_selected_session',
   'aoi_versions',
   'gaze_source_sha256',
+  ...SOURCE_COLUMNS,
 ];
 
 const LANGUAGE_CODES: Record<PrintedLanguage, string> = { hebrew: 'HE', english: 'EN', fictional_script: 'FS' };
@@ -394,6 +410,33 @@ function categoryCells(sections: readonly CountableSection[]): CsvCell[] {
     roundMs(sections.reduce((sum, section) => sum + section.totals[category].ms, 0)),
     sections.reduce((sum, section) => sum + section.totals[category].count, 0),
   ]);
+}
+
+/** "מתעלמים" ו"מחוץ לכל AOI": נמדדים רק כשכל המקטעים סווגו לפי AOI מקומי. */
+function localOnlyCells(sections: readonly CountableSection[]): CsvCell[] {
+  const locals = sections.flatMap((section) => (section.local === null ? [] : [section.local]));
+  if (locals.length === 0 || locals.length !== sections.length) return LOCAL_ONLY_COLUMNS.map(() => null);
+  return (['ignore', 'outsideAllAois'] as const).flatMap((category) => [
+    roundMs(locals.reduce((sum, local) => sum + local[category].ms, 0)),
+    locals.reduce((sum, local) => sum + local[category].count, 0),
+  ]);
+}
+
+/** שורות הקיבוע במקטעים, כמה מהן בהסגר, וחלק הקיבועים התקינים שיש להם תוצאת מיפוי. */
+function mappingQualityCells(sections: readonly CountableSection[]): CsvCell[] {
+  const rows = sections.reduce((sum, section) => sum + section.rowCount, 0);
+  const quarantined = sections.reduce((sum, section) => sum + section.quarantinedRowCount, 0);
+  const missing = sections.reduce((sum, section) => sum + section.totals.mapping_missing.count, 0);
+  const valid = rows - quarantined;
+  return [rows, quarantined, valid <= 0 ? null : roundRatio((valid - missing) / valid)];
+}
+
+function sourceCells(sections: readonly CountableSection[]): CsvCell[] {
+  return [
+    joined(sections.map((section) => section.measurementSource)),
+    joined(sections.flatMap((section) => section.local?.aoi?.geometrySha256 ?? [])),
+    joined(sections.flatMap((section) => section.local?.algorithm ?? [])),
+  ];
 }
 
 interface RecordingGroup {
@@ -464,10 +507,13 @@ export function buildRecordingMetricsRows(
     group.recording.qualityReview,
     group.sections.length,
     ...categoryCells(group.sections),
+    ...localOnlyCells(group.sections),
+    ...mappingQualityCells(group.sections),
     group.selected ? 1 : 0,
     joined(group.sections.flatMap((section) => referenceCode(dataset, section.referenceImageId) ?? [])),
     joined(group.sections.map((section) => section.aoiVersion)),
     joined(group.sections.flatMap((section) => section.sourceFileShas)),
+    ...sourceCells(group.sections),
   ]);
 }
 
@@ -516,9 +562,12 @@ export function buildSpreadMetricsRows(
           image.revision,
           imageSections.length,
           ...categoryCells(imageSections),
+          ...localOnlyCells(imageSections),
+          ...mappingQualityCells(imageSections),
           group.selected ? 1 : 0,
           joined(imageSections.map((section) => section.aoiVersion)),
           joined(imageSections.flatMap((section) => section.sourceFileShas)),
+          ...sourceCells(imageSections),
         ];
       });
   });
@@ -589,6 +638,28 @@ const categoryEntries: DictionaryEntry[] = GAZE_CATEGORIES.flatMap((category): D
     },
   ];
 });
+
+const LOCAL_ONLY_LABELS = {
+  ignore: ['area marked as not counted (ignore AOI)', 'אזור שאינו נספר'],
+  outside_all_aois: ['on the page, outside every AOI (never counted as illustration)', 'על העמוד, מחוץ לכל אזור'],
+} as const;
+
+const localOnlyEntries: DictionaryEntry[] = (['ignore', 'outside_all_aois'] as const).flatMap((category) =>
+  (['ms', 'count'] as const).map((measure): DictionaryEntry => {
+    const [label, labelHe] = LOCAL_ONLY_LABELS[category];
+    return {
+      variable: `${category}_${measure}`,
+      files: [RECORDINGS, SPREADS],
+      label: `${measure === 'ms' ? 'Sum of fixation durations' : 'Number of fixations'}: ${label}`,
+      labelHe: `${measure === 'ms' ? 'סכום משכי הקיבועים' : 'מספר הקיבועים'}: ${labelHe}`,
+      unit: measure,
+      type: measure === 'ms' ? 'continuous' : 'count',
+      allowedValues: '>= 0',
+      missing: 'Not measured: the measurement source is pupil_aoi',
+      source: 'Local classification by the approved AOI version; never part of a print-attention ratio',
+    };
+  }),
+);
 
 const RATIO_SOURCE =
   'print_ms / (print_ms + illustration_ms), from sums over approved, non-quarantined sections of the selected session (never an average of per-section ratios)';
@@ -836,8 +907,8 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
   {
     variable: 'gaze_source_sha256',
     files: [MASTER, RECORDINGS, SPREADS],
-    label: 'SHA-256 of the source files of the counted sections (the fixation file; for a native Pupil Cloud export also the AOI file)',
-    labelHe: 'גיבוב SHA-256 של קובצי המקור של המקטעים שנספרו (קובץ הקיבועים; בייצוא Pupil Cloud מקורי גם קובץ ה-AOI)',
+    label: 'SHA-256 of the source files of the counted sections (the fixation file; for a native Pupil Cloud export also the AOI file, or, for local_aoi, the reference image of the export)',
+    labelHe: 'גיבוב SHA-256 של קובצי המקור של המקטעים שנספרו (קובץ הקיבועים; בייצוא Pupil Cloud מקורי גם קובץ ה-AOI, ובמדידה לפי AOI מקומי תמונת הייחוס שבייצוא)',
     unit: null,
     type: 'text',
     allowedValues: 'Semicolon-separated hexadecimal hashes',
@@ -862,9 +933,76 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
     labelHe: 'גרסאות הגדרת ה-AOI של המקטעים שנספרו',
     unit: null,
     type: 'text',
-    allowedValues: 'Semicolon-separated version codes',
+    allowedValues: 'Semicolon-separated version codes; local-v<version>-<first 12 characters of the geometry hash> for local_aoi',
     missing: 'No counted section',
-    source: 'Section review on the analysis page',
+    source: 'Section review on the analysis page (pupil_aoi) or the approved AOI version of the reference image (local_aoi)',
+  },
+  {
+    variable: 'measurement_source',
+    files: [MASTER, RECORDINGS, SPREADS],
+    label: 'Source of the category of every fixation in the counted sections',
+    labelHe: 'המקור שלפיו נקבעה הקטגוריה של כל קיבוע במקטעים שנספרו',
+    unit: null,
+    type: 'nominal',
+    allowedValues:
+      'pupil_aoi = AOI labels of the Pupil Cloud export (or the mapped generic file); local_aoi = approved AOI version of Daniel Test applied to the mapped coordinates',
+    missing: 'No counted section',
+    source: 'Fixed when the analysis run is created; the two sources are never mixed in a run',
+  },
+  {
+    variable: 'aoi_geometry_sha256',
+    files: [MASTER, RECORDINGS, SPREADS],
+    label: 'SHA-256 of the approved AOI geometry used for the classification',
+    labelHe: 'גיבוב SHA-256 של גאומטריית ה-AOI המאושרת ששימשה לסיווג',
+    unit: null,
+    type: 'text',
+    allowedValues: 'Semicolon-separated hexadecimal hashes',
+    missing: 'measurement_source is pupil_aoi, or no counted section',
+    source: 'Approved AOI version of the stimulus library',
+  },
+  {
+    variable: 'classification_algorithm',
+    files: [MASTER, RECORDINGS, SPREADS],
+    label: 'Version of the local classification algorithm',
+    labelHe: 'גרסת אלגוריתם הסיווג המקומי',
+    unit: null,
+    type: 'nominal',
+    allowedValues: 'aoi-half-open-1',
+    missing: 'measurement_source is pupil_aoi, or no counted section',
+    source: 'Point-in-region rule with half-open boundaries, exact arithmetic',
+  },
+  {
+    variable: 'fixation_rows',
+    files: [RECORDINGS, SPREADS],
+    label: 'Fixation rows of the counted sections, including quarantined rows',
+    labelHe: 'שורות הקיבוע במקטעים שנספרו, כולל שורות בהסגר',
+    unit: 'count',
+    type: 'count',
+    allowedValues: '>= 0',
+    missing: 'Never missing in a row',
+    source: 'Gaze fixation file',
+  },
+  {
+    variable: 'quarantined_rows',
+    files: [RECORDINGS, SPREADS],
+    label: 'Fixation rows kept out of every sum',
+    labelHe: 'שורות קיבוע בהסגר, שאינן נכללות באף סכום',
+    unit: 'count',
+    type: 'count',
+    allowedValues: '>= 0',
+    missing: 'Never missing in a row',
+    source: 'Import checks (duplicates, invalid values, inconsistent data)',
+  },
+  {
+    variable: 'mapped_fixation_share',
+    files: [RECORDINGS, SPREADS],
+    label: 'Share of non-quarantined fixations that have a mapping result (on or off the reference image)',
+    labelHe: 'חלק הקיבועים שאינם בהסגר שיש להם תוצאת מיפוי (על תמונת הייחוס או מחוצה לה)',
+    unit: 'ratio',
+    type: 'continuous',
+    allowedValues: '0 to 1; descriptive, no cutoff is applied',
+    missing: 'No non-quarantined fixation',
+    source: '(fixation_rows - quarantined_rows - mapping_missing_count) / (fixation_rows - quarantined_rows)',
   },
   {
     variable: 'hypothesis',
@@ -1055,6 +1193,7 @@ export const DATA_DICTIONARY: readonly DictionaryEntry[] = [
     source: 'ReferenceImage.revision',
   },
   ...categoryEntries,
+  ...localOnlyEntries,
 ];
 
 export function buildDictionaryRows(): CsvCell[][] {
