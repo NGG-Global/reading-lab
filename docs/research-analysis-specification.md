@@ -385,6 +385,11 @@ eligibility stay independent of H3. No statistical test is run.
   before an explicit coordinate verification of each export folder. **Use on
   genuine research data waits for the validation in
   `docs/acceptance-phase18b.md`, part 3**, which has not been completed.
+- Storage: **Phase 18C** may keep copies of the source files in the study's private
+  Supabase Storage, by the project owner's decision of 23 December 2026. Definitions,
+  units, eligibility and exported files are unchanged, and opening a stored export runs
+  the same calculation as choosing it from the device. No statistical test, p-value or
+  conclusion about a hypothesis is computed: that is done in JASP.
 - The published site may never contain real research data or these exports.
 
 ## 8. Suggested order of later phases
@@ -392,7 +397,7 @@ eligibility stay independent of H3. No statistical test is run.
 1. Fixation import from Pupil Cloud, with AOI and reference image versions.
    Phase 13 builds a local, in-memory import of exported files with an explicit
    mapping; Phase 13B adds the native enrichment export by its documented
-   headers; a server-side import and storage are not built.
+   headers; Phase 18C stores the exported files. A server-side import is not built.
 2. Spread segmentation and approval per recording. The library of versioned
    reference images and the manual segmentation are done in Phase 12;
    approval, the timebase mapping and any use in metrics are not.

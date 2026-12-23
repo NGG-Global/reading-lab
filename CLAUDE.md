@@ -268,6 +268,22 @@ scientifically before `docs/acceptance-phase18b.md`, part 3, passes**. Read
 `docs/data-model.md` ("Local AOIs as the measurement source") and
 `docs/phase-18b-deployment.md` before changing it.
 
+Phase 18C adds **persistent storage of research files**: copies of book
+images, Pupil Cloud enrichment exports and raw recording exports (`fixations.csv`,
+`gaze.csv`) are kept in three private Supabase Storage buckets with a registry
+(migration 0015: `research_files`, `research_file_recordings`,
+`research_enrichments`), a "מרכז הקבצים" page (`#/files`) and a data
+availability section on every recording. Storing is always an explicit action and
+is refused until the category's switch in `studies` is turned on by hand in
+the SQL Editor (all off by default). Nothing in Pupil Cloud is read, changed or
+deleted by it; scene videos are not stored; no statistics and no backup version
+were added. It was developed on synthetic files, mocks and a local PostgreSQL
+with a stand-in for the `storage` schema: **this does not prove how Storage
+enforces its policies on the live project** (`docs/acceptance-phase18c.md`, part 2,
+must pass before real material is uploaded). Read
+`docs/research-file-storage.md` and `docs/phase-18c-deployment.md` before
+changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -328,7 +344,9 @@ src/
                   createSupabaseServices.ts, which main.tsx loads lazily;
                   PupilCloudGateway with EdgeFunctionPupilCloudGateway
                   (database), MockPupilCloudGateway (demo) and
-                  NotConfiguredPupilCloudGateway (sends nothing).
+                  NotConfiguredPupilCloudGateway (sends nothing);
+                  ResearchFileGateway with SupabaseResearchFileGateway
+                  (database) and InMemoryResearchFileGateway (demo).
   services/       Pure functions over models (summaries, sorting, demo data).
   hooks/          React hooks and the study-data context.
   components/     Reusable UI.
@@ -377,6 +395,12 @@ src/
                     (SyncPreviewDialog with participant, session and summary steps),
                     and the data diagnostic (`DataDiagnosticsCard`, Phase 18A).
     importExport/   Import wizard, CSV export and JSON backup cards.
+    files/          File center (Phase 18C): counters, filters, list, details,
+                    exports, raw export upload, demo files, and the upload
+                    queue shown by the shell.
+    ResearchFilesProvider.tsx  Registry of stored files, upload queue and
+                    downloads of the session (Phase 18C).
+    FileCenterFiltersProvider.tsx  File center filters, in memory only.
     tasks/          Task form dialog.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random,
@@ -404,6 +428,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase17.md`, `acceptance-phase18a.md`,
                   `phase-18a-findings.md`, `phase-18a-deployment.md`,
                   `acceptance-phase18b.md`, `phase-18b-deployment.md`,
+                  `research-file-storage.md`, `phase-18c-deployment.md`,
+                  `acceptance-phase18c.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -630,7 +656,7 @@ The rules below are binding.
   the database. Every save goes through `planRunSave` with the versions it
   started from; a differing version is a `conflict` and overwrites nothing.
   Never count a saved approval without recomputing its context and
-  configuration, never store the files, and never refresh a stored
+  configuration, never store the files in a run (Storage is separate, Phase 18C), and never refresh a stored
   fingerprint automatically.
 - **Visual AOI definitions (Phase 16)** (`models/aoi.ts`,
   `services/aoiGeometry.ts`, `aoiSets.ts`, `aoiEditor.ts`, `aoiView.ts`,
@@ -691,6 +717,22 @@ The rules below are binding.
   fingerprints of a local section cover the AOI version, the hashes, the
   verification and `LOCAL_CLASSIFICATION_ALGORITHM`; raise the algorithm
   version when the rule changes. `pupil_aoi` fingerprints must stay as they are.
+- **Stored research files (Phase 18C)** (`models/researchFile.ts`,
+  `services/researchFiles.ts`, `researchFileStore.ts`, `pupilStorage.ts`,
+  `fileCenter.ts`, `recordingAvailability.ts`). Supabase holds **copies**; Pupil
+  Cloud stays the source and is never touched. A file is identified by kind and
+  SHA-256 within the study; the bytes are kept unchanged at
+  `<study id>/<file id>`, and no original file, folder, recording or enrichment
+  name is saved. Order of a save: hash, reserve the row, upload without
+  `upsert`, confirm on the server. **Never overwrite an object, never use a
+  downloaded file whose hash differs (`downloadVerified`), and never count a
+  reserved row as stored.** A replacement is a new version of the same kind; the
+  previous one stays. A file with any recording the study does not hold is
+  refused whole. A replaced export's approvals are `outdated`
+  (`replacedGroupShas`); stored decisions are not changed. The registry is not
+  part of `StudyDataset` or the backup, and a failure to read it never blocks
+  the study. Availability has ten separate items and six statuses; what a role may
+  not see is `unknown` and "–", never missing or 0.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -833,7 +875,8 @@ The rules below are binding.
 - Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
   The selected participant is component state. Neither appears in the URL.
 - Recordings are edited as references and statuses. Do not add any upload of
-  video files. The recording drawer edits the quality review status and
+  video files (Phase 18C stores no video; it needs its own decision, migration
+  and capacity review). The recording drawer edits the quality review status and
   quality flags (`buildQualityReviewChanges`); mapping and AOI annotation are
   edited in the participant card. The drawer and the queue classify a
   recording with `RecordingClassificationForm` (`buildClassificationChanges`:
@@ -875,14 +918,24 @@ The rules below are binding.
   confirmed or verified video of the clip shown. The folder lives in
   `SceneVideoBatchProvider` and is forgotten on removal, sign-out, session
   expiry, study switch and reload.
+- **Storing files is explicit (Phase 18C, revises the three rules below).**
+  "In memory only" describes a visit without storage. With the category's
+  switch on and `canStore` (researcher or administrator of an open study), the user
+  may choose which files to keep; nothing is uploaded by choosing or opening a
+  file. Stored book images load by themselves when an edition, the AOI editor or
+  the spread timeline opens; stored exports are opened on request and go through
+  the same readers as a file from the device. Files are uploaded only through
+  `useResearchFiles()`. Archiving is for administrators and deletes nothing;
+  the application has no delete and no download of a stored file to the device.
+  Videos, `info.json`, ZIP archives and unselected files are never stored.
 - **Reference images in memory only (Phase 12).** The image-set picker reads
   a folder or a ZIP file in the browser (`readImageSet`, `stimulusImport.ts`):
   `index.csv` is validated, `Preview.jpg` and unlisted files are never read,
   archive expansion is capped, unsafe paths, duplicate orders and invalid
   images reject the whole set. The images are kept by
   `ReferenceImageStoreProvider` (keyed by hash, shown as `data:` URLs) and are
-  gone on reload; nothing about them except the metadata and hash is saved.
-  Never upload, cache or persist them, and never commit book scans.
+  gone on reload unless a copy was stored explicitly (Phase 18C). Never cache
+  or persist them in the browser, and never commit book scans.
 - **Gaze files in memory only (Phase 13).** `GazeImportProvider` holds the
   files, the mapping and the section reviews; nothing about them is saved to
   the study, the backup or browser storage, and nothing is sent. The file name
@@ -906,6 +959,7 @@ The rules below are binding.
   with `canExport` (demo) and imported only with `canEdit`, as a new unsaved
   version of the same image hash and dimensions.
 - The file inputs are on the import/export page (CSV and JSON backup), the
+  file center (raw recording exports), the single-image picker of an edition, the
   video and export-folder pickers of the classification queue, the image-set
   picker of the stimulus library, the AOI JSON picker of the AOI editor and
   the gaze-file and native-export pickers (files, ZIP, folder) of the
@@ -922,7 +976,8 @@ The rules below are binding.
 Rules and assumptions are in `docs/data-model.md` ("Import, export and
 backup"). The points below are binding.
 
-- **Files stay local.** Files are read with `utils/files.ts` and written with
+- **Files stay local.** (Import, export and backup files; stored research files
+  are described under "Editing".) Files are read with `utils/files.ts` and written with
   `utils/download.ts` (an in-memory `Blob`). No file is uploaded or stored in
   the browser. In the database workspace, only the validated, allowlisted
   records and completions of the preview are saved to the study, after a second
@@ -1095,6 +1150,13 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
 - **No names or contact details** of participants or team members in any table;
   no scoring rules; `NULL` for unknown values; observed data is not rejected for
   deviating from the protocol.
+- **Storage (migration 0015).** Private buckets only; policies on
+  `storage.objects` are `select` and `insert` for `authenticated` and ask the
+  registry (`private.can_read_research_object`,
+  `can_upload_research_object`); there is no update or delete policy, no public
+  URL and no signed URL. Viewers read book images only. The three switches are
+  refused through the API (`private.guard_study`); never add code that turns
+  one on. Never delete rows of `storage.objects` with SQL.
 - **Every rule change needs a test** in `supabase/tests/rls-tests.sql`, run with
   `npm run test:db`. Tests use synthetic fixtures and roll back.
 - The frontend reaches Supabase only through `createSupabaseServices` with the
@@ -1188,7 +1250,7 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/stimuli`,
-`#/tasks`, `#/import-export`, `#/analysis`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
@@ -1256,8 +1318,10 @@ explicit decision by the research team, not a code change alone.
 6. **No external services.** No analytics, no telemetry, no external AI services,
    no font or script CDNs, no uploading of user files (files chosen for import
    are read in the browser's memory and never leave it; so is a video or an
-   export folder selected for classification, an image set chosen for the stimulus library and the
-   gaze files chosen on the analysis page). The production build
+   export folder selected for classification). Revised by the project owner on
+   23 December 2026 for Phase 18C: book images and Pupil Cloud exports may be
+   uploaded, by an explicit action, to the study's private Supabase Storage as
+   copies; nowhere else. The production build
    carries a Content-Security-Policy (`vite.config.ts`) that restricts every
    request to the site's own origin and, in a configured build, the configured
    Supabase project origin. `scripts/validate-dist.mjs` blocks publication of
@@ -1708,6 +1772,18 @@ or analysis exports.
   archived study and a conflict in `localMeasurementPage.test.tsx`; the demo
   export without AOI files in `demoLocalMeasurement.test.ts`; migration 0014 in
   `rls-tests.sql` (1800–1852).
+- Stored research files (Phase 18C): the order of a save, duplicates, races,
+  interruption, quota, verification and recovery in `researchFileStore.test.ts`;
+  the live gateway against recorded requests in `supabaseResearchFiles.test.ts`;
+  choosing and matching files, unknown recordings, replacement and reopening in
+  `pupilStorage.test.ts`; images after a new sign-in in `stimuliPage.test.tsx`;
+  a saved run reopened from stored files, and a replaced export, in
+  `localMeasurementPage.test.tsx`; availability and the file center's rows in
+  `recordingAvailability.test.ts`; the page, roles, isolation, archived studies
+  and retry in `filesPage.test.tsx`; migration 0015 in `rls-tests.sql`
+  (1900–1979). `renderDatabaseApp` takes `researchFiles` (one
+  `ResearchFileMemory` per study). None of these proves live Storage
+  behaviour.
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -1776,6 +1852,7 @@ branch for review. Nothing is merged automatically.
 | 17    | Data entry: withdrawal only, one experiment per child, experiment date from the recording, book order as a sequence (no migration) | In review |
 | 18A   | Eye tracking pipeline audit, administrator data diagnostic (Edge Function), local classification of exports without Pupil AOIs (display only, no migration) | In review |
 | 18B   | Local AOIs as a selectable measurement source, coordinate verification, fixation inspection, migration 0014, backup version 10 | In review |
+| 18C   | Research file storage: private buckets, registry, persistent book images and exports, file center, recording availability, migration 0015 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1861,8 +1938,11 @@ instructed merging Phase 18B into `main`; it was merged and published the same
 day. The individual results of the verification queries and of `rls-tests.sql`
 on the project were not reported, and the manual acceptance checklist of Phase
 18B, including the coordinate validation on a genuine export (part 3), has not
-been reported as completed. The current
-`rls-tests.sql` assumes all fourteen migrations.
+been reported as completed. Phase 18C added migration 0015 and three private
+buckets, not yet run on the Supabase project (`docs/phase-18c-deployment.md`;
+acceptance checklist `docs/acceptance-phase18c.md`). A build of Phase 18C loads
+the study without 0015 and shows storage as not set up; an older build keeps
+working after it. The current `rls-tests.sql` assumes all fifteen migrations.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -1894,6 +1974,12 @@ remain the responsibility of the research team. Accordingly:
   development and tests on synthetic data and mocked responses only (see
   "Developing without real data" below); manual deployment of SQL and Edge
   Functions.
+
+**Research files (23 December 2026).** The project owner authorised storing research
+materials in the existing Supabase project, on condition that they are copies and that
+nothing is deleted from Pupil Cloud. The storage switches stay off until the team
+turns them on by hand after the live access checks. Upgrading a subscription and
+storing scene videos need separate decisions.
 
 Merging a phase into `main` still requires an explicit instruction. A
 configured build of Phase 10A may be published only after migration 0007 has
@@ -2021,6 +2107,11 @@ These were decided provisionally in Phase 1 and should be confirmed:
   quadrants as the minimum, `ignore` and `outside_all_aois` outside the
   denominator, separation of roles, and whether a low mapped share should block
   (see `docs/data-model.md`, open question 40).
+- Stored research files (Phase 18C): retention and withdrawal, viewers seeing
+  book pages, storing `gaze.csv`, refusing a whole file for one unknown recording,
+  invalidation by a replaced export, downloads to the device, the meaning of
+  "ready for export", capacity and video (see `docs/data-model.md`, open
+  question 41).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).
