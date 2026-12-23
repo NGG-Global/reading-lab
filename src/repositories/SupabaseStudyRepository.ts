@@ -91,7 +91,7 @@ interface RowCache {
  * מהמזהה האחרון שנקרא. כך הקריאה אינה נקטעת בשקט בגבול השורות של השרת, ואינה
  * מכפילה שורות כשנוספות רשומות בזמן הקריאה.
  */
-async function fetchAllRows(table: string, query: PageQuery): Promise<unknown[]> {
+export async function fetchAllRows(table: string, query: PageQuery): Promise<unknown[]> {
   const rows: unknown[] = [];
   let afterId: string | null = null;
   for (;;) {

@@ -1,0 +1,58 @@
+import type {
+  NewResearchEnrichment,
+  NewResearchFile,
+  ResearchEnrichment,
+  ResearchFile,
+  ResearchFileFailure,
+  ResearchFilePatch,
+  ResearchFileSnapshot,
+} from '../models';
+
+/** פעולה שנכשלה במאגר הקבצים. ההודעה היא הקוד בלבד; הודעת השרת אינה נשמרת ואינה מוצגת. */
+export class ResearchFileError extends Error {
+  readonly reason: ResearchFileFailure;
+
+  constructor(reason: ResearchFileFailure) {
+    super(reason);
+    this.name = 'ResearchFileError';
+    this.reason = reason;
+  }
+}
+
+export function toResearchFileFailure(error: unknown): ResearchFileFailure {
+  if (error instanceof ResearchFileError) return error.reason;
+  if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
+  if (error instanceof TypeError) return 'network';
+  return 'failed';
+}
+
+export interface TransferOptions {
+  signal?: AbortSignal | undefined;
+  /** מספר הבתים שנשלחו עד כה. */
+  onProgress?: ((sentBytes: number) => void) | undefined;
+}
+
+/**
+ * הגישה למאגר הקבצים של מחקר אחד: המרשם (מיגרציה 0015) והקבצים שבמאגר הפרטי.
+ *
+ * - `shared` – Supabase Storage, עם ההתחברות של המשתמש/ת. `memory` – הדגמה: הקבצים
+ *   נשארים בזיכרון הדפדפן ונעלמים בטעינה מחדש; דבר אינו נשלח.
+ * - קובץ נרשם (`reserve`), מועלה (`upload`) ומאושר (`update`): רק המסד קובע שהקובץ
+ *   נשמר. אין החלפה של קובץ קיים ואין מחיקה. סדר הפעולות נמצא ב-`services/researchFileStore.ts`.
+ */
+export interface ResearchFileGateway {
+  readonly storage: 'shared' | 'memory';
+  load(): Promise<ResearchFileSnapshot>;
+  /** רושם קובץ לפני ההעלאה ומחזיר את המזהה שלו. */
+  reserve(file: NewResearchFile): Promise<string>;
+  /** מעלה את הבתים למיקום של רשומה שנרשמה. מיקום שכבר יש בו קובץ – `already_uploaded`. */
+  upload(file: Pick<ResearchFile, 'id' | 'kind' | 'mimeType'>, bytes: Uint8Array, options?: TransferOptions): Promise<void>;
+  /** הבתים כפי שהם במאגר. בדיקת הגיבוב היא באחריות הקורא/ת. */
+  download(file: Pick<ResearchFile, 'id' | 'kind'>, options?: { signal?: AbortSignal | undefined }): Promise<Uint8Array>;
+  update(file: ResearchFile, patch: ResearchFilePatch): Promise<void>;
+  createEnrichment(enrichment: NewResearchEnrichment): Promise<string>;
+  updateEnrichment(
+    enrichment: ResearchEnrichment,
+    patch: { fileSha256s?: readonly string[]; archived?: boolean },
+  ): Promise<void>;
+}

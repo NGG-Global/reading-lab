@@ -5,13 +5,16 @@ import { ConfigurationErrorScreen } from './components/auth/ConfigurationErrorSc
 import { StartupErrorScreen } from './components/auth/StartupErrorScreen';
 import type { Workspace } from './hooks/workspaceContext';
 import {
+  createDemoResearchFileGateway,
   MockPupilCloudGateway,
   type DatabaseServices,
   type PupilCloudGateway,
+  type ResearchFileGateway,
   type SessionScopedStudyRepository,
   type StudyRepository,
   type SyntheticListingBuilder,
 } from './repositories';
+import type { AuthorizedStudy } from './models';
 import { ResearchApp } from './ResearchApp';
 import type { SupabaseConfigProblem } from './utils/supabaseConfig';
 
@@ -83,6 +86,39 @@ function databasePupilCloud(
   return gateway;
 }
 
+const demoFileGateways = new WeakMap<StudyRepository, ResearchFileGateway>();
+const databaseFileGateways = new WeakMap<StudyRepository, ResearchFileGateway>();
+
+/**
+ * מאגר הקבצים (שלב 18C) נבחר כאן בלבד: בהדגמה – בזיכרון הדפדפן, בלי שום שליחה; במסד
+ * הנתונים – המאגר הפרטי של המחקר המורשה.
+ */
+function demoResearchFiles(repository: StudyRepository): ResearchFileGateway {
+  let gateway = demoFileGateways.get(repository);
+  if (!gateway) {
+    gateway = createDemoResearchFileGateway();
+    demoFileGateways.set(repository, gateway);
+  }
+  return gateway;
+}
+
+function databaseResearchFiles(
+  services: DatabaseServices,
+  repository: StudyRepository,
+  study: AuthorizedStudy,
+): ResearchFileGateway {
+  let gateway = databaseFileGateways.get(repository);
+  if (!gateway) {
+    gateway = services.createResearchFileGateway({
+      studyId: study.studyId,
+      membershipId: study.membershipId,
+      role: study.role,
+    });
+    databaseFileGateways.set(repository, gateway);
+  }
+  return gateway;
+}
+
 /** עץ האפליקציה, ללא ה-Router – כדי שבדיקות יוכלו לעטוף אותו ב-MemoryRouter. */
 export function App({ mode }: AppProps) {
   switch (mode.kind) {
@@ -92,6 +128,7 @@ export function App({ mode }: AppProps) {
           repository={mode.repository}
           workspace={DEMO_ONLY_WORKSPACE}
           pupilCloud={demoPupilCloud(mode.repository)}
+          researchFiles={demoResearchFiles(mode.repository)}
         />
       );
     case 'configuration_error':
@@ -113,6 +150,11 @@ export function App({ mode }: AppProps) {
                   workspace.kind === 'database'
                     ? databasePupilCloud(services, repository, workspace.study.studyId)
                     : demoPupilCloud(repository)
+                }
+                researchFiles={
+                  workspace.kind === 'database'
+                    ? databaseResearchFiles(services, repository, workspace.study)
+                    : demoResearchFiles(repository)
                 }
               />
             )}

@@ -51,14 +51,19 @@ const TABLES = [
   'aoi_sets',
   'analysis_coordinate_verifications',
   'analysis_section_review_history',
+  'research_files',
+  'research_file_recordings',
+  'research_enrichments',
 ];
+
+const allCodeOf = (list) => list.map(({ sql }) => code(sql)).join('\n');
 
 describe('supabase/setup.sql', () => {
   it('is the generated combination of the migrations', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the fourteen migrations in order, in a single transaction', () => {
+  it('contains the fifteen migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -74,6 +79,7 @@ describe('supabase/setup.sql', () => {
       '0012_persistent_analysis_and_controlled_exports.sql',
       '0013_aoi_geometry.sql',
       '0014_local_aoi_measurement_source.sql',
+      '0015_research_file_storage.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -93,7 +99,7 @@ describe('supabase/setup.sql', () => {
 describe('database security rules', () => {
   const allCode = code(setupSql);
 
-  it('creates the requested tables, including the H3 decisions, the stimulus library, the analysis runs and the AOI sets', () => {
+  it('creates the requested tables, including the H3 decisions, the stimulus library, the analysis runs, the AOI sets and the research files', () => {
     const created = [...allCode.matchAll(/create table public\.(\w+)/g)].map((match) => match[1]);
     expect(created.sort()).toEqual([...TABLES].sort());
   });
@@ -124,7 +130,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function; 0007 to 0014 redefine it (same name and signature).
+    // 0004 creates the function; 0007 to 0015 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];
@@ -159,7 +165,7 @@ describe('database security rules', () => {
   });
 
   it('writes policies for the authenticated role only, with USING and WITH CHECK', () => {
-    const policies = [...allCode.matchAll(/create policy (\w+) on public\.\w+\s+for (\w+) to ([\w, ]+?)\s+(using|with check)([\s\S]*?);/g)];
+    const policies = [...allCode.matchAll(/create policy (\w+) on (?:public\.\w+|storage\.objects)\s+for (\w+) to ([\w, ]+?)\s+(using|with check)([\s\S]*?);/g)];
     expect(policies.length).toBeGreaterThanOrEqual(25);
     for (const [statement, name, command, roles] of policies) {
       expect(roles.trim(), name).toBe('authenticated');
@@ -257,6 +263,46 @@ describe('database security rules', () => {
     );
     expect(columns).toContain('aoi_geometry_sha256');
     const forbidden = /(^|_)(file_?name|path|url|uri|folder|note|notes|comment|title|label|x|y|coordinates)(_|$)/;
+    expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
+  });
+});
+
+describe('research file storage (0015)', () => {
+  const migration = migrations.find((entry) => entry.name.startsWith('0015_'));
+  const sql = code(migration?.sql ?? '');
+
+  it('creates private buckets only, and none for videos', () => {
+    const buckets = [...sql.matchAll(/^\s+\('(study-[a-z-]+)', '\1', (true|false), (\d+),/gm)];
+    expect(buckets.map(([, name, isPublic]) => [name, isPublic])).toEqual([
+      ['study-stimuli', 'false'],
+      ['study-enrichments', 'false'],
+      ['study-eye-tracking', 'false'],
+    ]);
+    expect(sql).toMatch(/on conflict \(id\) do update set\s+public = false,/);
+    expect(allCodeOf(migrations)).not.toMatch(/video\//);
+    expect(allCodeOf(migrations)).not.toMatch(/\bpublic = true\b/);
+  });
+
+  it('lets an object be read and written once, never changed or deleted', () => {
+    const policies = [...sql.matchAll(/create policy (\w+) on storage\.objects\s+for (\w+)/g)].map((match) => match[2]);
+    expect(policies.sort()).toEqual(['insert', 'select']);
+    // Nothing touches the records of Storage directly.
+    expect(sql).not.toMatch(/(delete from|update|insert into) storage\.objects/);
+  });
+
+  it('keeps every storage switch off by default and out of reach of the API', () => {
+    for (const name of ['stimulus', 'enrichment', 'eye_tracking']) {
+      expect(sql).toContain(`add column ${name}_storage_enabled boolean not null default false`);
+      expect(allCodeOf(migrations)).not.toMatch(new RegExp(`${name}_storage_enabled\\s*(=|:=)\\s*true`));
+    }
+    expect(sql).toContain('the storage switches of a study cannot be changed through the API');
+  });
+
+  it('builds an opaque path and keeps no file name or label in the registry', () => {
+    expect(sql).toContain("check (object_path = study_id::text || '/' || id::text)");
+    const columns = [...sql.matchAll(/^\s{2}(\w+) (uuid|text|text\[\]|bigint|integer|timestamptz)/gm)].map((match) => match[1]);
+    expect(columns).toContain('sha256');
+    const forbidden = /(^|_)(file_?name|url|uri|folder|note|notes|comment|title|label|code)(_|$)/;
     expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
   });
 });

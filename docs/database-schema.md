@@ -114,6 +114,7 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0012_persistent_analysis_and_controlled_exports.sql` | `studies.analysis_exports_enabled`; the eight `analysis_*` tables with their RLS policies, grants, guards and audit; `save_study_changes` with the eight entities |
 | `supabase/migrations/0013_aoi_geometry.sql` | `aoi_sets` (versioned AOI geometry of a reference image revision) with its RLS policies, grants, guard, succession check and audit; `save_study_changes` with the `aoi_set` entity |
 | `supabase/migrations/0014_local_aoi_measurement_source.sql` | `analysis_runs.measurement_source`; `analysis_coordinate_verifications` and `analysis_section_review_history` with their RLS policies, grants, guards and audit; local provenance of `analysis_section_reviews`; `save_study_changes` with the new entity and columns |
+| `supabase/migrations/0015_research_file_storage.sql` | Three private Storage buckets; `research_files`, `research_file_recordings` and `research_enrichments` with their RLS policies, grants, guards and audit; read and insert policies on `storage.objects`; three storage switches on `studies`; `save_study_changes` with the new entities |
 | `supabase/setup.sql` | The fourteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
@@ -128,7 +129,8 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 0010; one that ran 0001–0008 needs 0009 and 0010; one that ran 0001–0009 needs
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
-needs 0013 and 0014; one that ran 0001–0013 needs only 0014.
+needs 0013 to 0015; one that ran 0001–0013 needs 0014 and 0015, and one that ran
+0001–0014 needs only 0015.
 
 ## Entity-relationship diagram
 
@@ -370,6 +372,16 @@ The previous state of a section decision, written by a trigger before the
 decision is replaced or withdrawn. Read only for members; no API role can write
 to it.
 
+### 27–29. Research files (migration 0015)
+
+| Table | Content |
+| ----- | ------- |
+| `research_files` | Registry of the private copies: kind, bucket and path (set by the database), SHA-256, size, MIME type, source, version, replaced file, reference image, mapper, counts, upload, validation and processing status, uploader, times |
+| `research_file_recordings` | The recordings whose data a file holds; stated at the reservation and never changed |
+| `research_enrichments` | A stored enrichment export: group identifier, the hashes it is computed from, the hashes of the stored files, version and replaced export |
+
+No original file, folder, recording or enrichment name is stored.
+
 ## Cross-study integrity
 
 Every study-owned table has `study_id`, and every relationship between such
@@ -425,7 +437,7 @@ a viewer in another.
    `SELECT`, and `INSERT`/`UPDATE` where the role model needs them. No role has
    `DELETE` or `TRUNCATE` through the API, and nobody has a write privilege on
    `audit_log`.
-2. **Row Level Security** is enabled on every table (twenty-seven after 0014). Every policy is
+2. **Row Level Security** is enabled on every table (thirty after 0015). Every policy is
    written for the `authenticated` role, and every policy requires an **active
    membership** of the study that owns the row. Update policies carry both
    `USING` and `WITH CHECK`; insert policies carry `WITH CHECK`. There is no
@@ -952,6 +964,31 @@ create unique index recordings_pupil_cloud_recording_unique
   verification queries and of the tests there were not reported
   ([`phase-18b-deployment.md`](phase-18b-deployment.md)). A configured Phase 18B frontend cannot load the study before 0014 has run.
 - Tests: `rls-tests.sql` 1800–1852.
+
+## Research file storage (migration 0015)
+
+Full description: [`research-file-storage.md`](research-file-storage.md).
+
+- **Buckets** `study-stimuli`, `study-enrichments` and `study-eye-tracking` are
+  private, with a 50,000,000-byte limit and a list of MIME types each. The path is
+  `<study id>/<file id>`.
+- **`storage.objects` policies** (`reading_lab_research_objects_select`,
+  `_insert`) look the object up in `research_files`. There is no update or delete
+  policy: no API role overwrites or deletes an object.
+- **Confirmation** (`reserved` → `stored`) checks that the object exists
+  (`RLF01`) with the registered size (`RLF02`). The hash is checked by the
+  application on download, not by the database.
+- **Reading:** administrators and researchers read everything, also in an archived
+  study; viewers read rows and objects of book reference images only.
+- **Switches** `stimulus_storage_enabled`, `enrichment_storage_enabled` and
+  `eye_tracking_storage_enabled` are off by default and refused through the API
+  (`private.guard_study`).
+- One active copy per study, kind and hash; a copy found `invalid` does not block
+  storing the content again. A file or export is replaced by one other at most.
+- **Deployment:** not run on the Supabase project. The local tests use a
+  stand-in for the `storage` schema (`supabase/tests/local/supabase-shim.sql`);
+  the behaviour of the live policies is checked by hand
+  (`acceptance-phase18c.md`).
 
 ## Mapping to the TypeScript model
 

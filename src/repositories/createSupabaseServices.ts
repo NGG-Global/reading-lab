@@ -8,6 +8,8 @@ import {
 } from './EdgeFunctionPupilCloudGateway';
 import type { EdgeFunctionResponse } from './pupilConnectionResponse';
 import { SupabaseAuthRepository } from './SupabaseAuthRepository';
+import { createObjectUploader } from './storageUpload';
+import { SupabaseResearchFileGateway } from './SupabaseResearchFileGateway';
 import { SupabaseStudyRepository } from './SupabaseStudyRepository';
 
 /**
@@ -76,5 +78,14 @@ export function createSupabaseServices(config: SupabaseConfig): DatabaseServices
     // Pupil Cloud דרך Edge Function בלבד; הדפדפן אינו פונה ל-Pupil Cloud ואינו מחזיק אסימון.
     createPupilCloudGateway: (studyId) =>
       new EdgeFunctionPupilCloudGateway(edgeFunctionInvoker(client), studyId),
+    createResearchFileGateway: (scope) =>
+      new SupabaseResearchFileGateway(
+        client,
+        scope,
+        createObjectUploader(config, async () => {
+          const { data } = await client.auth.getSession();
+          return data.session?.access_token ?? null;
+        }),
+      ),
   };
 }

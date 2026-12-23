@@ -18,13 +18,17 @@ import type {
 } from '../models';
 import {
   AccessError,
+  InMemoryResearchFileGateway,
   InMemoryStudyRepository,
   NotConfiguredPupilCloudGateway,
+  ResearchFileMemory,
   WriteError,
   type AccessLostReason,
   type AuthRepository,
   type DatabaseServices,
+  type MemoryActor,
   type PupilCloudGateway,
+  type ResearchFileGateway,
   type SessionScopedStudyRepository,
   type SignInResult,
   type StudyAccessScope,
@@ -546,6 +550,13 @@ interface RenderDatabaseAppOptions {
    * מוגדר ואינו שולח בקשות.
    */
   pupilCloud?: PupilCloudGateway | ((studyId: string) => PupilCloudGateway);
+  /**
+   * קובצי המחקר של כל מחקר (שלב 18C). העברת אותה מפה לשתי הפעלות מדמה טעינה מחדש או שני
+   * חוקרים. ברירת המחדל: המתגים כבויים, כמו במסד.
+   */
+  researchFiles?: Map<string, ResearchFileMemory>;
+  /** מחליף את שער הקבצים, למשל לשער שנכשל. */
+  researchFileGateway?: (memory: ResearchFileMemory, actor: () => MemoryActor) => ResearchFileGateway;
 }
 
 /** מרנדר את האפליקציה במצב מסד נתונים, מעל מאגרים מדומים. */
@@ -556,6 +567,8 @@ export function renderDatabaseApp({
   databases = new Map<string, FakeDatabase>(),
   prepareRepository,
   pupilCloud = new NotConfiguredPupilCloudGateway(),
+  researchFiles = new Map<string, ResearchFileMemory>(),
+  researchFileGateway = (memory, actor) => new InMemoryResearchFileGateway(memory, actor, { storage: 'shared' }),
 }: RenderDatabaseAppOptions = {}) {
   const repositories: FakeStudyRepository[] = [];
   const databaseOf = (studyId: string) => {
@@ -585,6 +598,18 @@ export function renderDatabaseApp({
     createStudyRepository,
     createPupilCloudGateway: (studyId) =>
       typeof pupilCloud === 'function' ? pupilCloud(studyId) : pupilCloud,
+    createResearchFileGateway: (scope) => {
+      let memory = researchFiles.get(scope.studyId);
+      if (!memory) {
+        memory = new ResearchFileMemory({ stimuli: false, enrichments: false, eye_tracking: false });
+        researchFiles.set(scope.studyId, memory);
+      }
+      return researchFileGateway(memory, () => ({
+        role: scope.role,
+        memberCode: auth.memberships.find((member) => member.id === scope.membershipId)?.researcherCode ?? null,
+        isArchivedStudy: auth.studies.find((study) => study.id === scope.studyId)?.isArchived ?? false,
+      }));
+    },
   };
   const user = userEvent.setup();
   const view = render(
@@ -611,5 +636,6 @@ export function renderDatabaseApp({
     createStudyRepository,
     databases,
     databaseOf,
+    researchFiles,
   };
 }

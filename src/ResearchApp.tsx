@@ -6,6 +6,7 @@ import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvi
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
+import { ResearchFilesProvider } from './components/ResearchFilesProvider';
 import { SceneVideoBatchProvider } from './components/SceneVideoBatchProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
 import { PupilCloudContext } from './hooks/pupilCloudContext';
@@ -15,7 +16,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { ParticipantsPage } from './pages/ParticipantsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TasksPage } from './pages/TasksPage';
-import type { PupilCloudGateway, StudyRepository } from './repositories';
+import type { PupilCloudGateway, ResearchFileGateway, StudyRepository } from './repositories';
 
 // עמוד הייבוא והייצוא נטען בנפרד, כדי שספריות קריאת הקבצים והבדיקה שלהם לא יכבידו
 // על הטעינה הראשונית. הקוד נטען מאותו מקור של האתר בלבד.
@@ -47,19 +48,22 @@ interface ResearchAppProps {
   workspace: Workspace;
   /** השער ל-Pupil Cloud: מדומה בהדגמה בלבד; במסד הנתונים – השירות בצד השרת. */
   pupilCloud: PupilCloudGateway;
+  /** מאגר קובצי המחקר: בזיכרון בהדגמה; במסד הנתונים – האחסון הפרטי של המחקר. */
+  researchFiles: ResearchFileGateway;
 }
 
 /**
  * ממשק המחקר: מעטפת, עמודים ומצב הנתונים. כל המצב שבזיכרון (נתונים, ביטול, סינונים)
  * שייך לרכיב זה ונמחק כשהוא מוסר – למשל ביציאה מהמערכת.
  */
-export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppProps) {
+export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }: ResearchAppProps) {
   return (
     <WorkspaceContext value={workspace}>
       <PupilCloudContext value={pupilCloud}>
       <StudyDataProvider repository={repository}>
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
+            <ResearchFilesProvider gateway={researchFiles}>
             <ReferenceImageStoreProvider>
               <SceneVideoBatchProvider>
               <GazeImportProvider>
@@ -115,6 +119,7 @@ export function ResearchApp({ repository, workspace, pupilCloud }: ResearchAppPr
               </GazeImportProvider>
               </SceneVideoBatchProvider>
             </ReferenceImageStoreProvider>
+            </ResearchFilesProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>
       </StudyDataProvider>
