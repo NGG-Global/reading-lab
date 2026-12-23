@@ -10,7 +10,7 @@ import {
 } from '../hooks/researchFilesContext';
 import { useReportUnsaved } from '../hooks/useReportUnsaved';
 import { useCanEdit } from '../hooks/useWorkspace';
-import type { NewResearchEnrichment, ResearchFile, ResearchFileFailure, ResearchFileSnapshot } from '../models';
+import type { NewResearchAcquisition, NewResearchEnrichment, ResearchFile, ResearchFileFailure, ResearchFileSnapshot } from '../models';
 import { ResearchFileError, toResearchFileFailure, type ResearchFileGateway } from '../repositories';
 import { downloadVerified, reconcileReservedFile, storeResearchFile } from '../services/researchFileStore';
 
@@ -84,12 +84,12 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
   }, []);
 
   const runJob = useCallback(
-    async (id: string): Promise<'stored' | 'already_stored' | 'failed'> => {
+    async (id: string): Promise<'stored' | 'already_stored' | { failure: ResearchFileFailure }> => {
       const entry = entries.current.get(id);
-      if (entry === undefined) return 'failed';
+      if (entry === undefined) return { failure: 'cancelled' };
       if (entry.controller.signal.aborted) {
         patchJob(id, { status: 'cancelled', failure: 'cancelled' });
-        return 'failed';
+        return { failure: 'cancelled' };
       }
       patchJob(id, { status: 'uploading', sentBytes: 0, failure: null });
       let snapshot = snapshotRef.current;
@@ -108,7 +108,7 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
             });
       if (!outcome.ok) {
         patchJob(id, { status: outcome.reason === 'cancelled' ? 'cancelled' : 'failed', failure: outcome.reason });
-        return 'failed';
+        return { failure: outcome.reason };
       }
       patchJob(id, {
         status: 'done',
@@ -143,12 +143,16 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
   );
 
   const upload = useCallback(
-    (items: readonly UploadItem[], record?: () => Promise<void>): Promise<UploadBatchResult> => {
+    (items: readonly UploadItem[], record?: () => Promise<void>, signal?: AbortSignal): Promise<UploadBatchResult> => {
       const batch: Batch = { record: record ?? null, pending: new Set(), recordFailure: null };
       const jobs = items.map((item): UploadJob => {
         counter.current += 1;
         const id = `upload-${String(counter.current)}`;
-        entries.current.set(id, { item, batch, controller: new AbortController() });
+        const controller = new AbortController();
+        entries.current.set(id, { item, batch, controller });
+        signal?.addEventListener('abort', () => {
+          controller.abort();
+        });
         batch.pending.add(id);
         return {
           id,
@@ -163,12 +167,15 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
       });
       setUploads((current) => [...current, ...jobs]);
       return enqueue(async () => {
-        const result: UploadBatchResult = { stored: 0, alreadyStored: 0, failed: 0, recordFailure: null };
+        const result: UploadBatchResult = { stored: 0, alreadyStored: 0, failed: 0, failure: null, recordFailure: null };
         for (const job of jobs) {
           const outcome = await runJob(job.id);
           if (outcome === 'stored') result.stored += 1;
           else if (outcome === 'already_stored') result.alreadyStored += 1;
-          else result.failed += 1;
+          else {
+            result.failed += 1;
+            result.failure ??= outcome.failure;
+          }
         }
         await refresh();
         result.recordFailure = batch.recordFailure;
@@ -229,6 +236,13 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
     [gateway, refresh],
   );
 
+  const recordAcquisition = useCallback(
+    async (acquisition: NewResearchAcquisition) => {
+      await gateway.recordAcquisition(acquisition);
+    },
+    [gateway],
+  );
+
   const createEnrichment = useCallback(
     async (enrichment: NewResearchEnrichment) => {
       await gateway.createEnrichment(enrichment);
@@ -279,6 +293,7 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
       retryUpload,
       clearFinishedUploads,
       download,
+      recordAcquisition,
       createEnrichment,
       addEnrichmentFiles,
       archiveFile: (file, archived) => act(() => gateway.update(file, { archived })),
@@ -305,6 +320,7 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
       retryUpload,
       clearFinishedUploads,
       download,
+      recordAcquisition,
       createEnrichment,
       addEnrichmentFiles,
       act,

@@ -90,7 +90,7 @@ describe('the file centre in the database workspace', () => {
     const view = await openAs('admin', memory);
     const card = await screen.findByRole('region', { name: 'הוספת נתוני מעקב גולמיים' });
     const picker = () => within(card).getByLabelText('בחירת קובצי CSV');
-    await view.user.upload(picker(), [asFile(gazeCsv('1')), asFile('x', 'events.csv')]);
+    await view.user.upload(picker(), [asFile(gazeCsv('1')), asFile('x', 'notes.csv')]);
     expect(await within(card).findByText('זוהו קובץ אחד. קבצים אחרים שלא נקראו: 1.')).toBeInTheDocument();
     const save = () => within(card).getByRole('button', { name: /^שמירת הקבצים שסומנו/ });
     expect(save()).toBeDisabled();

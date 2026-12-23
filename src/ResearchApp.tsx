@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
 import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
+import { DataAcquisitionProvider } from './components/DataAcquisitionProvider';
 import { FileCenterFiltersProvider } from './components/FileCenterFiltersProvider';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
@@ -66,6 +67,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
             <ResearchFilesProvider gateway={researchFiles}>
+            <DataAcquisitionProvider>
             <FileCenterFiltersProvider>
             <ReferenceImageStoreProvider>
               <SceneVideoBatchProvider>
@@ -131,6 +133,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
               </SceneVideoBatchProvider>
             </ReferenceImageStoreProvider>
             </FileCenterFiltersProvider>
+            </DataAcquisitionProvider>
             </ResearchFilesProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>

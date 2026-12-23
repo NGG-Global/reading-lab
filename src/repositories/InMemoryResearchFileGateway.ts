@@ -1,6 +1,8 @@
 import type {
+  NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
+  ResearchAcquisition,
   ResearchEnrichment,
   ResearchFile,
   ResearchFileCategory,
@@ -9,12 +11,13 @@ import type {
   ResearchFileSnapshot,
   StudyRole,
 } from '../models';
+import { isRecordingDataKind } from '../utils/researchFileKinds';
 import { ResearchFileError, type ResearchFileGateway, type TransferOptions } from './ResearchFileGateway';
 
 /** קטגוריית המתג, כפי ש-`private.research_storage_enabled` קובעת במסד. */
 function categoryOf(kind: ResearchFileKind): ResearchFileCategory {
   if (kind === 'stimulus_image') return 'stimuli';
-  return kind === 'raw_fixations' || kind === 'raw_gaze' ? 'eye_tracking' : 'enrichments';
+  return isRecordingDataKind(kind) ? 'eye_tracking' : 'enrichments';
 }
 
 /** המרשם והקבצים של מחקר אחד, בזיכרון. כמה שערים יכולים לחלוק אותו, כמו כמה דפדפנים. */
@@ -22,6 +25,8 @@ export class ResearchFileMemory {
   enabled: Record<ResearchFileCategory, boolean>;
   files: ResearchFile[] = [];
   enrichments: ResearchEnrichment[] = [];
+  /** `null` – כמו מסד שמיגרציה 0016 לא הורצה בו. */
+  acquisitions: ResearchAcquisition[] | null = [];
   readonly objects = new Map<string, Uint8Array>();
   private counter = 0;
 
@@ -71,6 +76,7 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
         .filter((file) => raw || file.kind === 'stimulus_image')
         .map((file) => ({ ...file, recordingIds: raw ? [...file.recordingIds] : [] })),
       enrichments: raw ? structuredClone(this.memory.enrichments) : [],
+      acquisitions: raw ? structuredClone(this.memory.acquisitions) : [],
     }));
   }
 
@@ -78,6 +84,9 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
     return this.run(() => {
       this.assertWriter();
       if (!this.memory.enabled[categoryOf(input.kind)]) throw new ResearchFileError('forbidden');
+      if (this.memory.acquisitions === null && isRecordingDataKind(input.kind) && !['raw_fixations', 'raw_gaze'].includes(input.kind)) {
+        throw new ResearchFileError('invalid');
+      }
       if (this.memory.files.some((file) => isActive(file) && file.kind === input.kind && file.sha256 === input.sha256)) {
         throw new ResearchFileError('duplicate');
       }
@@ -149,8 +158,8 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
         if (status === 'stored') {
           if (bytes === undefined) throw new ResearchFileError('object_missing');
           if (bytes.byteLength !== stored.byteSize) throw new ResearchFileError('size_mismatch');
-          const holdsGaze = ['mapped_fixations', 'mapped_gaze', 'raw_fixations', 'raw_gaze'].includes(stored.kind);
-          if (holdsGaze && stored.recordingIds.length === 0) throw new ResearchFileError('invalid');
+          const namesRecordings = stored.kind === 'mapped_fixations' || stored.kind === 'mapped_gaze' || isRecordingDataKind(stored.kind);
+          if (namesRecordings && stored.recordingIds.length === 0) throw new ResearchFileError('invalid');
           next.storedAt = stored.storedAt ?? this.now();
           if (patch.takeOver === true && stored.uploadStatus === 'reserved') next.uploadedBy = this.actor().memberCode;
         } else if (status === 'missing' && bytes !== undefined) {
@@ -219,6 +228,19 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
         next.archivedAt = patch.archived ? this.now() : null;
       }
       this.memory.enrichments = this.memory.enrichments.map((entry) => (entry.id === stored.id ? next : entry));
+    });
+  }
+
+  recordAcquisition(input: NewResearchAcquisition): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      if (this.memory.acquisitions === null) throw new ResearchFileError('not_ready');
+      this.memory.acquisitions.push({
+        ...input,
+        id: this.memory.nextId('RA'),
+        acquiredBy: this.actor().memberCode,
+        acquiredAt: this.now(),
+      });
     });
   }
 

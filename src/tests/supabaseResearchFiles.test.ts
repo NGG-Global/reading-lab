@@ -107,6 +107,40 @@ describe('reading the registry', () => {
     await expect(missingTable.gateway.load()).rejects.toMatchObject({ reason: 'not_ready' });
   });
 
+  it('reads the acquisition history, and works without migration 0016', async () => {
+    const row = {
+      id: 'acquisition-1',
+      study_id: 'study-a',
+      source_kind: 'recording_data',
+      evidence: 'specification',
+      recording_id: 'recording-1',
+      pupil_enrichment_id: null,
+      archive_sha256: 'd'.repeat(64),
+      archive_bytes: 900,
+      found_count: 2,
+      stored_count: 1,
+      already_stored_count: 1,
+      failed_count: 0,
+      outcome: 'stored',
+      reason_code: null,
+      acquired_by_member_id: 'member-1',
+      created_at: '2026-12-23T10:03:00Z',
+    };
+    const withHistory = gatewayOver(tableResponder({ ...TABLES, research_acquisitions: [row, { ...row, id: 'b', study_id: 'study-b' }] }));
+    expect((await withHistory.gateway.load()).acquisitions).toEqual([
+      expect.objectContaining({ id: 'acquisition-1', recordingId: 'recording-1', storedCount: 1, acquiredBy: 'RA-01' }),
+    ]);
+    const before = gatewayOver((call) =>
+      call.table === 'research_acquisitions' ? failure(404, 'PGRST205') : tableResponder(TABLES)(call),
+    );
+    const snapshot = await before.gateway.load();
+    expect(snapshot.acquisitions).toBeNull();
+    expect(snapshot.files).toHaveLength(1);
+    // כל תקלה אחרת אינה מוצגת כ"לא הותקן".
+    const broken = gatewayOver((call) => (call.table === 'research_acquisitions' ? failure(500, '') : tableResponder(TABLES)(call)));
+    await expect(broken.gateway.load()).rejects.toBeInstanceOf(Error);
+  });
+
   it('refuses a row with an unknown value', async () => {
     const { gateway } = gatewayOver(tableResponder({ ...TABLES, research_files: [{ ...FILE_ROW, file_kind: 'scene_video' }] }));
     await expect(gateway.load()).rejects.toMatchObject({ reason: 'failed' });
@@ -114,6 +148,46 @@ describe('reading the registry', () => {
 });
 
 describe('writing', () => {
+  it('appends an acquisition with codes and counts only', async () => {
+    const { gateway, fake } = gatewayOver();
+    await gateway.recordAcquisition({
+      source: 'recording_data',
+      evidence: 'specification',
+      recordingId: 'recording-1',
+      enrichmentId: null,
+      archiveSha256: null,
+      archiveBytes: null,
+      foundCount: 0,
+      storedCount: 0,
+      alreadyStoredCount: 0,
+      failedCount: 0,
+      outcome: 'failed',
+      reasonCode: 'rate_limited',
+    });
+    expect(fake.rpcCalls[0]?.args.p_operations).toEqual([
+      {
+        entity: 'research_acquisition',
+        kind: 'create',
+        id: 'new-file',
+        values: {
+          source_kind: 'recording_data',
+          evidence: 'specification',
+          recording_id: 'recording-1',
+          pupil_enrichment_id: null,
+          archive_sha256: null,
+          archive_bytes: null,
+          found_count: 0,
+          stored_count: 0,
+          already_stored_count: 0,
+          failed_count: 0,
+          outcome: 'failed',
+          reason_code: 'rate_limited',
+          acquired_by_member_id: 'member-1',
+        },
+      },
+    ]);
+  });
+
   it('reserves through save_study_changes, without a location, version or original name', async () => {
     const { gateway, fake } = gatewayOver();
     expect(await gateway.reserve(NEW_FILE)).toBe('new-file');

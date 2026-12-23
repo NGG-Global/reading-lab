@@ -7,6 +7,7 @@ import type {
   ResearchFileKind,
   ResearchFileSnapshot,
 } from '../models';
+import { isRecordingDataKind, RECORDING_DATA_KINDS, type RecordingDataKind } from '../utils/researchFileKinds';
 import type { StoreFileRequest } from './researchFileStore';
 
 /**
@@ -29,11 +30,18 @@ export const RESEARCH_BUCKETS: Record<ResearchFileCategory, string> = {
 
 export function categoryOfKind(kind: ResearchFileKind): ResearchFileCategory {
   if (kind === 'stimulus_image') return 'stimuli';
-  return kind === 'raw_fixations' || kind === 'raw_gaze' ? 'eye_tracking' : 'enrichments';
+  return isRecordingDataKind(kind) ? 'eye_tracking' : 'enrichments';
 }
 
 export function emptyResearchFileSnapshot(): ResearchFileSnapshot {
-  return { enabled: { stimuli: false, enrichments: false, eye_tracking: false }, files: [], enrichments: [] };
+  return { enabled: { stimuli: false, enrichments: false, eye_tracking: false }, files: [], enrichments: [], acquisitions: null };
+}
+
+/** הסוגים של ייצוא הקלטה שהמסד מקבל: לפני מיגרציה 0016 – קיבועים ומבט בלבד. */
+export function storableRecordingKinds(snapshot: ResearchFileSnapshot): RecordingDataKind[] {
+  return RECORDING_DATA_KINDS.filter(
+    (kind) => snapshot.acquisitions !== null || kind === 'raw_fixations' || kind === 'raw_gaze',
+  );
 }
 
 /** קובץ שאפשר להוריד: אושר במסד, אינו בארכיון ותוכנו לא נמצא שגוי. */

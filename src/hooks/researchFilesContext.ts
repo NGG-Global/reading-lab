@@ -1,5 +1,6 @@
 import { createContext } from 'react';
 import type {
+  NewResearchAcquisition,
   NewResearchEnrichment,
   ResearchEnrichment,
   ResearchFile,
@@ -40,6 +41,8 @@ export interface UploadBatchResult {
   stored: number;
   alreadyStored: number;
   failed: number;
+  /** סיבת הכישלון הראשון. `null` – כל הקבצים נשמרו. */
+  failure: ResearchFileFailure | null;
   /** כישלון של הרישום המשותף (למשל ייצוא העשרה), אחרי שכל הקבצים נשמרו. */
   recordFailure: ResearchFileFailure | null;
 }
@@ -63,12 +66,14 @@ export interface ResearchFilesValue {
    * מוסיף קבצים לתור ההעלאה (קובץ אחד בכל פעם). `record` נרשם אחרי שכל הקבצים של
    * הקבוצה נשמרו, גם אם חלקם נשמרו רק בניסיון חוזר.
    */
-  upload: (items: readonly UploadItem[], record?: () => Promise<void>) => Promise<UploadBatchResult>;
+  upload: (items: readonly UploadItem[], record?: () => Promise<void>, signal?: AbortSignal) => Promise<UploadBatchResult>;
   cancelUpload: (jobId: string) => void;
   retryUpload: (jobId: string) => void;
   clearFinishedUploads: () => void;
   /** הורדה עם בדיקת הגיבוב. זורק `ResearchFileError`. */
   download: (file: ResearchFile, signal?: AbortSignal) => Promise<Uint8Array>;
+  /** רישום ביומן המשיכות. */
+  recordAcquisition: (acquisition: NewResearchAcquisition) => Promise<void>;
   createEnrichment: (enrichment: NewResearchEnrichment) => Promise<void>;
   addEnrichmentFiles: (enrichmentId: string, fileSha256s: readonly string[]) => Promise<void>;
   archiveFile: (file: ResearchFile, archived: boolean) => Promise<FileActionOutcome>;

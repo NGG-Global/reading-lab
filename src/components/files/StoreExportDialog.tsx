@@ -4,7 +4,7 @@ import type { ResearchFileFailure, ResearchFileSnapshot, StudyDataset } from '..
 import type { PupilExportGroup } from '../../services/pupilExport';
 import {
   gazeEntryOf,
-  inspectGazeFile,
+  inspectMappedGaze,
   isStoredContent,
   matchStorage,
   newEnrichmentRecord,
@@ -75,7 +75,7 @@ export function StoreExportDialog({ dataset, snapshot, group, onClose, onResult 
   const readGaze = () => {
     if (gazeEntry === null) return;
     setGazeState('reading');
-    void inspectGazeFile(gazeEntry, 'mapped').then((file) => {
+    void inspectMappedGaze(gazeEntry).then((file) => {
       setGaze(file);
       setGazeState(file === null ? 'unreadable' : 'idle');
     });

@@ -1,4 +1,5 @@
 import type {
+  NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
   ResearchEnrichment,
@@ -50,6 +51,8 @@ export interface ResearchFileGateway {
   /** הבתים כפי שהם במאגר. בדיקת הגיבוב היא באחריות הקורא/ת. */
   download(file: Pick<ResearchFile, 'id' | 'kind'>, options?: { signal?: AbortSignal | undefined }): Promise<Uint8Array>;
   update(file: ResearchFile, patch: ResearchFilePatch): Promise<void>;
+  /** רושם משיכה מ-Pupil Cloud ביומן. בלי מיגרציה 0016 – `not_ready`. */
+  recordAcquisition(acquisition: NewResearchAcquisition): Promise<void>;
   createEnrichment(enrichment: NewResearchEnrichment): Promise<string>;
   updateEnrichment(
     enrichment: ResearchEnrichment,

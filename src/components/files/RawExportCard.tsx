@@ -11,6 +11,7 @@ import {
   storageRequest,
   type RawExportRead,
 } from '../../services/pupilStorage';
+import { storableRecordingKinds } from '../../services/researchFiles';
 import { DEFAULT_ZIP_LIMITS } from '../../services/zipArchive';
 import { readFileBytes } from '../../utils/files';
 import { formatCount, formatDateTime, formatNumber } from '../../utils/format';
@@ -39,8 +40,8 @@ function entriesOf(list: readonly File[]): PupilSourceEntry[] {
 }
 
 /**
- * הוספה של נתונים גולמיים מייצוא הקלטה. נקראים `fixations.csv` ו-`gaze.csv` בלבד, ונשמרים
- * רק הקבצים שסומנו. וידאו ושאר הקבצים אינם נקראים ואינם נשמרים.
+ * הוספה של נתונים גולמיים מייצוא הקלטה. נקראים רק קובצי ה-CSV
+ * המתועדים שהמאגר מקבל, ונשמרים רק הקבצים שסומנו. וידאו ושאר הקבצים אינם נקראים ואינם נשמרים.
  */
 export function RawExportCard({ dataset, snapshot }: { dataset: StudyDataset; snapshot: ResearchFileSnapshot }) {
   const { canStore, upload, isUploading } = useResearchFiles();
@@ -67,7 +68,7 @@ export function RawExportCard({ dataset, snapshot }: { dataset: StudyDataset; sn
   const handleEntries = (event: ChangeEvent<HTMLInputElement>) => {
     const list = [...(event.target.files ?? [])];
     event.target.value = '';
-    if (list.length > 0) start(() => readRawRecordingExport(entriesOf(list)));
+    if (list.length > 0) start(() => readRawRecordingExport(entriesOf(list), storableRecordingKinds(snapshot)));
   };
   const handleZip = (event: ChangeEvent<HTMLInputElement>) => {
     const [file] = [...(event.target.files ?? [])];
@@ -76,7 +77,7 @@ export function RawExportCard({ dataset, snapshot }: { dataset: StudyDataset; sn
     start(async () => {
       const bytes = await readFileBytes(file, DEFAULT_ZIP_LIMITS.maxArchiveBytes);
       const archive = bytes.ok ? pupilZipEntries(bytes.bytes) : null;
-      return archive?.ok ? readRawRecordingExport(archive.entries) : null;
+      return archive?.ok ? readRawRecordingExport(archive.entries, storableRecordingKinds(snapshot)) : null;
     });
   };
 

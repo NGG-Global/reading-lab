@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type {
+  AcquisitionEvidence,
+  AcquisitionOutcome,
   PupilMapperVariant,
+  ResearchAcquisition,
   ResearchEnrichment,
   ResearchFile,
   ResearchFileKind,
@@ -13,7 +16,7 @@ import type {
 } from '../models';
 import { parseRows, studyMemberRow, vocabulary } from './supabaseRows';
 
-/* שורות המרשם של קובצי המחקר (מיגרציה 0015). כל תשובה נבדקת לפני שהיא נכנסת לזיכרון. */
+/* שורות המרשם של קובצי המחקר (מיגרציות 0015 ו-0016). כל תשובה נבדקת לפני שהיא נכנסת לזיכרון. */
 
 export const RESEARCH_FILE_COLUMNS = {
   switches: 'stimulus_storage_enabled, enrichment_storage_enabled, eye_tracking_storage_enabled',
@@ -22,6 +25,8 @@ export const RESEARCH_FILE_COLUMNS = {
   recordings: 'id, file_id, recording_id',
   enrichments:
     'id, group_sha256, member_sha256s, file_sha256s, mapper_variant, version_number, replaces_enrichment_id, stored_by_member_id, created_at, archived_at, version',
+  acquisitions:
+    'id, source_kind, evidence, recording_id, pupil_enrichment_id, archive_sha256, archive_bytes, found_count, stored_count, already_stored_count, failed_count, outcome, reason_code, acquired_by_member_id, created_at',
 } as const;
 
 const text = z.string().min(1);
@@ -45,6 +50,10 @@ const fileRow = z.object({
     export_reference_image: true,
     raw_fixations: true,
     raw_gaze: true,
+    raw_events: true,
+    raw_blinks: true,
+    raw_saccades: true,
+    scene_timestamps: true,
   }),
   sha256: text,
   byte_size: z.number(),
@@ -88,12 +97,39 @@ const enrichmentRow = z.object({
   version: z.number().int(),
 });
 
+const count = z.number().int();
+const acquisitionRow = z.object({
+  id: text,
+  source_kind: vocabulary<ResearchAcquisition['source']>({ recording_data: true, enrichment_export: true }),
+  evidence: vocabulary<AcquisitionEvidence>({ specification: true, official_example: true }),
+  recording_id: text.nullable(),
+  pupil_enrichment_id: text.nullable(),
+  archive_sha256: text.nullable(),
+  archive_bytes: z.number().nullable(),
+  found_count: count,
+  stored_count: count,
+  already_stored_count: count,
+  failed_count: count,
+  outcome: vocabulary<AcquisitionOutcome>({
+    stored: true,
+    partial: true,
+    nothing_new: true,
+    failed: true,
+    cancelled: true,
+  }),
+  reason_code: text.nullable(),
+  acquired_by_member_id: text,
+  created_at: text,
+});
+
 export function mapResearchFileRows(rows: {
   switches: unknown;
   members: unknown;
   files: unknown;
   recordings: unknown;
   enrichments: unknown;
+  /** `null` – הטבלה אינה קיימת (מיגרציה 0016 לא הורצה). */
+  acquisitions: unknown;
 }): ResearchFileSnapshot {
   const [switches] = parseRows(switchRow, [rows.switches], 'studies');
   const codes = new Map(
@@ -150,5 +186,27 @@ export function mapResearchFileRows(rows: {
         version: row.version,
       }),
     ),
+    acquisitions:
+      rows.acquisitions === null
+        ? null
+        : parseRows(acquisitionRow, rows.acquisitions, 'research_acquisitions').map(
+            (row): ResearchAcquisition => ({
+              id: row.id,
+              source: row.source_kind,
+              evidence: row.evidence,
+              recordingId: row.recording_id,
+              enrichmentId: row.pupil_enrichment_id,
+              archiveSha256: row.archive_sha256,
+              archiveBytes: row.archive_bytes,
+              foundCount: row.found_count,
+              storedCount: row.stored_count,
+              alreadyStoredCount: row.already_stored_count,
+              failedCount: row.failed_count,
+              outcome: row.outcome,
+              reasonCode: row.reason_code,
+              acquiredBy: codes.get(row.acquired_by_member_id) ?? null,
+              acquiredAt: row.created_at,
+            }),
+          ),
   };
 }

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
+  NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
   ResearchEnrichment,
@@ -9,6 +10,7 @@ import type {
   ResearchFilePatch,
   ResearchFileSnapshot,
 } from '../models';
+import { isRecordingDataKind } from '../utils/researchFileKinds';
 import { AccessError, type DataApiErrorLike } from './AccessError';
 import { mapResearchFileRows, RESEARCH_FILE_COLUMNS } from './researchFileRows';
 import { ResearchFileError, type ResearchFileGateway, type TransferOptions } from './ResearchFileGateway';
@@ -21,7 +23,7 @@ const NOT_READY_CODES = new Set(['42P01', '42703', 'PGRST204', 'PGRST205', 'PGRS
 
 function bucketOf(kind: ResearchFileKind): string {
   if (kind === 'stimulus_image') return 'study-stimuli';
-  return kind === 'raw_fixations' || kind === 'raw_gaze' ? 'study-eye-tracking' : 'study-enrichments';
+  return isRecordingDataKind(kind) ? 'study-eye-tracking' : 'study-enrichments';
 }
 
 /** מסווג שגיאה של המרשם לפי הקוד בלבד. */
@@ -102,13 +104,18 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
         .maybeSingle();
       if (switches.error) throw new ResearchFileError(classifyRegistryError(switches.error, switches.status));
       if (switches.data === null) throw new ResearchFileError('forbidden');
-      const [members, files, recordings, enrichments] = await Promise.all([
+      const [members, files, recordings, enrichments, acquisitions] = await Promise.all([
         table('study_members', COLUMNS.studyMembers),
         table('research_files', RESEARCH_FILE_COLUMNS.files),
         table('research_file_recordings', RESEARCH_FILE_COLUMNS.recordings),
         table('research_enrichments', RESEARCH_FILE_COLUMNS.enrichments),
+        // הטבלה נוספה במיגרציה 0016. בלעדיה שאר המאגר פועל כרגיל.
+        table('research_acquisitions', RESEARCH_FILE_COLUMNS.acquisitions).catch((error: unknown) => {
+          if (error instanceof ResearchFileError && error.reason === 'not_ready') return null;
+          throw error;
+        }),
       ]);
-      return mapResearchFileRows({ switches: switches.data, members, files, recordings, enrichments });
+      return mapResearchFileRows({ switches: switches.data, members, files, recordings, enrichments, acquisitions });
     } catch (error) {
       if (error instanceof AccessError) {
         throw new ResearchFileError(error.code === 'session_expired' ? 'session_expired' : error.code === 'network' ? 'network' : 'failed');
@@ -202,6 +209,29 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
       },
     });
     return id;
+  }
+
+  async recordAcquisition(acquisition: NewResearchAcquisition): Promise<void> {
+    await this.write({
+      entity: 'research_acquisition',
+      kind: 'create',
+      id: this.newId(),
+      values: {
+        source_kind: acquisition.source,
+        evidence: acquisition.evidence,
+        recording_id: acquisition.recordingId,
+        pupil_enrichment_id: acquisition.enrichmentId,
+        archive_sha256: acquisition.archiveSha256,
+        archive_bytes: acquisition.archiveBytes,
+        found_count: acquisition.foundCount,
+        stored_count: acquisition.storedCount,
+        already_stored_count: acquisition.alreadyStoredCount,
+        failed_count: acquisition.failedCount,
+        outcome: acquisition.outcome,
+        reason_code: acquisition.reasonCode,
+        acquired_by_member_id: this.scope.membershipId,
+      },
+    });
   }
 
   async updateEnrichment(

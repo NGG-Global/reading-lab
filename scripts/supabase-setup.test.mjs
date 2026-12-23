@@ -54,6 +54,7 @@ const TABLES = [
   'research_files',
   'research_file_recordings',
   'research_enrichments',
+  'research_acquisitions',
 ];
 
 const allCodeOf = (list) => list.map(({ sql }) => code(sql)).join('\n');
@@ -63,7 +64,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the fifteen migrations in order, in a single transaction', () => {
+  it('contains the sixteen migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -80,6 +81,7 @@ describe('supabase/setup.sql', () => {
       '0013_aoi_geometry.sql',
       '0014_local_aoi_measurement_source.sql',
       '0015_research_file_storage.sql',
+      '0016_research_data_acquisition.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -130,7 +132,7 @@ describe('database security rules', () => {
   });
 
   it('exposes one write function only, running with the rights of the caller', () => {
-    // 0004 creates the function; 0007 to 0015 redefine it (same name and signature).
+    // 0004 creates the function; 0007 to 0016 redefine it (same name and signature).
     const exposed = [
       ...allCode.matchAll(/create (?:or replace )?function (public\.\w+)\(([\s\S]*?)\bas \$\$/g),
     ];
@@ -304,6 +306,35 @@ describe('research file storage (0015)', () => {
     expect(columns).toContain('sha256');
     const forbidden = /(^|_)(file_?name|url|uri|folder|note|notes|comment|title|label|code)(_|$)/;
     expect(columns.filter((column) => forbidden.test(column))).toEqual([]);
+  });
+});
+
+describe('research data acquisition (0016)', () => {
+  const sql = code(migrations.find((entry) => entry.name.startsWith('0016_'))?.sql ?? '');
+
+  it('changes no bucket, Storage policy or storage switch', () => {
+    expect(sql).not.toBe('');
+    expect(sql).not.toMatch(/storage\.buckets|on storage\.objects|alter table public\.studies/);
+  });
+
+  it('keeps an append-only history without names, addresses or free text', () => {
+    const table = sql.slice(sql.indexOf('create table public.research_acquisitions'), sql.indexOf('create function private.guard_research_acquisition'));
+    const columns = [...table.matchAll(/^\s{2}(\w+) (uuid|text|bigint|integer|timestamptz)/gm)].map((match) => match[1]);
+    expect(columns).toContain('archive_sha256');
+    expect(columns.filter((column) => /(^|_)(name|url|uri|folder|note|comment|title|label|message)(_|$)/.test(column))).toEqual([]);
+    expect(sql).toContain('grant select, insert on table public.research_acquisitions to authenticated;');
+    expect(sql).not.toMatch(/create policy \w+ on public\.research_acquisitions\s+for (update|delete|all)/);
+  });
+
+  it('changes nothing in the save function except the acquisitions', () => {
+    const save = (name) => {
+      const text = code(migrations.find((entry) => entry.name.startsWith(name))?.sql ?? '');
+      return text.slice(text.indexOf('function public.save_study_changes'), text.indexOf('comment on function public.save_study_changes')).split('\n');
+    };
+    const added = save('0016_').filter((line) => !save('0015_').includes(line));
+    expect(save('0015_').filter((line) => !save('0016_').includes(line))).toEqual([]);
+    expect(added.length).toBeGreaterThan(5);
+    expect(added.filter((line) => /update public|delete from/.test(line))).toEqual([]);
   });
 });
 

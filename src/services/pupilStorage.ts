@@ -7,6 +7,7 @@ import type {
   ResearchFileSnapshot,
   StudyDataset,
 } from '../models';
+import { isRecordingDataKind, RECORDING_DATA_KINDS, type RecordingDataKind } from '../utils/researchFileKinds';
 import { sha256Hex } from '../utils/sha256';
 import { excludeArchived } from './archive';
 import { parseCsv } from './csv';
@@ -138,16 +139,20 @@ function decode(bytes: Uint8Array): string | null {
   }
 }
 
-/** קורא קובץ `gaze.csv` לצורך שמירה בלבד. הוא אינו משמש לחישוב. */
-export async function inspectGazeFile(entry: PupilSourceEntry, expected: 'mapped' | 'raw'): Promise<StorableFile | null> {
+/** קורא קובץ CSV לצורך שמירה בלבד: הכותרות ומזהי ההקלטות. הוא אינו משמש לחישוב. */
+async function inspectCsv(
+  entry: PupilSourceEntry,
+  kind: ResearchFileKind,
+  isRecognized: (headers: readonly string[]) => boolean,
+): Promise<StorableFile | null> {
   if (entry.size > MAX_RESEARCH_FILE_BYTES) return null;
   const bytes = await bytesOf(entry).catch(() => null);
   const text = bytes === null ? null : decode(bytes);
   const scan = text === null ? null : scanRecordingColumn(text);
-  if (bytes === null || scan === null || gazeFileTypeOf(scan.headers) !== expected) return null;
+  if (bytes === null || scan === null || !isRecognized(scan.headers)) return null;
   return {
     sha256: await sha256Hex(bytes),
-    kind: expected === 'mapped' ? 'mapped_gaze' : 'raw_gaze',
+    kind,
     byteSize: bytes.byteLength,
     mimeType: 'text/csv',
     mapperVariant: null,
@@ -159,6 +164,11 @@ export async function inspectGazeFile(entry: PupilSourceEntry, expected: 'mapped
     processing: 'not_processed',
     read: () => bytesOf(entry),
   };
+}
+
+/** קובץ המבט הממופה של ייצוא העשרה. */
+export function inspectMappedGaze(entry: PupilSourceEntry): Promise<StorableFile | null> {
+  return inspectCsv(entry, 'mapped_gaze', (headers) => gazeFileTypeOf(headers) === 'mapped');
 }
 
 const ENRICHMENT_FILE_KINDS = {
@@ -230,21 +240,48 @@ export interface RawExportRead {
   ignored: number;
 }
 
+/** הקבצים של ייצוא הקלטה: שם הקובץ המתועד והכותרות שבלעדיהן הוא אינו מזוהה. */
+const RECORDING_FILES: Record<string, { kind: RecordingDataKind; headers: readonly string[] | null }> = {
+  'fixations.csv': { kind: 'raw_fixations', headers: null },
+  'gaze.csv': { kind: 'raw_gaze', headers: null },
+  'events.csv': { kind: 'raw_events', headers: ['recording id', 'timestamp [ns]', 'name', 'type'] },
+  'blinks.csv': {
+    kind: 'raw_blinks',
+    headers: ['section id', 'recording id', 'blink id', 'start timestamp [ns]', 'end timestamp [ns]', 'duration [ms]'],
+  },
+  'saccades.csv': {
+    kind: 'raw_saccades',
+    headers: ['section id', 'recording id', 'saccade id', 'start timestamp [ns]', 'end timestamp [ns]', 'duration [ms]'],
+  },
+  'world_timestamps.csv': { kind: 'scene_timestamps', headers: ['section id', 'recording id', 'timestamp [ns]'] },
+};
+
+function isRecordingFile(kind: RecordingDataKind, required: readonly string[] | null, headers: readonly string[]): boolean {
+  if (kind === 'raw_fixations') return recognizePupilHeaders(headers).kind === 'raw_fixations';
+  if (kind === 'raw_gaze') return gazeFileTypeOf(headers) === 'raw';
+  const known = new Set(headers.map(normalizePupilHeader));
+  return (required ?? []).every((header) => known.has(header));
+}
+
 /**
- * מזהה קובצי קיבועים ומבט גולמיים בייצוא הקלטה ("Timeseries Data"). רק `fixations.csv`
- * ו-`gaze.csv` נקראים; וידאו, אירועים, תבניות ושאר הקבצים אינם נפתחים, ושמות התיקיות
- * (שכוללים את שם ההקלטה) אינם מוצגים ואינם נשמרים.
+ * מזהה את הקבצים של ייצוא הקלטה ("Timeseries Data") מהסוגים שהתבקשו. רק הם נפתחים, ומהם
+ * נקראים הכותרות ומזהה ההקלטה; וידאו ושאר הקבצים אינם נפתחים, ושמות התיקיות (שכוללים את
+ * שם ההקלטה) אינם מוצגים ואינם נשמרים.
  */
-export async function readRawRecordingExport(entries: readonly PupilSourceEntry[]): Promise<RawExportRead> {
+export async function readRawRecordingExport(
+  entries: readonly PupilSourceEntry[],
+  kinds: readonly RecordingDataKind[] = RECORDING_DATA_KINDS,
+): Promise<RawExportRead> {
   const result: RawExportRead = { files: [], unrecognized: 0, ignored: 0 };
   const known = new Set<string>();
   for (const entry of entries) {
     const name = entry.path.slice(entry.path.lastIndexOf('/') + 1).toLowerCase();
-    if (name !== 'fixations.csv' && name !== 'gaze.csv') {
+    const type = Object.hasOwn(RECORDING_FILES, name) ? RECORDING_FILES[name] : undefined;
+    if (type === undefined || !kinds.includes(type.kind)) {
       result.ignored += 1;
       continue;
     }
-    const file = name === 'gaze.csv' ? await inspectGazeFile(entry, 'raw') : await inspectRawFixations(entry);
+    const file = await inspectCsv(entry, type.kind, (headers) => isRecordingFile(type.kind, type.headers, headers));
     if (file === null) result.unrecognized += 1;
     else if (!known.has(`${file.kind}:${file.sha256}`)) {
       known.add(`${file.kind}:${file.sha256}`);
@@ -252,28 +289,6 @@ export async function readRawRecordingExport(entries: readonly PupilSourceEntry[
     }
   }
   return result;
-}
-
-async function inspectRawFixations(entry: PupilSourceEntry): Promise<StorableFile | null> {
-  if (entry.size > MAX_RESEARCH_FILE_BYTES) return null;
-  const bytes = await bytesOf(entry).catch(() => null);
-  const text = bytes === null ? null : decode(bytes);
-  const scan = text === null ? null : scanRecordingColumn(text);
-  if (bytes === null || scan === null || recognizePupilHeaders(scan.headers).kind !== 'raw_fixations') return null;
-  return {
-    sha256: await sha256Hex(bytes),
-    kind: 'raw_fixations',
-    byteSize: bytes.byteLength,
-    mimeType: 'text/csv',
-    mapperVariant: null,
-    rowCount: scan.rowCount,
-    widthPx: null,
-    heightPx: null,
-    recordingRefs: scan.recordingRefs,
-    validation: 'unverified',
-    processing: 'not_processed',
-    read: () => bytesOf(entry),
-  };
 }
 
 /* ---------- שיוך להקלטות ובקשות שמירה ---------- */
@@ -300,8 +315,7 @@ export function matchStorage(source: StudyDataset, file: StorableFile): StorageM
       if (matches.length > 1) ambiguous = true;
     }
   }
-  const needsRecordings =
-    file.kind === 'mapped_fixations' || file.kind === 'mapped_gaze' || file.kind === 'raw_fixations' || file.kind === 'raw_gaze';
+  const needsRecordings = file.kind === 'mapped_fixations' || file.kind === 'mapped_gaze' || isRecordingDataKind(file.kind);
   const blocker: StorageBlocker | null =
     file.byteSize > MAX_RESEARCH_FILE_BYTES
       ? 'too_large'
@@ -344,7 +358,7 @@ export function storageRequest(
     kind: file.kind,
     sha256: file.sha256,
     mimeType: file.mimeType,
-    source: file.kind === 'raw_fixations' || file.kind === 'raw_gaze' ? 'pupil_recording_export' : 'pupil_enrichment_export',
+    source: isRecordingDataKind(file.kind) ? 'pupil_recording_export' : 'pupil_enrichment_export',
     replacesFileId: replacedFileOf(context.snapshot, context.replaces, file)?.id ?? null,
     referenceImageId: null,
     mapperVariant: file.mapperVariant,

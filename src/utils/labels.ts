@@ -1722,6 +1722,10 @@ export const RESEARCH_FILE_KIND_LABELS: Record<ResearchFileKind, string> = {
   export_reference_image: 'תמונת הייחוס של הייצוא',
   raw_fixations: 'קיבועים גולמיים',
   raw_gaze: 'מבט גולמי',
+  raw_events: 'אירועים בהקלטה',
+  raw_blinks: 'מצמוצים',
+  raw_saccades: 'סקאדות',
+  scene_timestamps: 'זמני הפריימים של מצלמת הסצנה',
 };
 
 export const RESEARCH_FILE_CATEGORY_LABELS: Record<ResearchFileCategory, string> = {

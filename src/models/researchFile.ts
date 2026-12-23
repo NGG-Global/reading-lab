@@ -1,3 +1,4 @@
+import type { ResearchAcquisition } from './acquisition';
 import type { PupilMapperVariant } from './gaze';
 
 /**
@@ -20,7 +21,11 @@ export type ResearchFileKind =
   | 'mapped_gaze'
   | 'export_reference_image'
   | 'raw_fixations'
-  | 'raw_gaze';
+  | 'raw_gaze'
+  | 'raw_events'
+  | 'raw_blinks'
+  | 'raw_saccades'
+  | 'scene_timestamps';
 
 export type ResearchFileMimeType = 'image/png' | 'image/jpeg' | 'text/csv';
 
@@ -95,6 +100,11 @@ export interface ResearchFileSnapshot {
   enabled: Record<ResearchFileCategory, boolean>;
   files: ResearchFile[];
   enrichments: ResearchEnrichment[];
+  /**
+   * יומן המשיכות מ-Pupil Cloud. `null` – מיגרציה 0016 לא הורצה, ולכן גם הסוגים שהיא
+   * מוסיפה (אירועים, מצמוצים, סקאדות וזמני המצלמה) אינם מוצעים לשמירה.
+   */
+  acquisitions: ResearchAcquisition[] | null;
 }
 
 /** רישום של קובץ לפני ההעלאה. המיקום, הגרסה והמצב נקבעים במסד. */
