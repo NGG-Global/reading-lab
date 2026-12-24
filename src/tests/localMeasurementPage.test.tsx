@@ -1,5 +1,4 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyDataset, StudyRecord, StudyRole } from '../models';
 import { ResearchFileMemory } from '../repositories';
@@ -7,6 +6,21 @@ import { assessRecordingAvailability } from '../services/recordingAvailability';
 import { SAVE_FAILURE_MESSAGES } from '../utils/labels';
 import { at } from './fixtures';
 import { localExportFiles, localFixture } from './localFixtures';
+import {
+  answer,
+  captureDownloads,
+  childRow,
+  confirmFolder,
+  createLocalRun,
+  downloaded,
+  folder,
+  openRun,
+  openVerification,
+  rowsOf,
+  savedStatus,
+  verifyFolder,
+  type View,
+} from './localMeasurementSteps';
 import { FakeAuthRepository, type FakeDatabase, membershipIn, renderDatabaseApp, STUDY_A, TEST_EMAIL, TEST_PASSWORD } from './renderDatabaseApp';
 import { buildZip } from './zipFixture';
 
@@ -17,6 +31,8 @@ import { buildZip } from './zipFixture';
 
 const fixture = localFixture();
 
+beforeEach(captureDownloads);
+
 function exportZip(source: Parameters<typeof localExportFiles>[0] = fixture): File {
   const encoder = new TextEncoder();
   const zip = buildZip(
@@ -26,40 +42,6 @@ function exportZip(source: Parameters<typeof localExportFiles>[0] = fixture): Fi
     })),
   );
   return new File([zip.bytes.slice()], 'synthetic_export.zip', { type: 'application/zip' });
-}
-
-interface Download {
-  filename: string;
-  blob: Blob;
-}
-const downloads: Download[] = [];
-let pendingBlob: Blob | null = null;
-
-beforeEach(() => {
-  downloads.length = 0;
-  pendingBlob = null;
-  // jsdom אינו מממש הורדות: הקובץ נלכד כאן בזיכרון.
-  URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
-    pendingBlob = blob instanceof Blob ? blob : null;
-    return 'blob:reading-lab-test';
-  });
-  URL.revokeObjectURL = vi.fn();
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-    if (pendingBlob) downloads.push({ filename: this.download, blob: pendingBlob });
-  });
-});
-
-async function downloaded(filename: string): Promise<string> {
-  const entry = downloads.find((download) => download.filename === filename);
-  if (entry === undefined) throw new Error(`no download ${filename}`);
-  return new TextDecoder().decode(await entry.blob.arrayBuffer());
-}
-
-/** שורות של CSV פשוט (בלי מירכאות), לפי שם העמודה. */
-async function rowsOf(filename: string): Promise<Record<string, string>[]> {
-  const [header = '', ...lines] = (await downloaded(filename)).trim().split('\r\n');
-  const names = header.split(',');
-  return lines.map((line) => Object.fromEntries(line.split(',').map((cell, index) => [names[index] ?? '', cell])));
 }
 
 afterEach(() => {
@@ -85,50 +67,6 @@ async function openAs({ role, researcherCode = 'RA-01', databases = new Map<stri
   await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
   await screen.findByRole('heading', { level: 2, name: 'ריצת ניתוח שמורה' });
   return view;
-}
-
-interface View {
-  user: UserEvent;
-}
-
-async function createLocalRun(view: View, code: string) {
-  await view.user.type(screen.getByLabelText('קוד ריצה חדשה'), code);
-  await view.user.click(within(screen.getByRole('group', { name: /מקור המדידה של הריצה/ })).getByRole('radio', { name: /AOI מקומי/ }));
-  await view.user.click(screen.getByRole('button', { name: 'יצירת ריצה' }));
-  await screen.findByText(`הריצה ${code} נוצרה, וההגדרות הנוכחיות נשמרו בה.`);
-}
-
-function folder(name: string): HTMLElement {
-  const report = screen.getByRole('region', { name: 'דוח הייבוא' });
-  const section = within(report).getByRole('heading', { level: 3, name }).closest('section');
-  if (section === null) throw new Error('folder report missing');
-  return section;
-}
-
-async function confirmFolder(view: View, name: string, imageId: string) {
-  await view.user.selectOptions(screen.getByLabelText(`תמונת ייחוס לתיקייה ${name}`), imageId);
-  await view.user.click(within(folder(name)).getByRole('button', { name: 'אישור השיוך' }));
-  await within(folder(name)).findByText(/\(לפי תוכן זהה\)/);
-}
-
-async function openVerification(view: View, name: string) {
-  await view.user.click(within(folder(name)).getByRole('button', { name: 'אימות קואורדינטות' }));
-  return screen.findByRole('dialog', { name: 'אימות קואורדינטות' });
-}
-
-function answer(dialog: HTMLElement, quadrant: RegExp, label: string): HTMLElement {
-  return within(within(dialog).getByRole('group', { name: quadrant })).getByRole('radio', { name: label });
-}
-
-async function verifyFolder(view: View, name: string) {
-  const dialog = await openVerification(view, name);
-  await view.user.click(answer(dialog, /^למעלה משמאל/, 'תואם'));
-  await view.user.click(answer(dialog, /^למעלה מימין/, 'אין נקודה לבדיקה'));
-  await view.user.click(answer(dialog, /^למטה משמאל/, 'אין נקודה לבדיקה'));
-  await view.user.click(answer(dialog, /^למטה מימין/, 'תואם'));
-  for (const checkbox of within(dialog).getAllByRole('checkbox')) await view.user.click(checkbox);
-  await view.user.click(within(dialog).getByRole('button', { name: 'אישור הקואורדינטות' }));
-  await within(folder(name)).findByText(/הקואורדינטות אומתו/);
 }
 
 async function importExport(view: View) {
@@ -235,7 +173,8 @@ describe('the fixation inspection view', () => {
     expect(count('[data-fixation]')).toBe(7);
     await view.user.click(within(dialog).getByRole('checkbox', { name: 'טקסט' }));
     await view.user.click(within(dialog).getByRole('checkbox', { name: /רצף הסריקה/ }));
-    expect(count('[data-scanpath]')).toBe(1);
+    // הקיבוע שמחוץ לספר והקיבוע בלי המיפוי קוטעים את הרצף: שלושה קווים, ולא קו שמדלג עליהם.
+    expect(count('[data-scanpath]')).toBe(3);
     await view.user.click(within(dialog).getByRole('checkbox', { name: 'אזורי AOI מאושרים' }));
     expect(count('[data-aoi-region]')).toBe(0);
 
@@ -269,16 +208,6 @@ describe('the fixation inspection view', () => {
 
 /* ---------- מקרה הקבלה: מהייבוא ועד קובצי ה-JASP ---------- */
 
-function savedStatus(): HTMLElement {
-  return screen.getByRole('list', { name: 'מצב ההחלטות השמורות' });
-}
-
-async function openRun(view: View, code: string) {
-  await view.user.selectOptions(screen.getByLabelText('ריצה קיימת'), `${code} · AOI מקומי מאושר`);
-  await view.user.click(screen.getByRole('button', { name: 'פתיחת הריצה' }));
-  await screen.findByRole('heading', { name: 'ההחלטות השמורות על מקטעים' });
-}
-
 /** ייבוא, שיוך, אימות, אישור ושמירה של ריצת AOI מקומי מלאה. */
 async function saveLocalRun(view: View) {
   await createLocalRun(view, 'LOCAL-1');
@@ -293,15 +222,6 @@ async function saveLocalRun(view: View) {
   await view.user.click(screen.getByRole('checkbox', { name: /צוות המחקר אישר שהשדה "אוצר מילים"/ }));
   await view.user.click(screen.getByRole('button', { name: 'שמירה בריצה' }));
   await screen.findByText('השינויים נשמרו בריצה.');
-}
-
-function childRow(code: string): HTMLElement {
-  const region = screen.getByRole('region', { name: 'קשב לטקסט לפי ילד/ה' });
-  const row = within(region)
-    .getAllByRole('row')
-    .find((entry) => within(entry).queryByRole('rowheader')?.textContent === code);
-  if (row === undefined) throw new Error(`no row for ${code}`);
-  return row;
 }
 
 describe('a local_aoi run from the import to the JASP files', () => {

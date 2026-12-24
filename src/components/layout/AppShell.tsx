@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { AcquisitionQueuePanel } from '../files/AcquisitionQueuePanel';
 import { UploadQueuePanel } from '../files/UploadQueuePanel';
 import { Header } from './Header';
 import { MobileDrawer } from './MobileDrawer';
@@ -93,6 +94,7 @@ export function AppShell() {
           className="min-w-0 flex-1 px-4 py-5 focus:outline-none md:px-6 md:py-6 lg:px-8 lg:py-7"
         >
           <div className="mx-auto w-full max-w-[90rem]">
+            <AcquisitionQueuePanel />
             <UploadQueuePanel />
           </div>
           <div key={pathname} className="animate-enter mx-auto w-full max-w-[90rem]">

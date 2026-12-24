@@ -17,9 +17,9 @@ demo workspace only (sections 2, 3 and 6); the import of native Pupil Cloud
 enrichment exports by their documented headers, with exact nanosecond times,
 a verified join of AOI assignments, seven gaze categories and approvals that
 lapse when their interpretation changes (Phase 13B, section 5; not yet tested
-on a genuine export). **Everything else in this document
-is not implemented**, including `Recording_Metrics.csv`, `Spread_Metrics.csv`
-and `Fixations.csv`. It is binding for the
+on a genuine export); `Recording_Metrics.csv` and `Spread_Metrics.csv` (Phase
+14); and `Fixations.csv` with `AOI_Metrics.csv` (Phase 18E). **Everything else
+in this document is not implemented.** It is binding for the
 design of every later phase that touches fixations, annotations, derived
 metrics, eligibility or analysis exports. Where it needs a decision that has
 not been made, it says so (section 9); those gaps must be closed in writing
@@ -309,7 +309,9 @@ number on screen and in a file can never differ.
 | `Recording_Metrics.csv` | Recording with a counted section. **Built in Phase 14:** participant code, `analysis_id`, session number, printed language, a readable recording key (`CODE-S1-HE-1`, never an internal or Pupil Cloud identifier), clip index, duration, classification and quality status, section count, ms and count per gaze category, selected session, reference images, AOI versions and source hashes |
 | `Spread_Metrics.csv` | **Built in Phase 14 per recording and reference image** (not per spread segment: segments are never joined to gaze): edition code, image kind, sequence position, spread number, revision, section count, ms and count per gaze category. No start or end times |
 | `Analysis_Manifest.json` | **Built in Phase 14:** specification and analysis version, run, analysis state hash, counts, every file with its SHA-256, rows and columns, missing-data warnings and provenance |
-| `Fixations.csv` | Fixation: recording, start, duration, AOI, reference image and AOI versions |
+| `Fixations.csv` | Fixation observation (one physical fixation in one export). **Built in Phase 18E** as an approved export, blocked unless it reconciles exactly with the approved totals. Descriptive: fixations are not independent observations |
+| `AOI_Metrics.csv`, `Recording_Quality.csv`, `Measurement_Provenance.csv`, `Fixation_Data_Dictionary.csv` | **Built in Phase 18E:** sums per region or category; counts per recording; sources, versions and approvals per section; the dictionary of these files |
+| `Exploratory_*.csv`, `Quality_Control_Fixations.csv` | **Built in Phase 18E.** Not primary research files; marked in the name, in the `export_scope` column and in the manifest |
 | `Exclusions.csv` | Exclusion or ineligibility: participant/recording/spread, hypothesis, reason code, decided by, when. **Built in Phase 10C for H3 only (demo only):** `participant_id`, `hypothesis`, `reason_code`, `detail_codes` – without decider or time. **Phase 13** writes the same columns for H1, H2 and H3 from the analysis page |
 | `Data_Dictionary.csv` | Variable: name, label, unit, type, allowed values, missing-value meaning, source. **Built in Phase 13**, with an English and a Hebrew label and the files each variable appears in |
 
@@ -408,9 +410,9 @@ eligibility stay independent of H3. No statistical test is run.
    builds the print-attention ratios.
 5. Eligibility rules and decisions per hypothesis. Phase 13 builds H1 and H2
    eligibility; H3 is Phase 10C.
-6. Exports and data dictionary. Phase 13 builds the participant-level files;
-   `Recording_Metrics.csv`, `Spread_Metrics.csv` and `Fixations.csv` are not
-   built.
+6. Exports and data dictionary. Phase 13 builds the participant-level files,
+   Phase 14 `Recording_Metrics.csv` and `Spread_Metrics.csv`, Phase 18E
+   `Fixations.csv`.
 
 This order is a recommendation, not a decision.
 

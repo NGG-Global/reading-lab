@@ -1,35 +1,39 @@
 import type {
+  AcquisitionOutcome,
+  AoiAnnotationStatus,
+  AoiCategory,
+  AoiFileError,
+  AoiGeometryIssueCode,
+  AoiMetricsField,
+  AoiPointOutcomeKind,
+  AoiSetIntegrityIssue,
+  AoiSetStatus,
+  AoiShape,
+  AttentionKey,
+  BackupErrorCode,
+  ClassificationDeviation,
+  ClassificationStatus,
+  CompletionField,
+  CompletionNote,
+  ConditionType,
+  CoordinateCheck,
+  CounterbalancingOrder,
+  DataIssueCode,
+  DataOrigin,
   DiagnosticCapability,
   DiagnosticEvidence,
   DiagnosticExportFile,
   DiagnosticFileCategory,
   DiagnosticNote,
   DiagnosticStatus,
-  AoiCategory,
-  AoiFileError,
-  AoiGeometryIssueCode,
-  AoiPointOutcomeKind,
-  AoiSetIntegrityIssue,
-  AoiSetStatus,
-  AoiShape,
-  LocalAoiBasis,
-  LocalAoiOutcome,
-  LocalAoiSectionBlocker,
-  LocalAoiSkip,
-  LocalGazeCategory,
-  LocalUnknownReason,
-  VerificationProblem,
-  PupilFileIssue,
-  PupilFileKind,
-  PupilGroupIssue,
-  PupilLabelAssignment,
-  PupilMapperVariant,
-  H1ExclusionReason,
-  H2ExclusionReason,
-  PaRatioStatus,
-  PaSessionBasis,
-  AoiMetricsField,
+  DiscoveredAvailability,
+  DiscoveredProcessing,
+  DiscoveryIssue,
+  DiscoveryStopReason,
+  FixationExclusionReason,
   FixationField,
+  FixationMappingStatus,
+  FixationQualityFlag,
   FixationQuarantineReason,
   GazeCategory,
   GazeFileIssue,
@@ -41,83 +45,66 @@ import type {
   GazeSectionFlag,
   GazeSectionReviewStatus,
   GazeTimeUnit,
-  OnReferenceAssignment,
-  CoordinateCheck,
+  H1ExclusionReason,
+  H2ExclusionReason,
+  H3DecisionOutcome,
+  H3DecisionReason,
+  H3ExclusionReason,
+  H3Flag,
+  HistoryAction,
   ImageQuadrant,
   ImageSetIssueCode,
-  ReferenceImageKind,
-  AoiAnnotationStatus,
-  AttentionKey,
-  BackupErrorCode,
-  ClassificationDeviation,
-  ClassificationStatus,
-  CompletionField,
-  CompletionNote,
-  ConditionType,
-  CounterbalancingOrder,
-  DataIssueCode,
-  DataOrigin,
   ImportField,
   ImportFileErrorCode,
   ImportIssueCode,
   ImportMode,
   ImportRowStatus,
   InterruptionReason,
+  LocalAoiBasis,
+  LocalAoiOutcome,
+  LocalAoiSectionBlocker,
+  LocalAoiSkip,
+  LocalGazeCategory,
+  LocalUnknownReason,
   MappingErrorCode,
   MappingStatus,
+  OnReferenceAssignment,
+  OnboardingRecordingState,
   OpenAtMiddle,
+  PaRatioStatus,
+  PaSessionBasis,
   PageTurnDirection,
-  StartCaptured,
-  TurnAssistance,
-  H3DecisionOutcome,
-  H3DecisionReason,
-  H3ExclusionReason,
-  H3Flag,
+  ParticipantResolution,
   ParticipantRole,
   ParticipantStatus,
   ParticipationStatus,
   PrintedLanguage,
   ProtocolDeviationCode,
-  QualityFlag,
-  QualityReviewStatus,
-  QuestionnaireStatus,
-  RecordingAvailability,
-  RecordingStage,
-  ResearchStatus,
-  ResearchStatusReason,
-  SessionCompletionReason,
-  SessionStatus,
-  Sex,
-  SignInFailure,
-  StageState,
-  StudyRole,
-  SyncStatus,
-  TaskCategory,
-  TaskStatus,
-  ValidationErrorCode,
-  WorkflowStage,
-  WriteFailureReason,
-  HistoryAction,
+  PupilCheckOutcome,
   PupilCloudConnection,
   PupilCloudFailure,
   PupilCloudLinkStatus,
-  PupilCheckOutcome,
   PupilConnectionCheck,
   PupilConnectionReason,
+  PupilFileIssue,
+  PupilFileKind,
+  PupilGroupIssue,
+  PupilLabelAssignment,
+  PupilMapperVariant,
+  PupilServiceReason,
+  QualityFlag,
+  QualityReviewStatus,
+  QuestionnaireStatus,
+  ObservationExportScope,
+  ReconciliationCause,
+  ReconciliationStatus,
+  RecordingAvailability,
+  RecordingClassification,
   RecordingGrouping,
   RecordingRowScope,
-  DiscoveredAvailability,
-  DiscoveredProcessing,
-  DiscoveryIssue,
-  DiscoveryStopReason,
-  OnboardingRecordingState,
-  ParticipantResolution,
-  PupilServiceReason,
-  RecordingClassification,
+  RecordingStage,
   RecordingSyncIssue,
-  SessionBlockedReason,
-  SessionResolution,
-  SimilarCodeReason,
+  ReferenceImageKind,
   ResearchFileCategory,
   ResearchFileFailure,
   ResearchFileKind,
@@ -125,9 +112,31 @@ import type {
   ResearchFileSource,
   ResearchFileUploadStatus,
   ResearchFileValidation,
+  ResearchStatus,
+  ResearchStatusReason,
+  SessionBlockedReason,
+  SessionCompletionReason,
+  SessionResolution,
+  SessionStatus,
+  Sex,
+  SignInFailure,
+  SimilarCodeReason,
+  StageState,
+  StartCaptured,
+  StudyRole,
+  SyncStatus,
+  TaskCategory,
+  TaskStatus,
+  TurnAssistance,
+  ValidationErrorCode,
+  VerificationProblem,
+  WorkflowStage,
+  WriteFailureReason,
 } from '../models';
 import type { FileCondition } from '../services/fileCenter';
 import type { StorageBlocker } from '../services/pupilStorage';
+import type { AcquisitionBlocker, AssetKey, CloudAssetState, StoredAssetState } from '../services/dataAcquisition';
+import type { ArchiveProblem } from '../services/recordingAcquisition';
 import type {
   AvailabilityItemKey,
   AvailabilityReason,
@@ -790,7 +799,7 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
     'סיווג המחקר אינו "נתוני מחקר", ולכן ייבוא הקלטות מ-Pupil Cloud חסום.',
   recording_refused: 'אחת ההקלטות או יותר לא אושרו לשמירה, ולכן דבר לא נשמר בבקשה זו.',
   recording_not_in_project: 'ההקלטה אינה שייכת לפרויקט המחקר שאומת, ולכן לא נבדקה.',
-  recording_unavailable: 'פרטי ההקלטה לא נקראו מ-Pupil Cloud, ולכן האבחון לא בוצע. אין בכך ללמד שאין להקלטה נתונים.',
+  recording_unavailable: 'פרטי ההקלטה לא נקראו מ-Pupil Cloud, ולכן הפעולה לא בוצעה. אין בכך ללמד שאין להקלטה נתונים.',
   metadata_unavailable: 'פרטי אחת ההקלטות או יותר לא נקראו מחדש ב-Pupil Cloud, ולכן דבר לא נשמר.',
   migration_missing: 'מסד הנתונים אינו מעודכן: יש להריץ את מיגרציה 0007 לפני הסנכרון.',
   study_data_unavailable: 'לא ניתן היה לקרוא את נתוני המחקר במסד. אפשר לנסות שוב.',
@@ -799,6 +808,22 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
   save_outcome_unknown:
     'לא התקבל אישור לשמירה, וייתכן שנשמרה. הנתונים נטענים מחדש; סנכרון חוזר בטוח ואינו יוצר כפילויות.',
   listing_changed: 'רשימת ההקלטות בפרויקט השתנתה במהלך הגילוי. יש לחפש שוב.',
+  recording_not_in_study: 'ההקלטה אינה רשומה במחקר, או שהועברה לארכיון, ולכן נתוניה לא נמשכו.',
+  recording_trashed: 'ההקלטה נמצאת בסל המחזור של Pupil Cloud.',
+  recording_not_uploaded: 'העלאת ההקלטה ל-Pupil Cloud לא הושלמה.',
+  recording_processing: 'ההקלטה עדיין בעיבוד ב-Pupil Cloud. אפשר לנסות שוב מאוחר יותר.',
+  recording_processing_failed: 'Pupil Cloud דיווח שעיבוד ההקלטה נכשל. יש לבדוק אותה ב-Pupil Cloud.',
+  storage_disabled: 'השמירה של סוג קבצים זה כבויה במחקר, ולכן הנתונים לא נמשכו.',
+  storage_not_ready: 'מאגר הקבצים טרם הוגדר במסד (מיגרציה 0015).',
+  experimental_disabled:
+    'הגישה הניסיונית להעשרות כבויה בשרת. הכתובות אינן במפרט הרשמי של Pupil Cloud, ולכן רק מנהל/ת יכול/ה להפעיל אותה. אפשר לייבא ייצוא שהורד ידנית.',
+  export_not_ready: 'Pupil Cloud עדיין אינו מוכן לייצא את ההקלטה. אפשר לנסות שוב מאוחר יותר.',
+  address_not_found: 'Pupil Cloud לא מצא את הייצוא: המזהה שגוי, או שהכתובת אינה נתמכת. אין ללמוד מכך שהנתונים חסרים.',
+  access_denied: 'לאסימון שבשרת אין הרשאה לייצוא זה ב-Pupil Cloud.',
+  redirected: 'Pupil Cloud הפנה לכתובת אחרת. מטעמי אבטחה ההפניה לא נפתחה. אפשר לייבא ייצוא שהורד ידנית.',
+  file_too_large: 'הארכיון גדול מ-200MB, ולכן אינו נמשך אוטומטית. אפשר לייבא ייצוא שהורד ידנית.',
+  unexpected_answer: 'Pupil Cloud השיב במבנה שאינו מוכר, ולכן דבר לא נמשך.',
+  transfer_interrupted: 'ההורדה נקטעה לפני שהסתיימה. דבר מההורדה הזו לא נשמר. אפשר לנסות שוב.',
 };
 
 /* ---------- אבחון נתונים (שלב 18A) ---------- */
@@ -1706,6 +1731,10 @@ export const RESEARCH_FILE_KIND_LABELS: Record<ResearchFileKind, string> = {
   export_reference_image: 'תמונת הייחוס של הייצוא',
   raw_fixations: 'קיבועים גולמיים',
   raw_gaze: 'מבט גולמי',
+  raw_events: 'אירועים בהקלטה',
+  raw_blinks: 'מצמוצים',
+  raw_saccades: 'סקאדות',
+  scene_timestamps: 'זמני הפריימים של מצלמת הסצנה',
 };
 
 export const RESEARCH_FILE_CATEGORY_LABELS: Record<ResearchFileCategory, string> = {
@@ -1764,6 +1793,13 @@ export const RESEARCH_FILE_FAILURE_LABELS: Record<ResearchFileFailure, string> =
 };
 
 /** הסיבה שבגללה קובץ אינו ניתן לשמירה במאגר. */
+export const ARCHIVE_PROBLEM_LABELS: Record<ArchiveProblem, string> = {
+  archive_unreadable: 'הארכיון שהתקבל אינו קובץ ZIP תקין, או שהוא חורג מהמגבלות. דבר לא נשמר.',
+  recording_mismatch: 'בארכיון יש נתונים של הקלטה אחרת מזו שהתבקשה, ולכן כולו נדחה. דבר לא נשמר.',
+  files_not_found: 'בארכיון לא זוהו הקבצים שהתבקשו לפי הכותרות המתועדות. דבר לא נשמר.',
+  several_files: 'בארכיון יש כמה קבצים שונים מאותו סוג, ולכן הם לא נשמרו. יש לבדוק את הייצוא ידנית.',
+};
+
 export const STORAGE_BLOCKER_LABELS: Record<StorageBlocker, string> = {
   too_large: 'הקובץ גדול מהמותר (50MB) ולא יישמר.',
   recordings_missing: 'לא נמצא בקובץ מזהה הקלטה, ולכן אי אפשר לשמור אותו.',
@@ -1851,4 +1887,154 @@ export const AVAILABILITY_REASON_LABELS: Record<AvailabilityReason, string> = {
   ready: 'המדידה נספרת בריצה. הזכאות לכל השערה נקבעת בעמוד "הכנה לניתוח".',
   h3_eligible: 'יש הכרעת H3 מאושרת לילד/ה.',
   h3_not_decided: 'אין הכרעת H3 שמאפשרת הכללה.',
+};
+
+/* ---------- משיכת נתוני מחקר (שלב 18D) ---------- */
+
+export const ASSET_LABELS: Record<AssetKey, string> = {
+  ...RESEARCH_FILE_KIND_LABELS,
+  scene_video: 'וידאו הסצנה',
+  camera_calibration: 'כיול המצלמות',
+};
+
+export const CLOUD_ASSET_LABELS: Record<CloudAssetState, string> = {
+  not_checked: 'טרם נבדק',
+  available: 'זמין ב-Pupil Cloud',
+  processing: 'בעיבוד ב-Pupil Cloud',
+  requires_mapping: 'נדרש מיפוי',
+  enrichment_import: 'דרך ייבוא העשרה',
+  manual_export: 'נדרש ייצוא ידני',
+  unsupported: 'לא נתמך',
+  denied: 'אין הרשאה',
+  failed: 'הבדיקה לא הושלמה',
+  unknown: 'לא ידוע',
+  not_linked: 'לא מקושרת',
+};
+
+/** הסבר למצב המקור. `null` – הכותרת מספיקה. */
+export const CLOUD_ASSET_DESCRIPTIONS: Record<CloudAssetState, string | null> = {
+  not_checked: null,
+  available: null,
+  processing: 'ההעלאה או העיבוד ב-Pupil Cloud טרם הסתיימו. אפשר לבדוק שוב מאוחר יותר.',
+  requires_mapping: 'לפי הסטטוס שתועד, ההקלטה טרם מופתה. המיפוי נעשה בהעשרה ב-Pupil Cloud.',
+  enrichment_import: 'נתונים ממופים נמצאים בייצוא של ההעשרה. מייבאים אותם במרכז הקבצים, בכרטיס "ייבוא העשרות".',
+  manual_export: 'הגישה הניסיונית להעשרות כבויה בשרת. מורידים את ייצוא ההעשרה מ-Pupil Cloud ומייבאים אותו במרכז הקבצים.',
+  unsupported: null,
+  denied: 'לאסימון שבשרת אין הרשאה להקלטה. אין ללמוד מכך שהנתונים חסרים.',
+  failed: 'לא התקבל מידע ברור על ההקלטה. אין ללמוד מכך שהנתונים חסרים.',
+  unknown: 'Pupil Cloud השיב בלי סטטוס מוכר. אין ללמוד מכך שהנתונים חסרים.',
+  not_linked: 'להקלטה אין מזהה של Pupil Cloud, ולכן אי אפשר לבדוק או למשוך.',
+};
+
+export const STORED_ASSET_LABELS: Record<StoredAssetState, string> = {
+  stored: 'שמור במערכת',
+  not_stored: 'לא שמור',
+  incomplete: 'ההעלאה לא הושלמה',
+  invalid: 'העותק נפסל',
+  disabled: 'השמירה כבויה',
+  not_ready: 'המאגר אינו מוכן',
+  hidden: 'לא מוצג לתפקיד שלך',
+  unsupported: 'אינו נשמר',
+};
+
+export const UNSUPPORTED_ASSET_REASONS: Record<'scene_video' | 'camera_calibration', string> = {
+  scene_video: 'וידאו אינו נמשך ואינו נשמר במערכת. אפשר לצפות בו מקובץ במכשיר, בלשונית "ממתינות לסיווג".',
+  camera_calibration: 'הכיול כלול בייצוא של Pupil Cloud, אבל אינו נדרש למדידה ולכן אינו נשמר.',
+};
+
+export const ACQUISITION_BLOCKER_LABELS: Record<AcquisitionBlocker, string> = {
+  not_linked: 'אין מזהה של Pupil Cloud',
+  ambiguous: 'כמה הקלטות במחקר נושאות את אותו מזהה',
+  all_stored: 'כל מה שנבחר כבר שמור',
+  processing: 'עדיין בעיבוד ב-Pupil Cloud',
+  denied: 'אין הרשאה ב-Pupil Cloud',
+  failed: 'הבדיקה בענן לא הושלמה',
+};
+
+export const ACQUISITION_OUTCOME_LABELS: Record<AcquisitionOutcome, string> = {
+  stored: 'הושלמה',
+  partial: 'הושלמה חלקית',
+  nothing_new: 'ללא קבצים חדשים',
+  failed: 'נכשלה',
+  cancelled: 'בוטלה',
+};
+
+/* ---------- נתוני מבט ברמת הקיבוע (שלב 18E) ---------- */
+
+export const FIXATION_CATEGORY_FILTER_LABELS: Record<LocalGazeCategory | 'quarantined', string> = {
+  ...LOCAL_GAZE_CATEGORY_LABELS,
+  quarantined: 'בהסגר',
+};
+
+export const FIXATION_MAPPING_LABELS: Record<FixationMappingStatus, string> = {
+  mapped: 'ממופה לתמונה',
+  outside_reference: 'מחוץ לתמונה',
+  not_mapped: 'ללא מיפוי',
+  unknown: 'לא ידוע',
+};
+
+export const FIXATION_EXCLUSION_LABELS: Record<FixationExclusionReason, string> = {
+  quarantined: 'השורה בהסגר',
+  mapping_missing: 'אין מיפוי לתמונת הייחוס',
+  outside_reference: 'מחוץ לתמונת הייחוס',
+  category_unknown: 'הסיווג אינו ידוע',
+  category_not_counted: 'הקטגוריה אינה חלק מהיחס',
+  section_unidentified: 'ההקלטה אינה מזוהה במחקר',
+  section_rejected: 'המקטע נדחה בסקירה',
+  section_conflict: 'המקטע מתנגש עם מקטע אחר',
+  section_blocked: 'חסר תנאי למדידה במקטע',
+  approval_outdated: 'אישור המקטע אינו תקף עוד',
+  section_not_approved: 'המקטע טרם אושר',
+  language_not_counted: 'הספר אינו חלק מהיחס (כתב מומצא)',
+  approval_not_saved: 'האישור טרם נשמר בריצה',
+  session_not_selected: 'המפגש לא נבחר לחישוב',
+};
+
+export const FIXATION_FLAG_LABELS: Record<FixationQualityFlag, string> = {
+  ...FIXATION_QUARANTINE_LABELS,
+  ...LOCAL_UNKNOWN_REASON_LABELS,
+  repeated_observation: 'אותו קיבוע מופיע ביותר מתצפית אחת',
+  section_in_conflict: 'המקטע מתנגש עם מקטע אחר',
+  coordinates_not_verified: 'הקואורדינטות לא אומתו',
+  reference_hash_differs: 'תמונת הייחוס שבייצוא אינה זהה לתמונה שבספרייה',
+  approval_outdated: 'אישור המקטע אינו תקף עוד',
+};
+
+export const RECONCILIATION_CAUSE_LABELS: Record<ReconciliationCause, string> = {
+  double_counted: 'קיבוע נכלל יותר מפעם אחת',
+  missing_rows: 'חסרות תצפיות שנספרו בסכום המאושר',
+  extra_rows: 'יש תצפיות שלא נספרו בסכום המאושר',
+  duration_differs: 'סכום המשכים שונה',
+  ratio_differs: 'יחס הקשב לטקסט שונה',
+};
+
+export const OBSERVATION_EXPORT_SCOPE_LABELS: Record<ObservationExportScope, string> = {
+  approved: 'תצפיות מאושרות לניתוח',
+  exploratory: 'תצפיות מסוננות (חקרני)',
+  quality_control: 'תצפיות לבקרת איכות',
+};
+
+export const COORDINATE_STATE_LABELS: Record<'verified' | 'partly_verified' | 'not_verified', string> = {
+  verified: 'אומתו',
+  partly_verified: 'אומתו בחלק מהייצואים',
+  not_verified: 'לא אומתו',
+};
+
+export const RECONCILIATION_STATUS_LABELS: Record<ReconciliationStatus, string> = {
+  nothing_counted: 'אין עדיין מקטעים שנספרים',
+  reconciled: 'התצפיות תואמות את הסכומים המאושרים',
+  incomplete: 'חלק מהקבצים אינם פתוחים',
+  discrepancy: 'נמצא פער מהסכומים המאושרים',
+};
+
+export const RAW_READ_FAILURE_LABELS: Record<
+  'not_utf8' | 'unrecognized' | 'too_many_rows' | 'several_recordings' | 'empty' | 'cancelled',
+  string
+> = {
+  not_utf8: 'קידוד הקובץ אינו UTF-8.',
+  unrecognized: 'כותרות הקובץ אינן הכותרות המתועדות של נתונים גולמיים.',
+  too_many_rows: 'בקובץ יותר שורות מהמותר. הוא לא נקרא.',
+  several_recordings: 'בקובץ נתונים של יותר מהקלטה אחת. הוא לא נקרא.',
+  empty: 'אין בקובץ שורות נתונים שניתן לקרוא.',
+  cancelled: 'הקריאה בוטלה.',
 };

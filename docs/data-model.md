@@ -1252,6 +1252,52 @@ action may also keep a copy in private Storage, when the study's switch is on.
   is derived on screen, never saved, and decides nothing. "Ready for export" means that
   the recording's counted data can enter an analysis file of its hypothesis.
 
+### Data acquisition from Pupil Cloud (Phase 18D)
+
+Flow and rules: [`pupil-cloud-integration.md`](pupil-cloud-integration.md), section 7a. A pull
+adds files to the registry above and one `ResearchAcquisition` to the history; it changes no
+record of `StudyDataset`, no recording status and no approval. For each asset of a recording
+the screen derives two independent states, the source (`CloudAssetState`) and the copy
+(`StoredAssetState`). Cloud checks are kept in memory for the visit only. Raw fixations are in
+scene-camera pixels and are never offered for measurement; only the mapped fixations of an
+enrichment are.
+
+### Fixation observations and the explorer (Phase 18E)
+
+`services/fixationDataset.ts` reads the gaze analysis of the visit as one row per **observation**:
+one physical fixation in one enrichment export. It classifies and approves nothing itself; the
+category, quarantine and exclusion come from the existing pipeline. Nothing is stored: neither
+fixation rows nor filters enter `StudyDataset`, PostgreSQL, the backup or browser storage.
+
+- **Identity.** An observation is identified by export folder, recording, section and fixation
+  ID. The physical fixation is identified by recording and ID, so the same fixation in two
+  exports is marked as repeated and counted at most once. Raw fixations are a separate kind in
+  scene-camera pixels and are never merged with mapped ones.
+- **Reconciliation** (`fixationReconciliation.ts`). Included durations are summed per child,
+  recording and spread and compared exactly with the approved totals. A difference is a blocking
+  finding with its cause; the approved totals are never changed. Without the files of a counted
+  section the result is `incomplete`.
+- **Drawing on a book** needs a position and a verified coordinate system. The scanpath joins
+  consecutive fixations of one section, and breaks at a hidden, unmapped or off-image fixation
+  and at a gap above 1,000 ms (`SCANPATH_MAX_GAP_MS`).
+- **Heatmap** (`heatmap.ts`). A Gaussian kernel on a grid of 256 cells along the longer side,
+  with a standard deviation of 2% of the longer side, cut at three deviations. Each fixation's
+  kernel sums to its weight. `total_duration` weighs by milliseconds; `equal_participants` first
+  scales each participant's durations to a sum of 1. The colour scale is relative to the maximum
+  of the map shown. It is a description of the selected data, not evidence.
+- **Quality** (`recordingQuality.ts`) counts and never excludes. Mapping coverage is the share of
+  valid fixations with a mapping result, and is empty when a physical fixation repeats, when a
+  mapping state is unknown or when there are no valid fixations. Failed mapping is never read as
+  looking away.
+- **Exports** (`observationExports.ts`, `observationExportPackage.ts`) use `canExportAnalysis` and
+  save the `analysis_exports` record before any download. Three scopes: `approved` (blocked unless
+  reconciled), `exploratory` (the table filters) and `quality_control`. The identifying columns
+  are always written. The manifest (version 3) names the filtered fields, never their values.
+- **Timestamps** are written as exact integers in nanoseconds. Software that reads them as
+  floating-point numbers loses precision.
+- **Limits.** 500,000 fixations in memory; measurements in
+  [`phase-18e-deployment.md`](phase-18e-deployment.md).
+
 ### Null is not zero
 
 Every value that may be unavailable is typed `T | null`. `null` means "not
@@ -1831,6 +1877,19 @@ These points were decided provisionally and should be confirmed:
     for export"; the 50 MB limit and uploads without resumption; and who decides on a
     capacity upgrade and on scene videos.
 
+42. **Data acquisition (Phase 18D).** Whether Pupil Labs permits the enrichment list and
+    export addresses; whether `exclude=scene_video` works on the study's account; whether
+    blinks, saccades and frame times are worth storing before a use exists (today they are
+    preselected, `gaze.csv` is not); how the team keeps names out of event and recording
+    names; whether researchers, and not only administrators, may pull data; and the
+    200 MiB and one-at-a-time limits.
+
+43. **Fixation explorer and exports (Phase 18E).** The heatmap kernel (2% of the longer
+    side) and the one-second scanpath gap; whether equal participant weighting should be
+    the default; whether researchers, and not only administrators, should export
+    exploratory files; whether an approved export may leave out participants or
+    recordings; whether JASP keeps 19-digit integers; and the 500,000 limit on a tablet.
+
 ## מילון נתונים
 
 המילון מתאר את השדות כפי שהם מוגדרים ב-`src/models/`. ערך חסר נשמר תמיד כ-`null`
@@ -2174,3 +2233,14 @@ These points were decided provisionally and should be confirmed:
 | `groupSha256` | גיבוב | כן | זהות תיקיית ההעשרה, כמו בריצות הניתוח. |
 | `fileSha256s` | גיבובים | כן | הקבצים שנשמרו מהייצוא. |
 | `versionNumber`, `replacesEnrichmentId` | מספר, מזהה או `null` | כן | הגרסה והייצוא שהוחלף. |
+
+### משיכה מ-Pupil Cloud – `ResearchAcquisition` (שלב 18D)
+
+| שדה | סוג | חובה | משמעות |
+| --- | --- | ---- | ------ |
+| `source`, `evidence` | קודים | כן | נתוני הקלטה או ייצוא העשרה; כתובת מהמפרט או מדוגמה רשמית בלבד. |
+| `recordingId`, `enrichmentId` | מזהה או `null` | אחד מהם | מה נמשך. שם ההעשרה אינו נשמר. |
+| `archiveSha256`, `archiveBytes` | גיבוב, מספר, או `null` | לא | הארכיון שהגיע. הארכיון עצמו אינו נשמר. |
+| `foundCount`, `storedCount`, `alreadyStoredCount`, `failedCount` | מספרים | כן | קבצים שנבחרו ונמצאו, נשמרו, כבר היו שמורים ונכשלו. |
+| `outcome`, `reasonCode` | קודים | תוצאה: כן | תוצאת המשיכה, וקוד הסיבה כשלא הושלמה. |
+| `acquiredBy`, `acquiredAt` | קוד חוקר/ת, מועד | כן | נקבעים במסד. רשומה אינה נערכת ואינה נמחקת. |

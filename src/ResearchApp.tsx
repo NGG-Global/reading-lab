@@ -2,9 +2,11 @@ import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
 import { FixationLoader } from './components/brand/FixationLoader';
 import { AppShell } from './components/layout/AppShell';
+import { DataAcquisitionProvider } from './components/DataAcquisitionProvider';
 import { FileCenterFiltersProvider } from './components/FileCenterFiltersProvider';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
+import { EyeTrackingProvider } from './components/EyeTrackingProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
 import { ResearchFilesProvider } from './components/ResearchFilesProvider';
@@ -36,6 +38,9 @@ const StimuliPage = lazy(() =>
 const AnalysisPage = lazy(() =>
   import('./pages/AnalysisPage').then((module) => ({ default: module.AnalysisPage })),
 );
+const EyeTrackingPage = lazy(() =>
+  import('./pages/EyeTrackingPage').then((module) => ({ default: module.EyeTrackingPage })),
+);
 const FilesPage = lazy(() => import('./pages/FilesPage').then((module) => ({ default: module.FilesPage })));
 const IntegrationsPage = lazy(() =>
   import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
@@ -66,10 +71,12 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
         <ParticipantFiltersProvider>
           <RecordingFiltersProvider>
             <ResearchFilesProvider gateway={researchFiles}>
+            <DataAcquisitionProvider>
             <FileCenterFiltersProvider>
             <ReferenceImageStoreProvider>
               <SceneVideoBatchProvider>
               <GazeImportProvider>
+              <EyeTrackingProvider>
                 <Routes>
                   <Route element={<AppShell />}>
                     <Route index element={<DashboardPage />} />
@@ -96,6 +103,14 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
                       element={
                         <Suspense fallback={<PageFallback />}>
                           <AnalysisPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="eye-tracking"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <EyeTrackingPage />
                         </Suspense>
                       }
                     />
@@ -127,10 +142,12 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
                 </Routes>
+              </EyeTrackingProvider>
               </GazeImportProvider>
               </SceneVideoBatchProvider>
             </ReferenceImageStoreProvider>
             </FileCenterFiltersProvider>
+            </DataAcquisitionProvider>
             </ResearchFilesProvider>
           </RecordingFiltersProvider>
         </ParticipantFiltersProvider>

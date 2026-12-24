@@ -18,6 +18,7 @@ const EMPTY: ResearchFileSnapshot = {
   enabled: { stimuli: true, enrichments: true, eye_tracking: true },
   files: [],
   enrichments: [],
+  acquisitions: [],
 };
 
 let serial = 0;

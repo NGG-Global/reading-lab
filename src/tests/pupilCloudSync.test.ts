@@ -659,7 +659,7 @@ describe('demo listing and gateways', () => {
 
   it('sends nothing when the integration is not configured', async () => {
     const gateway = new NotConfiguredPupilCloudGateway();
-    expect(gateway.features).toEqual({ connectionTest: false, discovery: false, diagnostics: false, serverSync: false });
+    expect(gateway.features).toEqual({ connectionTest: false, discovery: false, diagnostics: false, acquisition: false, serverSync: false });
     expect((await gateway.getStatus()).connection).toBe('not_configured');
     await expect(gateway.discoverRecordings()).rejects.toMatchObject({ reason: 'not_configured' });
     await expect(gateway.synchronize({ participants: [], sessions: [], recordings: [] })).rejects.toMatchObject({

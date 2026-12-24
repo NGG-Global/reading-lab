@@ -12,10 +12,11 @@ import { Field } from '../ui/Field';
 import { LtrText } from '../ui/LtrText';
 import { Modal } from '../ui/Modal';
 import { SelectInput } from '../ui/SelectInput';
+import { CategoryMark } from './CategoryMark';
 import { EnrichmentFacts } from './EnrichmentFacts';
 import { FixationCanvas } from './FixationCanvas';
 import { FixationDetails } from './FixationDetails';
-import { FIXATION_STYLES } from './fixationStyle';
+
 
 const ALL_SECTIONS = '';
 /** מספר השורות בטבלה החלופית; הספירה המלאה מוצגת תמיד. */
@@ -23,18 +24,6 @@ const TABLE_ROWS = 100;
 const DURATION_EXAMPLES = [100, 400, 1000, 3000];
 /** קטגוריות שאין להן מיקום על התמונה: הן נספרות במקרא, ואין מה להציג. */
 const WITHOUT_POSITION: ReadonlySet<LocalGazeCategory> = new Set(['off_book', 'mapping_missing']);
-
-function CategoryMark({ category }: { category: LocalGazeCategory }) {
-  const style = FIXATION_STYLES[category];
-  return (
-    <svg width={22} height={22} aria-hidden="true" className="shrink-0">
-      <circle cx={11} cy={11} r={9} fill={style.color} fillOpacity={0.3} stroke={style.color} strokeWidth={2} strokeDasharray={style.dash} />
-      <text x={11} y={15} textAnchor="middle" fontSize={11} fontWeight={700} fontFamily="var(--font-mono)" fill="var(--dt-ink)">
-        {style.mark}
-      </text>
-    </svg>
-  );
-}
 
 function PointTable({ points, onSelect }: { points: readonly InspectionPoint[]; onSelect: (key: string) => void }) {
   return (
@@ -193,7 +182,7 @@ export function FixationInspectionDialog({
               checked={showPath}
               onChange={setShowPath}
               disabled={!showPoints}
-              hint="קו בין הקיבועים המוצגים לפי זמן ההתחלה, בכל מקטע בנפרד."
+              hint="קו בין קיבועים עוקבים של אותו מקטע. קיבוע שאינו מוצג או הפסקה של יותר משנייה קוטעים אותו."
             >
               רצף הסריקה
             </CheckboxField>

@@ -92,6 +92,8 @@ export interface PupilCloudFeatures {
   serverSync: boolean;
   /** אבחון הנתונים של הקלטה אחת (שלב 18A). */
   diagnostics: boolean;
+  /** בדיקת הנתונים הזמינים ומשיכתם (שלב 18D). */
+  acquisition: boolean;
 }
 
 /** סיבת כישלון של פעולה מול Pupil Cloud. ההודעות אינן מצטטות את השרת. */
@@ -125,7 +127,23 @@ export type PupilServiceReason =
   | 'concurrent_change'
   | 'save_rejected'
   | 'save_outcome_unknown'
-  | 'listing_changed';
+  | 'listing_changed'
+  | 'recording_not_in_study'
+  | 'recording_trashed'
+  | 'recording_not_uploaded'
+  | 'recording_processing'
+  | 'recording_processing_failed'
+  | 'storage_disabled'
+  | 'storage_not_ready'
+  | 'experimental_disabled'
+  | 'export_not_ready'
+  | 'address_not_found'
+  | 'access_denied'
+  | 'redirected'
+  | 'file_too_large'
+  | 'unexpected_answer'
+  /** קוד של הדפדפן: הארכיון לא הגיע בשלמותו. */
+  | 'transfer_interrupted';
 
 /** מצב העיבוד של הקלטה ב-Pupil Cloud, כפי שדווח. `unknown` – לא דווח. */
 export type DiscoveredProcessing = 'processed' | 'processing' | 'error' | 'unknown';

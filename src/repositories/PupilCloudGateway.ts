@@ -1,4 +1,6 @@
 import type {
+  CloudAssetReport,
+  CloudEnrichmentList,
   DiscoveryProgress,
   PupilCloudFailure,
   PupilCloudFeatures,
@@ -14,6 +16,13 @@ import type {
 /** אפשרויות הגילוי: דיווח התקדמות, וביטול כאשר המסך נסגר או ההתחברות הסתיימה. */
 export interface DiscoveryOptions {
   onProgress?: (progress: DiscoveryProgress) => void;
+  signal?: AbortSignal;
+}
+
+/** אפשרויות של הורדת ארכיון: התקדמות וביטול. */
+export interface ArchiveOptions {
+  /** `total` – הגודל שהשרת מסר, או `null` אם אינו ידוע מראש. */
+  onProgress?: (progress: { received: number; total: number | null }) => void;
   signal?: AbortSignal;
 }
 
@@ -57,6 +66,20 @@ export interface PupilCloudGateway {
    * קודים, ספירות ושמות עמודות מתועדים בלבד. אינו שומר דבר.
    */
   diagnoseRecording(request: PupilDiagnosticsRequest): Promise<PupilDiagnostics>;
+  /**
+   * אילו נתונים Pupil Cloud מדווח עבור הקלטות נבחרות, עד `MAX_ASSET_RECORDINGS` בבקשה.
+   * קודים, ספירות וגדלים בלבד. אינו מוריד ואינו שומר דבר.
+   */
+  checkRecordingAssets(recordingIds: readonly string[], options?: { signal?: AbortSignal }): Promise<CloudAssetReport>;
+  /**
+   * הארכיון "Timeseries Data" של הקלטה אחת, בלי וידאו הסצנה, לזיכרון הדפדפן. דבר אינו
+   * נשמר כאן. נדחה ב-`PupilCloudError`; ביטול – ב-`AbortError`.
+   */
+  downloadRecordingData(recordingId: string, options?: ArchiveOptions): Promise<Uint8Array>;
+  /** ניסיוני, כבוי כברירת מחדל בשרת: רשימת ההעשרות של פרויקט המחקר. */
+  listEnrichments(options?: { signal?: AbortSignal }): Promise<CloudEnrichmentList>;
+  /** ניסיוני, כבוי כברירת מחדל בשרת: ייצוא של העשרה אחת, לזיכרון הדפדפן. */
+  downloadEnrichment(enrichmentId: string, options?: ArchiveOptions): Promise<Uint8Array>;
   /** מתעד סנכרון שהושלם בהפעלה זו (מועד הסנכרון האחרון). אינו שולח דבר. */
   recordSynchronization(): Promise<void>;
 }
@@ -80,6 +103,9 @@ export class PupilCloudError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+/** מספר ההקלטות המרבי בבדיקת נתונים אחת, כמו בשרת (`recordingAssets.ts`). */
+export const MAX_ASSET_RECORDINGS = 5;
 
 /** ממיר כל שגיאה לסיבה שאפשר להציג. */
 export function toPupilCloudFailure(error: unknown): PupilCloudFailure {
@@ -115,6 +141,7 @@ export class NotConfiguredPupilCloudGateway implements PupilCloudGateway {
     discovery: false,
     serverSync: false,
     diagnostics: false,
+    acquisition: false,
   };
 
   getStatus(): Promise<PupilCloudStatus> {
@@ -134,6 +161,22 @@ export class NotConfiguredPupilCloudGateway implements PupilCloudGateway {
   }
 
   diagnoseRecording(_request: PupilDiagnosticsRequest): Promise<PupilDiagnostics> {
+    return Promise.reject(new PupilCloudError('not_configured'));
+  }
+
+  checkRecordingAssets(_recordingIds: readonly string[]): Promise<CloudAssetReport> {
+    return Promise.reject(new PupilCloudError('not_configured'));
+  }
+
+  downloadRecordingData(_recordingId: string): Promise<Uint8Array> {
+    return Promise.reject(new PupilCloudError('not_configured'));
+  }
+
+  listEnrichments(): Promise<CloudEnrichmentList> {
+    return Promise.reject(new PupilCloudError('not_configured'));
+  }
+
+  downloadEnrichment(_enrichmentId: string): Promise<Uint8Array> {
     return Promise.reject(new PupilCloudError('not_configured'));
   }
 

@@ -6,6 +6,8 @@ import type {
   AnalysisExportWarning,
   AnalysisMeasurementSource,
   DatasetChanges,
+  ObservationExportScope,
+  ReconciliationStatus,
   StudyDataset,
 } from '../models';
 import { sha256Text } from '../utils/sha256';
@@ -57,6 +59,18 @@ export function analysisWarnings(
     .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 }
 
+/** גיבוב לכל קובץ פעם אחת: קובץ תצפיות יכול להכיל מאות אלפי שורות. */
+const fileHashes = new WeakMap<ExportFile, string>();
+
+function hashOf(file: ExportFile): string {
+  let sha256 = fileHashes.get(file);
+  if (sha256 === undefined) {
+    sha256 = fileSha256(file.content);
+    fileHashes.set(file, sha256);
+  }
+  return sha256;
+}
+
 /** תוכן קובץ כבתים לגיבוב: כפי שיורד (UTF-8, כולל סימן סדר הבתים של קובצי ה-CSV). */
 export function fileSha256(content: string): string {
   return sha256Text(content);
@@ -81,7 +95,7 @@ export function analysisStateSha256(input: AnalysisStateInput): string {
       'analysis-state-2',
       ANALYSIS_SPEC_VERSION,
       input.runCode,
-      input.files.map((file) => [file.filename, fileSha256(file.content)]),
+      input.files.map((file) => [file.filename, hashOf(file)]),
       input.sections
         .filter((section) => section.counted)
         .map((section) => [
@@ -123,6 +137,23 @@ export interface ManifestInput {
   storedSectionCount: number;
   warnings: readonly AnalysisExportWarning[];
   referenceCodes: readonly string[];
+  /** הקבצים שכבר נבנו מהטבלאות, כדי לא לבנות קובץ גדול פעמיים. */
+  files?: readonly ExportFile[];
+  /** תיאור ייצוא ברמת התצפית (שלב 18E). בלעדיו המניפסט זהה לגרסה 2. */
+  observations?: ObservationManifest;
+}
+
+export interface ObservationManifest {
+  export_scope: ObservationExportScope;
+  is_primary_research_export: boolean;
+  /** האם נכללו כל הנבדקים וההקלטות, או רק חלק שנבחר. */
+  selection: 'all' | 'participants' | 'recordings';
+  /** שמות השדות שסוננו. ערך חיפוש חופשי אינו נרשם. */
+  filtered_by: string[];
+  reconciliation: ReconciliationStatus;
+  observation_rows: number;
+  included_rows: number;
+  timestamps: string;
 }
 
 /** גרסאות ה-AOI המקומיות של המקטעים שנספרו: תמונה, מספר גרסה וגיבוב הגאומטריה. */
@@ -147,13 +178,13 @@ function localDefinitions(sections: readonly CountableSection[]) {
  */
 export function buildManifest(input: ManifestInput): ExportFile {
   const files = input.tables.map((table) => {
-    const file = toExportFile(table);
-    return { name: table.filename, sha256: fileSha256(file.content), rows: table.rows.length, columns: [...table.headers] };
+    const file = input.files?.find((entry) => entry.filename === table.filename) ?? toExportFile(table);
+    return { name: table.filename, sha256: hashOf(file), rows: table.rows.length, columns: [...table.headers] };
   });
   const counted = input.sections.filter((section) => section.counted);
   const manifest = {
     format: 'daniel-test-analysis-manifest',
-    manifest_version: 2,
+    manifest_version: input.observations === undefined ? 2 : 3,
     spec_version: ANALYSIS_SPEC_VERSION,
     analysis_run: input.runCode,
     analysis_state_sha256: input.stateSha256,
@@ -179,6 +210,7 @@ export function buildManifest(input: ManifestInput): ExportFile {
         }))
         .sort((a, b) => (a.enrichment_sha256 < b.enrichment_sha256 ? -1 : 1)),
     },
+    ...(input.observations === undefined ? {} : { observations: input.observations }),
     statistics: 'none: no inferential test was run; the files are prepared for JASP',
     participant_identifier:
       'participant_id is the participant code exactly as stored (text; leading zeros and letter suffixes are significant); analysis_id is P_ followed by participant_id',
@@ -223,7 +255,7 @@ export interface ExportRecordInput {
 export function buildExportRecordChanges(input: ExportRecordInput): DatasetChanges {
   const files: AnalysisExportFile[] = input.files.map((file) => ({
     name: file.filename as AnalysisExportFileName,
-    sha256: fileSha256(file.content),
+    sha256: hashOf(file),
     rowCount: input.rowCounts[file.filename] ?? 0,
   }));
   const record: AnalysisExportRecord = {

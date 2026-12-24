@@ -169,6 +169,19 @@ Conclusions:
 
 No plan is changed by the application or by this phase.
 
+## Files pulled from Pupil Cloud (Phase 18D)
+
+Four more kinds may be stored under the raw data switch: `raw_events`, `raw_blinks`,
+`raw_saccades` and `scene_timestamps` (migration 0016). They come from the same export as
+`raw_fixations` and are used in no calculation. A file pulled from the cloud takes the path
+described above: hash, reservation, upload without overwriting, confirmation. The archive is
+opened in the browser and discarded; camera intrinsics, video and unknown files in it are not
+stored. `events.csv` holds event names and `sections.csv` may hold recording names, both as
+typed in Pupil Cloud: the application neither shows nor filters them, so a file with a
+person's name must not be stored.
+
+A build older than 18D cannot read the registry once a file of a new kind is stored.
+
 ## Scene videos (later phase)
 
 Before a `study-recordings` bucket is added: measure real files, choose a plan

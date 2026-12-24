@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   BookImage,
   Cable,
+  Eye,
   FlaskConical,
   FolderArchive,
   LayoutDashboard,
@@ -41,6 +42,7 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   { path: '/files', label: 'מרכז הקבצים', icon: FolderArchive, group: 'data' },
   { path: '/import-export', label: 'ייבוא וייצוא', icon: ArrowLeftRight, group: 'data' },
   { path: '/analysis', label: 'הכנה לניתוח', icon: FlaskConical, group: 'data' },
+  { path: '/eye-tracking', label: 'נתוני מבט', icon: Eye, group: 'data' },
   { path: '/integrations', label: 'חיבורי מערכת', icon: Cable, group: 'system' },
   { path: '/settings', label: 'הגדרות', icon: Settings, group: 'system' },
 ];

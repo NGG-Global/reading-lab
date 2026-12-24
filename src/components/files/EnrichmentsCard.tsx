@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useResearchFiles } from '../../hooks/useResearchFiles';
 import { useCapabilities } from '../../hooks/useWorkspace';
-import type { ResearchEnrichment, ResearchFileFailure, ResearchFileSnapshot } from '../../models';
+import type { ResearchEnrichment, ResearchFileFailure, ResearchFileSnapshot, StudyDataset } from '../../models';
 import { buildEnrichmentRows, type FileRow } from '../../services/fileCenter';
 import { formatCount, formatDateTime, formatNumber } from '../../utils/format';
+import { EnrichmentFollowUpPanel } from './EnrichmentFollowUpPanel';
 import { storedExportName } from '../analysis/pupilGroupName';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -14,11 +15,20 @@ import { LtrText } from '../ui/LtrText';
 import { FileFailure } from './FileFailure';
 
 /** ייצואי ההעשרה הרשומים, גרסאותיהם וההעברה לארכיון. */
-export function EnrichmentsCard({ snapshot, rows }: { snapshot: ResearchFileSnapshot; rows: readonly FileRow[] }) {
+export function EnrichmentsCard({
+  dataset,
+  snapshot,
+  rows,
+}: {
+  dataset: StudyDataset;
+  snapshot: ResearchFileSnapshot;
+  rows: readonly FileRow[];
+}) {
   const { archiveEnrichment } = useResearchFiles();
   const { canArchive } = useCapabilities();
   const [target, setTarget] = useState<ResearchEnrichment | null>(null);
   const [failure, setFailure] = useState<ResearchFileFailure | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const enrichments = buildEnrichmentRows(snapshot, rows);
   const isArchived = target !== null && target.archivedAt !== null;
@@ -63,6 +73,19 @@ export function EnrichmentsCard({ snapshot, rows }: { snapshot: ResearchFileSnap
                     )}
                   </p>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                {enrichment.archivedAt === null ? (
+                  <Button
+                    size="sm"
+                    aria-expanded={openId === enrichment.id}
+                    aria-label={`לקראת מדידה: ${storedExportName(enrichment.groupSha256)}`}
+                    onClick={() => {
+                      setOpenId(openId === enrichment.id ? null : enrichment.id);
+                    }}
+                  >
+                    לקראת מדידה
+                  </Button>
+                ) : null}
                 {canArchive ? (
                   <Button
                     size="sm"
@@ -75,6 +98,10 @@ export function EnrichmentsCard({ snapshot, rows }: { snapshot: ResearchFileSnap
                   >
                     {enrichment.archivedAt === null ? 'העברה לארכיון' : 'החזרה'}
                   </Button>
+                ) : null}
+                </div>
+                {openId === enrichment.id ? (
+                  <EnrichmentFollowUpPanel dataset={dataset} snapshot={snapshot} enrichment={enrichment} />
                 ) : null}
               </li>
             ))}

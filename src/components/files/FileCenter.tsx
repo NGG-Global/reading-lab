@@ -10,6 +10,7 @@ import { FixationLoader } from '../brand/FixationLoader';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EnrichmentsCard } from './EnrichmentsCard';
+import { EnrichmentImportCard } from './EnrichmentImportCard';
 import { FileCenterSummaryCards } from './FileCenterSummaryCards';
 import { FileDetailDrawer } from './FileDetailDrawer';
 import { FileFailure } from './FileFailure';
@@ -24,8 +25,7 @@ const CATEGORIES: readonly ResearchFileCategory[] = ['stimuli', 'enrichments', '
 export function FileCenter({ dataset }: { dataset: StudyDataset }) {
   const { status, snapshot, failure, refresh, storage } = useResearchFiles();
   const canSeeRaw = useCanSeeRawFiles();
-  const { filters, setFilters } = useFileCenterFilters();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const { filters, setFilters, openFileId: openId, setOpenFileId: setOpenId } = useFileCenterFilters();
   const [refreshing, setRefreshing] = useState(false);
   const rows = useMemo(() => (snapshot === null ? [] : buildFileRows(dataset, snapshot)), [dataset, snapshot]);
   const shown = useMemo(() => filterFileRows(dataset, rows, filters), [dataset, rows, filters]);
@@ -97,7 +97,8 @@ export function FileCenter({ dataset }: { dataset: StudyDataset }) {
           setFilters(EMPTY_FILE_FILTERS);
         }}
       />
-      {canSeeRaw ? <EnrichmentsCard snapshot={snapshot} rows={rows} /> : null}
+      <EnrichmentImportCard dataset={dataset} snapshot={snapshot} />
+      {canSeeRaw ? <EnrichmentsCard dataset={dataset} snapshot={snapshot} rows={rows} /> : null}
       <RawExportCard dataset={dataset} snapshot={snapshot} />
       {openRow === null ? null : (
         <FileDetailDrawer

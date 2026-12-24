@@ -13,6 +13,10 @@ function textOf(entry: OpenedExport): string {
       return 'קובץ הקיבועים כבר פתוח בביקור זה.';
     case 'too_many_groups':
       return 'פתוחות יותר מדי תיקיות. הייצוא לא נפתח.';
+    case 'over_budget':
+      return 'לא נפתח: יחד איתו היו פתוחים יותר מדי קיבועים. אפשר להסיר ייצוא פתוח ולנסות שוב.';
+    case 'cancelled':
+      return 'הפתיחה בוטלה.';
     case 'failed':
       return entry.problem === null
         ? RESEARCH_FILE_FAILURE_LABELS[entry.failure ?? 'failed']

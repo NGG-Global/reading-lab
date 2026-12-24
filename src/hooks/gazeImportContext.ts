@@ -11,6 +11,12 @@ import type { EffectiveRunState, RunOverrides, RunRecords } from '../services/an
 import type { AddGazeFileOutcome, GazeSourceFile } from '../services/gazeImport';
 import type { AddPupilGroupOutcome, PupilExportGroup } from '../services/pupilExport';
 
+export interface InspectionRequest {
+  groupId: string;
+  /** `null` – המקטע הראשון של הייצוא. */
+  recordingId: string | null;
+}
+
 /**
  * קובצי המבט שנבחרו במכשיר, המיפוי והסקירות – בזיכרון בלבד. הקבצים עצמם אינם נשמרים
  * לעולם, בשום מקום. ההחלטות (הגדרות, שיוך תוויות, אישורים, סקירות ובחירות) נשמרות
@@ -49,6 +55,12 @@ export interface GazeImportValue {
   coordinateVerifications: Readonly<Record<string, GazeCoordinateVerification>>;
   /** רושם אימות מפורש של תיקייה; `null` מבטל את האימות. */
   verifyCoordinates: (groupId: string, verification: GazeCoordinateVerification | null) => void;
+  /**
+   * בקשה לפתוח את תצוגת הקיבועים של ייצוא שנפתח מהמאגר (שלב 18D). נענית בעמוד הניתוח
+   * ואינה משנה שיוך, אימות או סקירה.
+   */
+  inspectionRequest: InspectionRequest | null;
+  requestInspection: (request: InspectionRequest | null) => void;
   updateSettings: (update: (current: GazeImportSettings) => GazeImportSettings) => void;
   setReviews: (update: (current: Readonly<Record<string, GazeSectionReview>>) => Record<string, GazeSectionReview>) => void;
   /** המפגש שנבחר במפורש לחישוב ה-PA של כל ילד/ה (לפי מזהה הילד/ה). */

@@ -10,15 +10,16 @@ export function useFileCenterFilters(): FileCenterFiltersValue {
   return value;
 }
 
-/** מעבר למרכז הקבצים עם סינון מוכן. הסינון נקבע בזיכרון לפני הניווט. */
-export function useOpenFileCenter(): (filters: Partial<FileFilters>) => void {
-  const { setFilters } = useFileCenterFilters();
+/** מעבר למרכז הקבצים עם סינון מוכן, ואם התבקש – עם פרטי קובץ פתוחים. הסינון נקבע בזיכרון לפני הניווט. */
+export function useOpenFileCenter(): (filters: Partial<FileFilters>, fileId?: string) => void {
+  const { setFilters, setOpenFileId } = useFileCenterFilters();
   const navigate = useNavigate();
   return useCallback(
-    (filters) => {
+    (filters, fileId) => {
+      setOpenFileId(fileId ?? null);
       setFilters({ ...EMPTY_FILE_FILTERS, ...filters });
       void navigate('/files');
     },
-    [setFilters, navigate],
+    [setFilters, setOpenFileId, navigate],
   );
 }

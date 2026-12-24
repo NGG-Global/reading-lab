@@ -7,7 +7,6 @@ import { buildDemoPupilExport } from '../../services/demoPupilExport';
 import {
   listAllReferenceChoices,
   type GazeAnalysis,
-  type GazeReferenceChoice,
   type PupilGroupReport,
 } from '../../services/gazeImport';
 import {
@@ -16,14 +15,13 @@ import {
   readPupilZip,
   type AddPupilGroupOutcome,
   type PupilReadResult,
-  type PupilSourceEntry,
 } from '../../services/pupilExport';
 import { DEFAULT_ZIP_LIMITS } from '../../services/zipArchive';
 import { readFileBytes } from '../../utils/files';
+import { DIRECTORY_PICKER_PROPS, PICKER_CLASS, pickedEntries } from '../../utils/pickedFiles';
 import { formatCount, formatNumber, MISSING_VALUE } from '../../utils/format';
 import {
   FIXATION_QUARANTINE_LABELS,
-  formatSlotLabel,
   PRINTED_LANGUAGE_LABELS,
   PUPIL_FILE_ISSUE_LABELS,
   PUPIL_FILE_KIND_LABELS,
@@ -35,26 +33,17 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { LtrText } from '../ui/LtrText';
 import { SelectInput } from '../ui/SelectInput';
+import { referenceChoiceLabel } from '../files/referenceChoiceLabel';
 import { StoredExportsPanel } from '../files/StoredExportsPanel';
 import { StoreExportPanel } from '../files/StoreExportPanel';
 import { CoordinateStatus } from './CoordinateStatus';
 import { PUPIL_SOURCE_LABELS, pupilGroupName } from './pupilGroupName';
-
-// מאפייני בחירת תיקייה. אינם חלק מהגדרות הטיפוסים של React, ולכן מועברים כאובייקט.
-const DIRECTORY_PICKER_PROPS: Record<string, string> = { webkitdirectory: '', directory: '' };
-
-const PICKER_CLASS =
-  'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-xs transition-colors hover:bg-surface-hover has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent has-disabled:cursor-not-allowed has-disabled:opacity-60';
 
 const NO_CHOICE = '';
 
 interface ReadMessage {
   text: string;
   tone: 'success' | 'warning' | 'danger';
-}
-
-function choiceLabel(choice: GazeReferenceChoice): string {
-  return `${choice.editionCode} · ${formatSlotLabel(choice.slot)} · גרסה ${String(choice.revision)}${choice.current ? '' : ' (קודמת)'}`;
 }
 
 /** ממצאים שנוגעים רק לשיוך של Pupil Cloud. */
@@ -121,7 +110,7 @@ function GroupReport({
     { value: NO_CHOICE, label: choices.length === 0 ? 'אין מהדורה בספרייה' : 'לא נבחרה' },
     ...choices.map((entry) => ({
       value: entry.imageId,
-      label: `${choiceLabel(entry)}${report.referenceMatches.some((match) => match.imageId === entry.imageId) ? ' – תוכן זהה' : ''}`,
+      label: `${referenceChoiceLabel(entry)}${report.referenceMatches.some((match) => match.imageId === entry.imageId) ? ' – תוכן זהה' : ''}`,
     })),
   ];
   const labelConflicts = [...analysis.labels.entries()].filter(([, entry]) => entry.texts.size > 1).length;
@@ -248,14 +237,14 @@ function GroupReport({
           <p className="text-sm text-ink-2">
             {suggested === undefined
               ? 'כמה גרסאות בספרייה זהות בתוכנן לתמונה שבייצוא. יש לבחור ולאשר אחת מהן.'
-              : `תמונה זהה בתוכנה נמצאה בספרייה: ${choiceLabel(suggested)}. זו הצעה בלבד – נדרש אישור.`}
+              : `תמונה זהה בתוכנה נמצאה בספרייה: ${referenceChoiceLabel(suggested)}. זו הצעה בלבד – נדרש אישור.`}
           </p>
         )}
         {report.confirmation === null ? (
           <Badge tone="pending">השיוך טרם אושר – המקטעים אינם נספרים</Badge>
         ) : (
           <Badge tone="success">
-            אושר: {report.confirmedChoice === null ? 'הגרסה אינה בספרייה עוד' : choiceLabel(report.confirmedChoice)}
+            אושר: {report.confirmedChoice === null ? 'הגרסה אינה בספרייה עוד' : referenceChoiceLabel(report.confirmedChoice)}
             {report.confirmation.basis === 'hash_match' ? ' (לפי תוכן זהה)' : ' (בחירה ידנית)'}
             {report.confirmation.confirmedBy === null ? '' : ` · ${report.confirmation.confirmedBy}`}
           </Badge>
@@ -345,25 +334,12 @@ export function PupilExportCard({ dataset, analysis }: { dataset: StudyDataset; 
     setBusy(false);
   };
 
-  const entriesOf = (list: readonly File[]): PupilSourceEntry[] =>
-    list.map((file) => ({
-      path: file.webkitRelativePath || file.name,
-      size: file.size,
-      read: async () => {
-        try {
-          return { ok: true, data: new Uint8Array(await file.arrayBuffer()) };
-        } catch {
-          return { ok: false, issue: 'read_failed' };
-        }
-      },
-    }));
-
   const handleFiles = (source: 'files' | 'folder') => (event: ChangeEvent<HTMLInputElement>) => {
     const list = [...(event.target.files ?? [])];
     event.target.value = '';
     if (list.length === 0) return;
     setBusy(true);
-    void readPupilEntries(entriesOf(list), source).then((read) => {
+    void readPupilEntries(pickedEntries(list), source).then((read) => {
       finish([read]);
     });
   };

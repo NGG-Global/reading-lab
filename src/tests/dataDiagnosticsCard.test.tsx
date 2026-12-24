@@ -37,9 +37,17 @@ function dataset(): StudyDataset {
   });
 }
 
+const unusedMethod = (): never => {
+  throw new Error('not used');
+};
+
 class DiagnosticGateway implements PupilCloudGateway {
+  readonly checkRecordingAssets = unusedMethod;
+  readonly downloadRecordingData = unusedMethod;
+  readonly listEnrichments = unusedMethod;
+  readonly downloadEnrichment = unusedMethod;
   readonly mode = 'live';
-  readonly features = { connectionTest: true, discovery: true, serverSync: true, diagnostics: true };
+  readonly features = { connectionTest: true, discovery: true, serverSync: true, diagnostics: true, acquisition: false };
   respond: (request: PupilDiagnosticsRequest) => Promise<PupilDiagnostics> = (request) =>
     Promise.resolve({ ...buildDemoDiagnostics(request, CHECKED_AT), requestCount: 6 });
   readonly diagnoseRecording = vi.fn((request: PupilDiagnosticsRequest) => this.respond(request));

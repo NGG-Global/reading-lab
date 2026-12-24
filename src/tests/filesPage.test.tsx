@@ -90,7 +90,7 @@ describe('the file centre in the database workspace', () => {
     const view = await openAs('admin', memory);
     const card = await screen.findByRole('region', { name: 'הוספת נתוני מעקב גולמיים' });
     const picker = () => within(card).getByLabelText('בחירת קובצי CSV');
-    await view.user.upload(picker(), [asFile(gazeCsv('1')), asFile('x', 'events.csv')]);
+    await view.user.upload(picker(), [asFile(gazeCsv('1')), asFile('x', 'notes.csv')]);
     expect(await within(card).findByText('זוהו קובץ אחד. קבצים אחרים שלא נקראו: 1.')).toBeInTheDocument();
     const save = () => within(card).getByRole('button', { name: /^שמירת הקבצים שסומנו/ });
     expect(save()).toBeDisabled();
@@ -220,13 +220,14 @@ describe('the file centre in the database workspace', () => {
     const openers = await screen.findAllByRole('button', { name: new RegExp(recording.id) });
     await view.user.click(at(openers, 0));
     const drawer = await screen.findByRole('dialog', { name: `הקלטה ${recording.id}` });
-    const items = within(within(drawer).getByRole('list', { name: `זמינות הנתונים של ${recording.id}` })).getAllByRole('listitem');
+    const availability = within(within(drawer).getByRole('list', { name: `זמינות הנתונים של ${recording.id}` }));
+    const items = availability.getAllByRole('listitem');
     expect(items).toHaveLength(10);
     await waitFor(() => {
-      expect(within(drawer).getByText('נתוני מבט גולמיים').closest('li')).toHaveTextContent('קיים');
+      expect(availability.getByText('נתוני מבט גולמיים').closest('li')).toHaveTextContent('קיים');
     });
-    expect(within(drawer).getByText('קיבועים גולמיים').closest('li')).toHaveTextContent('חסר');
-    await view.user.click(within(drawer).getByRole('button', { name: 'הקבצים של ההקלטה במרכז הקבצים' }));
+    expect(availability.getByText('קיבועים גולמיים').closest('li')).toHaveTextContent('חסר');
+    await view.user.click(within(drawer).getByRole('button', { name: 'פתיחה במרכז הקבצים' }));
     await screen.findByRole('heading', { level: 1, name: 'מרכז הקבצים' });
     expect(await screen.findByLabelText('הקלטה')).toHaveValue(recording.id);
     expect(await within(await list()).findByText('מוצגים 1 מתוך 1')).toBeInTheDocument();

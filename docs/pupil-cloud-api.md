@@ -1,4 +1,4 @@
-# Pupil Cloud API – capability matrix (Phases 9C, 10A and 18A)
+# Pupil Cloud API – capability matrix (Phases 9C, 10A, 18A and 18D)
 
 This document records what the official Pupil Cloud API documents, as checked on
 **18 December 2026**, and what the project uses. It is the basis for the
@@ -8,7 +8,10 @@ request was sent with a token, and no workspace, project or recording was read.
 
 **Updated on 21 December 2026 for Phase 18A:** section 7 adds the addresses
 found in official Pupil Labs example code, the evidence classes and the
-requests of the data diagnostic. The API may have changed since; check the
+requests of the data diagnostic.
+
+**Updated on 23 December 2026 for Phase 18D:** section 8 is the capability matrix
+of the research data acquisition. The API may have changed since; check the
 specification again before relying on it.
 
 ## 1. Sources and method
@@ -445,3 +448,93 @@ token or upstream body.
    orientation.
 3. The columns of `sections.csv` and the stability of section identifiers.
 4. The accepted values of `exclude` in the raw-data export.
+
+## 8. Research data acquisition (Phase 18D)
+
+Checked on 23 December 2026, without a token. **No address below was called with
+credentials.** The specification still has version 2.0 and 47 paths; its
+SHA-256 is `9a370c39d4ef063878bf89742f120f55bc118ed0cd90b97778ca55c2a1af9bde`,
+which differs from the copy read on 20 December.
+
+### 8.1 Sources added in this phase
+
+| Source | What it shows |
+| ------ | ------------- |
+| `https://api.cloud.pupil-labs.com/v2/swagger.json` | The primary source. |
+| Script `cloud_csv_files.py`, posted by Pupil Labs staff on 23 September 2025 (`https://chat-archive.pupil-labs.com/logs/neon/2025/09/`) | The "Timeseries" CSV files through `recordings:raw-data-export` with `ids` and `exclude=["scene_video"]`. |
+| Pupil Labs staff, 20 October 2025 (`https://chat-archive.pupil-labs.com/logs/neon/2025/10/`) | The video can be excluded; downloading one recording at a time is recommended for large projects. |
+| Script `example_download_cloud.py`, Pupil Labs staff, August 2024 (`https://chat-archive.pupil-labs.com/static/attachments/12/1271/1271370016310300674/example_download_cloud.py`) | The archive holds one folder per recording. |
+| Alpha Lab, *Scanpath on a reference image* and *Multi-measure AOI* (`https://docs.pupil-labs.com/alpha-lab/`), with the code they link | The enrichment list and export addresses. |
+| `https://docs.pupil-labs.com/neon/data-collection/data-format/` | The files and columns of the Timeseries download. |
+| `https://docs.pupil-labs.com/neon/pupil-cloud/enrichments/reference-image-mapper/` | The files of the mapper export; its coordinates are reference image pixels. |
+
+### 8.2 Capability matrix
+
+Support: **S** in the specification; **S+E** the address is in the specification
+and one parameter value comes from official example code only; **E** official
+example code only; **N** no documented read.
+"Runtime check" means that a mocked test is all there is until the team runs the
+acceptance checklist.
+
+| Data | Support | Address and answer | Used by 18D | Limits and open points |
+| ---- | ------- | ------------------ | ----------- | ---------------------- |
+| Recording file manifest | S | `GET /workspaces/{ws}/recordings/{rid}/files` → `RecordingFile[]` | Yes: categories, counts and sizes | Native formats, not the CSV files. `download_url` and `upload_url` are never read or returned. |
+| Recording metadata | S | `GET /workspaces/{ws}/recordings/{rid}` → `Recording` | Yes (since 10A) | `is_processed`, `is_uploaded`, `trashed_at` decide whether a pull is attempted. |
+| Raw fixations | S+E | `GET /workspaces/{ws}/recordings:raw-data-export?ids={rid}&exclude=scene_video` → ZIP; 503 while uploading | Yes | Runtime check. **Scene-camera pixels, not the reference image.** The value `scene_video` is not in the specification; if it is ignored the archive includes the video and usually exceeds the 200 MiB cap. |
+| Raw gaze | S+E | Same archive, `gaze.csv` | Yes, optional, not preselected | As above. |
+| Blinks, saccades | S+E | Same archive, `blinks.csv`, `saccades.csv` | Yes | As above. |
+| Recording events | S; S+E | `GET …/recordings/{rid}/events` → `RecordingEvent[]`; `events.csv` in the archive | Count only; the file is pulled | **Event names are free text** and may hold personal details. |
+| Recording timestamps | S | `recorded_at`, `duration_ns` of `Recording` | Yes (since 10A) | – |
+| Scene camera timestamps | S+E | Same archive, `world_timestamps.csv` | Yes | One row per video frame. |
+| Camera calibration | S | `GET …/recordings/{rid}/scene_camera.{format}` → `SceneCameraIntrinsics`; `scene_camera.json` in the archive | No | The accepted values of `format` are not documented, and no feature uses the data. |
+| Enrichment discovery | E | `GET …/projects/{pid}/enrichments/` | Yes, behind the experimental switch | Only `id` and `name` are read by the examples. |
+| Enrichment type, status, recordings, reference image name | N | – | A type or status in the answer is shown as "reported, unverified"; recordings and image are shown after the export was read | Never shown as absent. |
+| Enrichment export (ZIP) | E | `GET …/projects/{pid}/enrichments/{eid}/export` | Yes, behind the experimental switch | Holds **every** recording of the enrichment. A redirect is refused, not followed. |
+| Mapped fixation coordinates | E | `fixations.csv` in the export | Yes | Reference image pixels; the origin is still unverified (Phase 18B). |
+| Reference image | E | `reference_image.jpeg` or `.png` in the export | Yes | Pupil Cloud may re-encode the image, so an exact hash match is not expected; association is then manual. |
+| Mapping sections | E | `sections.csv` in the export | Yes | Columns are not itemised in the documentation. **It may hold recording or wearer names** (Pupil Labs staff, October 2023). |
+| AOI fixation assignments, AOI metrics | E | `aoi_fixations.csv`, `aoi_metrics.csv` in the export | Yes, when present | Only if AOIs were drawn in Pupil Cloud. The specification offers `POST` exports only, which are never called. |
+| AOI statistics | S | `GET …/enrichments/{eid}/aois:stats` | Diagnostic only (18A) | The answer has no documented schema. |
+| Scene video | S | `…/recordings/{rid}.zip`, `…/files/{filename}` (may answer 302) | **No** | Not downloaded and not stored; needs its own decision. |
+| Creating or running an enrichment | N | – | No | Read-only by rule; Pupil Labs staff stated in October 2023 that it is not possible through the API. |
+
+### 8.3 The functions
+
+| Function | Request | Answer |
+| -------- | ------- | ------ |
+| `pupil-recording-assets` | `{ studyId, recordingIds }`, 1–5 | JSON: categories, counts, sizes, issue codes |
+| `pupil-import-research-data` | `{ studyId, recordingId }` | The archive as a stream, or a JSON refusal code |
+| `pupil-enrichment-import` | `{ studyId, action: 'list' }` or `{ studyId, action: 'export', enrichmentId }` | JSON list, the archive as a stream, or a JSON refusal code |
+
+All three require an active administrator or researcher, the authorised study
+classified `study`, the project `daniel test`, and `verify_jwt`. The import
+functions also require the storage switch of the category to be on, and the
+recording to be registered in the study and listed by the project.
+
+**Why the archive is relayed and not opened on the server.** A Supabase Edge
+Function has 256 MB of memory and 2 seconds of CPU time per request, with a wall
+clock of 150 seconds on the Free plan
+(`https://supabase.com/docs/guides/functions/limits`, read on 23 December 2026).
+Inflating and hashing an archive can exceed the CPU limit. The function
+therefore checks the scope, passes the bytes on as they arrive (at most 200 MiB,
+60 seconds to start, 140 seconds in all) and keeps nothing. The browser reads
+the archive in memory, and the selected files are stored through the 18C path
+under the researcher's own permissions. The token never reaches the browser.
+Fallback for an archive beyond these limits: a manual download from Pupil Cloud
+and import from the device.
+
+**Enrichment scope.** Pupil Cloud is asked for the enrichment inside the
+authorised workspace and project. The server does not read the archive, so the
+browser checks its recordings: a file with one recording that the study does not
+hold is refused whole and nothing of it is stored.
+
+**Experimental switch.** `PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED` is an Edge
+Function secret; only the exact value `true` opens the enrichment addresses. It
+is off by default and independent of `PUPIL_INTEGRATION_ENABLED`.
+
+### 8.4 Questions to Pupil Labs (in addition to 7.3)
+
+1. The supported values of `exclude`, and whether `scene_video` is stable.
+2. Whether the enrichment list and export addresses may be used, and with which
+   fields and rate limits.
+3. Whether the export returns the uploaded reference image unchanged.

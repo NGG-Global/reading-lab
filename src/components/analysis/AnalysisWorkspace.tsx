@@ -1,13 +1,7 @@
 import { useMemo } from 'react';
-import { useGazeImport } from '../../hooks/useGazeImport';
-import { useResearchFiles } from '../../hooks/useResearchFiles';
+import { useGazeAnalysis } from '../../hooks/useGazeAnalysis';
 import type { StudyDataset } from '../../models';
-import { assessAnalysis, buildAnalysisExportTables } from '../../services/analysisExports';
-import { countableSavedSections, resolveSavedSections } from '../../services/analysisRuns';
-import { analyzeGazeImport } from '../../services/gazeImport';
-import type { CountableSection } from '../../services/printAttention';
-import { markReplacedSources } from '../../services/pupilStorage';
-import { replacedGroupShas } from '../../services/researchFiles';
+import { buildAnalysisExportTables } from '../../services/analysisExports';
 import { AnalysisExportsCard } from './AnalysisExportsCard';
 import { AnalysisRunCard } from './AnalysisRunCard';
 import { GazeFilesCard } from './GazeFilesCard';
@@ -29,41 +23,8 @@ import { PupilExportCard } from './PupilExportCard';
  * וההגדרות השמורים עם הסכומים השמורים.
  */
 export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
-  const {
-    files,
-    settings,
-    reviews,
-    sessionSelections,
-    cdiScoringVerified,
-    pupilGroups,
-    referenceConfirmations,
-    runRecords,
-    persistedReviews,
-    measurementSource,
-    coordinateVerifications,
-  } = useGazeImport();
-  const { snapshot } = useResearchFiles();
-  const replaced = useMemo(() => replacedGroupShas(snapshot), [snapshot]);
-  const measurement = useMemo(
-    () => ({ source: measurementSource, verifications: coordinateVerifications }),
-    [measurementSource, coordinateVerifications],
-  );
-  const pupil = useMemo(
-    () => ({ groups: pupilGroups, confirmations: referenceConfirmations }),
-    [pupilGroups, referenceConfirmations],
-  );
-  const analysis = useMemo(
-    () =>
-      markReplacedSources(
-        analyzeGazeImport(dataset, files, settings, reviews, pupil, persistedReviews, measurement),
-        replaced,
-      ),
-    [dataset, files, settings, reviews, pupil, persistedReviews, measurement, replaced],
-  );
-  const saved = useMemo(
-    () => (runRecords === null ? null : resolveSavedSections(dataset, runRecords, analysis, reviews, replaced)),
-    [dataset, runRecords, analysis, reviews, replaced],
-  );
+  const { analysis, saved, sections, options, analyses } = useGazeAnalysis(dataset);
+  const { sessionSelections, cdiScoringVerified } = options;
   const savedByKey = useMemo(
     () =>
       new Map(
@@ -71,15 +32,6 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
       ),
     [saved],
   );
-  const sections: readonly CountableSection[] = useMemo(
-    () => (saved === null ? analysis.sections : countableSavedSections(saved)),
-    [saved, analysis.sections],
-  );
-  const options = useMemo(
-    () => ({ sessionSelections, cdiScoringVerified }),
-    [sessionSelections, cdiScoringVerified],
-  );
-  const analyses = useMemo(() => assessAnalysis(dataset, sections, options), [dataset, sections, options]);
   const tables = useMemo(
     () => buildAnalysisExportTables(dataset, analyses, options, sections),
     [dataset, analyses, options, sections],

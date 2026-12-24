@@ -284,6 +284,28 @@ must pass before real material is uploaded). Read
 `docs/research-file-storage.md` and `docs/phase-18c-deployment.md` before
 changing it.
 
+Phase 18D adds **research data acquisition from Pupil Cloud**: the Edge Functions
+`pupil-recording-assets`, `pupil-import-research-data` and `pupil-enrichment-import`,
+a "נתוני מחקר" section in the recording drawer, batch pulls from the recordings
+table, an "ייבוא העשרות" card in the file center (from the cloud, or several
+folders and ZIP files at once), migration 0016 (four raw file kinds and the
+append-only `research_acquisitions`) and no backup version. The server checks the
+scope and **relays** one archive as a bounded stream; the browser reads it, and the
+files the researcher chose are stored through the 18C path. The enrichment
+addresses come from official example code, not the specification, and need the
+secret `PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED`. It was developed on mocked
+answers only: **no address was tried on a live account**. Read
+`docs/pupil-cloud-api.md` (section 8), `docs/pupil-cloud-integration.md` (section
+7a) and `docs/phase-18d-deployment.md` before changing it.
+
+Phase 18E adds the **eye tracking explorer** ("נתוני מבט", `#/eye-tracking`): every fixation
+observation of the opened exports in one table that must reconcile exactly with the approved
+totals, inspection on the reference image, fixation map, scanpath, heatmap, quality counts and
+controlled observation exports, with migration 0017 (allowed export file names) and no backup
+version. It only reads the existing pipeline. It was developed on synthetic data, mocks and a
+local PostgreSQL only and never tried on a genuine export or a tablet. Read `docs/data-model.md`
+("Fixation observations and the explorer") and `docs/phase-18e-deployment.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -400,7 +422,13 @@ src/
                     queue shown by the shell.
     ResearchFilesProvider.tsx  Registry of stored files, upload queue and
                     downloads of the session (Phase 18C).
-    FileCenterFiltersProvider.tsx  File center filters, in memory only.
+    DataAcquisitionProvider.tsx  Cloud checks and the pull queue of the session, one
+                    recording at a time (Phase 18D).
+    eyeTracking/    Eye tracking explorer (Phase 18E): sources, fixation table and filters, raw
+                    samples, inspection, visual views, quality and observation exports.
+    EyeTrackingProvider.tsx  Filters, columns, sorting, recording starts and raw samples of the
+                    explorer, in memory only (Phase 18E).
+    FileCenterFiltersProvider.tsx  File center filters and the open file, in memory only.
     tasks/          Task form dialog.
   pages/          One component per route.
   utils/          Small pure helpers (dates, formatting, labels, seeded random,
@@ -413,7 +441,8 @@ supabase/         Database: migrations, generated setup.sql, preflight queries,
                   bootstrap example, tests.
   functions/      Edge Functions (Deno): `pupil-connection-test`,
                   `pupil-discover-recordings`, `pupil-sync-recordings`,
-                  `pupil-data-diagnostics`; `_shared/`
+                  `pupil-data-diagnostics`, `pupil-recording-assets`,
+                  `pupil-import-research-data`, `pupil-enrichment-import`; `_shared/`
                   modules, `_tests/` (Vitest, mocked upstreams), `_types/`
                   (type shim for tsc). Type-checked by `tsconfig.functions.json`.
   dashboard/      Generated single-file bundles for deployment from the
@@ -430,6 +459,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase18b.md`, `phase-18b-deployment.md`,
                   `research-file-storage.md`, `phase-18c-deployment.md`,
                   `acceptance-phase18c.md`,
+                  `phase-18d-deployment.md`, `acceptance-phase18d.md`,
+                  `phase-18e-deployment.md`, `acceptance-phase18e.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -733,6 +764,28 @@ The rules below are binding.
   part of `StudyDataset` or the backup, and a failure to read it never blocks
   the study. Availability has ten separate items and six statuses; what a role may
   not see is `unknown` and "–", never missing or 0.
+- **Data acquisition (Phase 18D)** (`models/acquisition.ts`, `services/dataAcquisition.ts`,
+  `recordingAcquisition.ts`, `enrichmentImport.ts`). Source and storage are two
+  states of every asset; an unverified, refused or unread capability is never
+  "missing". Nothing is pulled without a preview and an explicit action, `gaze.csv`
+  is never preselected, and what is stored is not downloaded again. An archive or
+  export with any recording that does not belong is refused whole, and an archive
+  is never stored. Raw fixations are scene-camera pixels and are never offered for
+  measurement. An import approves nothing: association, coordinate verification and
+  approval stay explicit. The queue stops on a failure that would repeat (rate
+  limit, session, quota, network). A pull is recorded in `research_acquisitions`
+  without any name. Files with mixed line breaks are normalised for reading
+  (`parseCsv`), so no row can hide in the one before it.
+- **Fixation observations (Phase 18E)** (`services/fixationDataset.ts`,
+  `fixationReconciliation.ts`, `observationView.ts`, `heatmap.ts`, `recordingQuality.ts`). The
+  explorer reads the gaze analysis and never classifies, approves, excludes or measures on its
+  own. An observation (export, recording, section, fixation ID) is not a physical fixation; a
+  repeated one is counted at most once, and raw fixations are never merged with mapped ones. A
+  difference from the approved totals is a blocking finding and changes nothing. **Never draw a
+  fixation on a book image without a verified coordinate system**, never join a scanpath across
+  sections, hidden or unmapped fixations or gaps above `SCANPATH_MAX_GAP_MS`, and never present
+  a heatmap as evidence. Mapping coverage is empty without a valid denominator; missing mapping
+  is never looking away. Fixation rows are never stored in PostgreSQL or the browser.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -968,8 +1021,9 @@ The rules below are binding.
   Phase 13 at the project owner's request:** the analysis page (`#/analysis`)
   shows fixation sums per gaze category and section, the print-attention
   ratios and eligibility per hypothesis, computed in memory from local files
-  and approved sections; no other page shows eye-tracking measures or
-  attention metrics, and no page shows aggregate statistics or a test.
+  and approved sections. **Revised for Phase 18E:** the explorer
+  (`#/eye-tracking`) shows single fixations, sums per region and quality
+  counts; no other page shows eye-tracking measures or attention metrics, and no page shows aggregate statistics or a test.
 
 ### Import, export and backup
 
@@ -1057,6 +1111,12 @@ backup"). The points below are binding.
   `participant_id` only, one child per row. Missing is an empty cell, a
   measured zero is `0`; no inferential statistics. The per-file downloads stay
   demo only (`canExport`).
+- **Observation exports (Phase 18E, `canExportAnalysis`).** From the same saved run, with the
+  record saved before any download (`prepareObservationExport`). `approved` writes `Fixations.csv`
+  and `AOI_Metrics.csv` and is blocked unless reconciled; `exploratory` and `quality_control` use
+  names of their own, an `export_scope` column and the manifest, and the database refuses to
+  record them with a primary file. Every column is in the dictionary (a test enforces it).
+  Never write a Pupil Cloud identifier, file name, address or filter value.
 - **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
@@ -1166,7 +1226,7 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   relaxing the Content-Security-Policy further requires an explicit decision of
   the project owner.
 
-### Edge Functions (Phases 9C, 10A and 18A)
+### Edge Functions (Phases 9C, 10A, 18A and 18D)
 
 Description: `docs/pupil-connection-test.md`, `docs/pupil-cloud-integration.md`;
 API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
@@ -1239,18 +1299,33 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
   `not_verified`, `manual_export`), codes, counts, column names, units and, on
   request, enrichment UUIDs – never rows, names, URLs or media – and saves
   nothing. A 403, 404, redirect or timeout is `not_verified`, never "no data".
-  Never use it to deliver fixation data to the browser: that is a separate
-  function and a separate decision.
-- **No media (Phase 15).** Except for the Phase 18A diagnostic, no function lists or downloads recording files,
+  Never use it to deliver fixation data to the browser: the Phase 18D functions
+  do that.
+- **No media (Phase 15).** Except for the Phase 18A diagnostic and the Phase 18D relay, no function lists or downloads recording files,
   archives or exports, refers to `download_url`, `transcoded_url`,
   `thumbnail_url` or `upload_url`, or follows a redirect;
   `scripts/edge-functions.test.mjs` enforces it. Remote playback needs the
   conditions of `docs/phase-10b2-remote-playback.md`, section 10.
 
+- **Data acquisition (Phase 18D)** (`acquisitionEndpoints.ts`, `boundedStream.ts`,
+  `acquisitionAccess.ts`, `recordingAssets.ts`, `recordingImport.ts`,
+  `enrichmentImport.ts`): a second deliberate exception, at the project owner's
+  request, to the rules on downloads, upstream bodies and media below and above.
+  `GET` only, addresses built in `acquisitionEndpoints.ts` only, administrators and
+  researchers, one archive per request, at most 200 MiB and 140 seconds, relayed
+  and never kept, no redirect followed. The recording must be listed by the
+  verified project **and** registered in the study, and the storage switch of the
+  category must be on. `exclude=scene_video` is always sent; no function requests a
+  video. The enrichment addresses answer only when
+  `PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED` is exactly `true`; never enable it in
+  code. The server does not read an enrichment archive, so the browser's check of
+  its recordings must stay. Never return the token, an upstream header, an address
+  or an upstream error text.
+
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/stimuli`,
-`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/eye-tracking`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
@@ -1340,7 +1415,9 @@ explicit decision by the research team, not a code change alone.
    fixation data is not part of 10A. Revised for Phase 18A: the
    administrator's data diagnostic may read the structure of one enrichment
    export in server memory and discard it; nothing of its content is returned
-   or stored. Revised on 19 December 2026: the token may
+   or stored. Revised for Phase 18D: a
+   researcher may pull the data files of one recording or enrichment, without video,
+   through the server into the study's private storage. Revised on 19 December 2026: the token may
    be entered and the integration enabled on the real project (see "Review
    status"). **Binding: nothing may delete, modify or otherwise harm the
    original recordings in Pupil Cloud.** Every request to Pupil Cloud is a
@@ -1421,8 +1498,9 @@ The visual system is defined as tokens in `src/index.css`:
   appear only in the logo (including its boot animation), the
   active-navigation dot, the loader and empty states. They are muted and carry no values, so they can
   never be mistaken for gaze data. Never draw synthetic gaze visualisations.
-  The fixation inspection (Phase 18B) is the one gaze visualisation: imported
-  fixations at their recorded positions, on the analysis page only.
+  The gaze visualisations are the fixation inspection (Phase 18B, analysis
+  page) and the explorer (Phase 18E): imported fixations at their recorded
+  positions only.
 - **Workflow states** use one vocabulary everywhere (`StageState`): done,
   active, todo, issue, none – each with a distinct *shape* (`StageMarker`), not
   only a colour.
@@ -1471,7 +1549,7 @@ Phase 12 the versioned reference images and the manual spread timeline
 print-attention ratios, H1 and H2 eligibility and the six analysis files;
 Phase 13B the native Pupil Cloud export import; Phase 14 persistent analysis
 runs, `Recording_Metrics.csv`, `Spread_Metrics.csv`, `Analysis_Manifest.json`
-and the controlled export. Nothing else of it is implemented. The
+and the controlled export; Phase 18E the fixation explorer and observation exports. Nothing else of it is implemented. The
 points below are binding for
 every phase that touches fixations, annotations, derived metrics, eligibility
 or analysis exports.
@@ -1504,14 +1582,15 @@ or analysis exports.
 - **Exports**: `Daniel_Test_Master.csv`, `H1_Paired_T_Test.csv`,
   `H2_Multiple_Regression.csv`, `H3_Binomial_Test.csv`, `Exclusions.csv` and
   `Data_Dictionary.csv` are built (Phase 13), with `Recording_Metrics.csv`,
-  `Spread_Metrics.csv` and `Analysis_Manifest.json` (Phase 14; `Fixations.csv`
-  is future): stable English variable names,
+  `Spread_Metrics.csv` and `Analysis_Manifest.json` (Phase 14) and `Fixations.csv`
+  (Phase 18E): stable English variable names,
   UTF-8, decimal points, no percentage symbols, empty cells for missing values,
   participant identifiers as text (leading zeros and twin suffixes kept).
 - Until a phase changes them deliberately, the existing rules stand: no
   questionnaire scoring, and no download of gaze or fixation data from Pupil
   Cloud by the application until a phase introduces it deliberately with an
-  explicit decision of the project owner. Phase 13 changed the rule on screen
+  explicit decision of the project owner. Phase 18D introduced it, by an explicit
+  action per recording or enrichment. Phase 13 changed the rule on screen
   deliberately: gaze sums and print-attention ratios appear on the analysis
   page only, and CDI-III scores are passed on raw after an explicit
   confirmation, never scored. It downloads
@@ -1784,6 +1863,24 @@ or analysis exports.
   (1900–1979). `renderDatabaseApp` takes `researchFiles` (one
   `ResearchFileMemory` per study). None of these proves live Storage
   behaviour.
+- Data acquisition (Phase 18D): the functions in
+  `supabase/functions/_tests/acquisition.test.ts` and `pupilServiceContract.test.ts`;
+  planning, archives, interruption and history in `dataAcquisition.test.ts`; the
+  drawer, batch pulls, retry, rate limit, cancel and roles in
+  `recordingResearchData.test.tsx`; the import card in `enrichmentImport.test.tsx`;
+  mixed line breaks in `pupilStorage.test.ts`; the whole path from a mocked Pupil
+  Cloud through the real handlers to the JASP files in
+  `acquisitionEndToEnd.test.tsx`; migration 0016 in `rls-tests.sql` (2000–2028).
+  `FakeAcquisitionCloud` is the gateway stand-in.
+- Eye tracking explorer (Phase 18E): identity, repeated observations, reconciliation and its
+  causes in `fixationDataset.test.ts`; filters and sorting in `fixationQuery.test.ts`; the page in
+  `eyeTrackingPage.test.tsx`; drawing, scanpath and heatmap in `eyeTrackingVisuals.test.ts`; the
+  dialog, quality tab and export by role in `eyeTrackingInspection.test.tsx`; the files, scopes,
+  dictionary, record and coverage in `observationExports.test.ts`; 10,000 observations in
+  `eyeTrackingPerformance.test.ts`, which measures up to 500,000 when `EYE_TRACKING_BENCH` names
+  a result file; migration 0017 in `rls-tests.sql` (2100–2117). Fixtures in `localRuns.ts`,
+  `eyeTrackingLoad.ts` and `eyeTrackingSteps.ts`. `setup.ts` and `vite.config.ts` allow longer
+  waits for the page tests.
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -1853,6 +1950,8 @@ branch for review. Nothing is merged automatically.
 | 18A   | Eye tracking pipeline audit, administrator data diagnostic (Edge Function), local classification of exports without Pupil AOIs (display only, no migration) | In review |
 | 18B   | Local AOIs as a selectable measurement source, coordinate verification, fixation inspection, migration 0014, backup version 10 | In review |
 | 18C   | Research file storage: private buckets, registry, persistent book images and exports, file center, recording availability, migration 0015 | In review |
+| 18D   | Research data acquisition: server relay of recording and enrichment exports, recording UI, batch pulls, multi-export import, migration 0016 | In review |
+| 18E   | Eye tracking explorer: fixation observations reconciled with the approved totals, inspection, heatmap, quality, observation exports, migration 0017 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -1946,7 +2045,16 @@ the results of the verification queries and of `rls-tests.sql` on the project we
 not reported, and the live Storage access checks (part 2) have not been reported as
 completed. A build of Phase 18C loads
 the study without 0015 and shows storage as not set up; an older build keeps
-working after it. The current `rls-tests.sql` assumes all fifteen migrations.
+working after it. Phase 18D added three Edge Functions,
+an optional secret and migration 0016 (`docs/phase-18d-deployment.md`; acceptance
+checklist `docs/acceptance-phase18d.md`); nothing of it has been deployed or run
+against a live account. A build of Phase 18D loads the study without 0016; an older
+build cannot read the file registry once a file of a new kind is stored. The current
+`rls-tests.sql` assumes all seventeen migrations. Phase 18E was built on the Phase 18D branch,
+which was not merged; it added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
+checklist `docs/acceptance-phase18e.md`), not run on the Supabase project. A build of Phase 18E
+loads the study without 0017 and can not record an observation export before it; an older build
+can not load a study once such an export was recorded.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -2116,6 +2224,12 @@ These were decided provisionally in Phase 1 and should be confirmed:
   invalidation by a replaced export, downloads to the device, the meaning of
   "ready for export", capacity and video (see `docs/data-model.md`, open
   question 41).
+- Data acquisition (Phase 18D): permission to use the enrichment addresses, whether
+  `exclude=scene_video` works, names inside event and recording names, who may pull,
+  and the limits (see `docs/data-model.md`, open question 42).
+- Fixation explorer (Phase 18E): the heatmap kernel, the scanpath gap, who may export exploratory
+  files, partial approved exports, 19-digit integers in JASP and the limit on a tablet (see
+  `docs/data-model.md`, open question 43).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).

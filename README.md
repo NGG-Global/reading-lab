@@ -92,6 +92,18 @@ children with Pupil Labs eye tracking.
   [`docs/pupil-edge-functions-setup.md`](./docs/pupil-edge-functions-setup.md)
   (deployment from the Supabase Dashboard, Hebrew) and
   [`docs/pupil-cloud-api.md`](./docs/pupil-cloud-api.md) (the official API).
+- Research data acquisition (Phase 18D): raw fixations, events, blinks, saccades and frame
+  times of selected recordings are pulled from Pupil Cloud without the video, previewed,
+  and stored in the study's private storage; enrichment exports are imported from the
+  device or, behind an experimental switch that is off by default, from the cloud. Built on
+  mocked answers only. See
+  [`docs/phase-18d-deployment.md`](./docs/phase-18d-deployment.md) (Hebrew) and
+  [`docs/pupil-cloud-api.md`](./docs/pupil-cloud-api.md), section 8 (capability matrix).
+- Eye tracking explorer (Phase 18E, `#/eye-tracking`): every fixation of the opened exports in
+  a filterable table that reconciles with the approved totals, inspection on the book image,
+  fixation map, scanpath and heatmap, quality counts, and controlled CSV exports at fixation
+  level. No statistical tests. See
+  [`docs/phase-18e-deployment.md`](./docs/phase-18e-deployment.md) (Hebrew).
 
 ## Research data model
 
@@ -189,7 +201,7 @@ the build is configured (see [Connecting the application](#connecting-the-applic
 | File | Purpose |
 | ---- | ------- |
 | `supabase/setup.sql` | Complete schema for a new project, one transaction (generated from the migrations) |
-| `supabase/migrations/` | The same schema in five reviewed steps: tables, security policies, audit log and indexes, transactional saves, recording quality flags |
+| `supabase/migrations/` | The same schema in seventeen reviewed steps |
 | `supabase/bootstrap-admin.example.sql` | Creates the first study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | 201 security and integrity tests; rolls back everything it creates |
 
@@ -419,9 +431,10 @@ privacy restrictions and the phased development plan.
   database workspace only the validated, allowlisted records the user confirmed
   are saved to the study.
 - No Pupil Labs token in the browser, the repository or a GitHub variable. The
-  browser never contacts Pupil Cloud; the connection test runs in a Supabase
-  Edge Function that reads the token from a server-side secret, is disabled by
-  default, and downloads or changes nothing in Pupil Cloud.
+  browser never contacts Pupil Cloud; Supabase Edge Functions read the
+  token from a server-side secret and are disabled by default. They only read: nothing in
+  Pupil Cloud is changed. An export the researcher asks for is relayed to the browser and
+  is not kept on the server.
 - The database design holds no names or contact details of participants, and no
   key, password or service-role key is stored in the repository.
 - No participant information in URLs or console output.

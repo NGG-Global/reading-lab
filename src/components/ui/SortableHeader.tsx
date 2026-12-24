@@ -10,7 +10,8 @@ export interface TableSort<K extends string> {
 interface SortableHeaderProps<K extends string> {
   label: ReactNode;
   sortKey: K;
-  sort: TableSort<K>;
+  /** `null` – הטבלה אינה ממוינת לפי עמודה. */
+  sort: TableSort<K> | null;
   onSortChange: (sort: TableSort<K>) => void;
   /** העמודה נשארת במקומה בגלילה אופקית של הטבלה. */
   isPinned?: boolean;
@@ -24,7 +25,7 @@ export function SortableHeader<K extends string>({
   onSortChange,
   isPinned = false,
 }: SortableHeaderProps<K>) {
-  const isActive = sort.key === sortKey;
+  const isActive = sort?.key === sortKey;
   const Icon = !isActive ? ArrowUpDown : sort.direction === 'asc' ? ArrowUp : ArrowDown;
   return (
     <th

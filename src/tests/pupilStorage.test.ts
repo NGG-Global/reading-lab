@@ -1,3 +1,4 @@
+import { parseCsv } from '../services/csv';
 import { describe, expect, it } from 'vitest';
 import type { ResearchFileSnapshot } from '../models';
 import { InMemoryResearchFileGateway, ResearchFileMemory } from '../repositories';
@@ -5,7 +6,7 @@ import { readPupilZip, type PupilExportGroup } from '../services/pupilExport';
 import {
   gazeEntryOf,
   gazeFileTypeOf,
-  inspectGazeFile,
+  inspectMappedGaze,
   markReplacedSources,
   matchStorage,
   newEnrichmentRecord,
@@ -114,13 +115,25 @@ describe('recognising what may be stored', () => {
 
     const entry = gazeEntryOf(hebrew);
     if (entry === null) throw new Error('gaze entry expected');
-    expect(await inspectGazeFile(entry, 'mapped')).toMatchObject({
+    expect(await inspectMappedGaze(entry)).toMatchObject({
       kind: 'mapped_gaze',
       rowCount: 1,
       validation: 'unverified',
       processing: 'not_processed',
     });
-    expect(await inspectGazeFile(entry, 'raw')).toBeNull();
+    expect(await readRawRecordingExport([entry])).toMatchObject({ files: [], unrecognized: 1 });
+  });
+
+  it.each([
+    ['\r\n', '\n'],
+    ['\n', '\r\n'],
+    ['\n', '\r'],
+    ['\r\n', '\r'],
+  ])('finds a foreign recording in a row after a different line break (%j, %j)', (usual, odd) => {
+    const text = ['recording id,timestamp [ns],name,type', 'own,1,a,b', 'own,2,a,b'].join(usual) + odd + 'foreign,3,a,b' + odd;
+    expect(scanRecordingColumn(text)?.recordingRefs).toEqual(['foreign', 'own']);
+    const parsed = parseCsv(text);
+    expect(parsed.ok && parsed.table.rows.map((row) => row[0])).toEqual(['own', 'own', 'foreign']);
   });
 
   it('refuses a file with a recording that is not in the study, or is there twice', async () => {
@@ -173,7 +186,7 @@ describe('recognising what may be stored', () => {
       ['raw_gaze', [ref]],
     ]);
     expect(readPaths.filter((path) => /info|scene/.test(path))).toEqual([]);
-    expect(JSON.stringify(storageRequest(at(result.files, 0), ['R'], { snapshot: { enabled: { stimuli: true, enrichments: true, eye_tracking: true }, files: [], enrichments: [] }, replaces: null }))).not.toContain('SYNTHETIC-NAME');
+    expect(JSON.stringify(storageRequest(at(result.files, 0), ['R'], { snapshot: { enabled: { stimuli: true, enrichments: true, eye_tracking: true }, files: [], enrichments: [], acquisitions: [] }, replaces: null }))).not.toContain('SYNTHETIC-NAME');
   });
 
   it('rejects a corrupted archive before any file is offered', async () => {

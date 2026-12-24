@@ -26,6 +26,15 @@ export type CsvParseResult =
   | { ok: false; error: ImportFileErrorCode };
 
 /**
+ * קובץ שמעורבבים בו סוגי סוף שורה: בלי האחדה שורה עלולה להיבלע בסוף השורה שלפניה, ואיתה
+ * גם מזהה של הקלטה אחרת.
+ */
+function withSingleLineBreak(content: string): string {
+  const kinds = [/\r\n/, /\r(?!\n)/, /(?:^|[^\r])\n/].filter((pattern) => pattern.test(content));
+  return kinds.length > 1 ? content.replace(/\r\n?/g, '\n') : content;
+}
+
+/**
  * קורא טקסט CSV לטבלה של מחרוזות.
  *
  * התאים אינם מומרים לטיפוס אחר: קוד נבדק כמו `007` נשאר מחרוזת, ותא ריק נשאר
@@ -42,7 +51,7 @@ export function parseCsv(
   const content = text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text;
   if (content.trim() === '') return { ok: false, error: 'empty' };
 
-  const result = Papa.parse<string[]>(content, {
+  const result = Papa.parse<string[]>(withSingleLineBreak(content), {
     header: false,
     dynamicTyping: false,
     skipEmptyLines: 'greedy',

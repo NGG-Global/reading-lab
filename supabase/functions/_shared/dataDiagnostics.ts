@@ -18,6 +18,7 @@ import {
   type DiagnosticEndpoint,
   type DiagnosticTarget,
 } from './diagnosticEndpoints.ts';
+import { categorizeFile, FILE_CATEGORIES, type FileCategory } from './fileCategories.ts';
 import { hasZipSignature, inspectEnrichmentExport, type ExportInspection, type InspectedFile } from './exportInspection.ts';
 import { jsonResponse, preflightResponse, readSmallJsonBody } from './http.ts';
 import { openIntegrationScope, type ScopeFailureReason, type ScopeFailureState } from './integrationScope.ts';
@@ -100,22 +101,6 @@ export interface DiagnosticItem {
   count: number | null;
 }
 
-export const FILE_CATEGORIES = [
-  'fixations',
-  'gaze',
-  'scene_video',
-  'eye_video',
-  'eye_state',
-  'blinks',
-  'worn',
-  'motion',
-  'events',
-  'calibration',
-  'metadata',
-  'other',
-] as const;
-export type FileCategory = (typeof FILE_CATEGORIES)[number];
-
 export const DIAGNOSTIC_REASONS = ['recording_not_in_project', 'recording_unavailable', 'invalid_request'] as const;
 export type DiagnosticReason = ScopeFailureReason | (typeof DIAGNOSTIC_REASONS)[number];
 
@@ -175,27 +160,6 @@ export function parseDiagnosticsRequest(body: unknown): DiagnosticsRequest | nul
     enrichmentId: enrichmentId === null ? null : enrichmentId.toLowerCase(),
     includeExampleEndpoints,
   };
-}
-
-/**
- * Category of a native recording file, by the names the official library
- * pupil-labs-neon-recording reads. The names themselves are never returned; an
- * unknown name is `other`.
- */
-export function categorizeFile(name: string): FileCategory {
-  const lower = name.toLowerCase();
-  if (/^fixations\b/.test(lower)) return 'fixations';
-  if (/^gaze(_|\b)/.test(lower)) return 'gaze';
-  if (/^neon scene camera\b.*\.mp4$/.test(lower)) return 'scene_video';
-  if (/^neon sensor module\b.*\.mp4$/.test(lower)) return 'eye_video';
-  if (/^eye_state\b/.test(lower)) return 'eye_state';
-  if (/^blinks\b/.test(lower)) return 'blinks';
-  if (/^worn(_|\b)/.test(lower)) return 'worn';
-  if (/^(ext)?imu\b/.test(lower)) return 'motion';
-  if (/^event\b/.test(lower)) return 'events';
-  if (/^calibration\b/.test(lower)) return 'calibration';
-  if (/^(info|template|wearer)\.json$/.test(lower)) return 'metadata';
-  return 'other';
 }
 
 /** The note of an answer that settles nothing. Never "unavailable". */

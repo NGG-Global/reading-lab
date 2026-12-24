@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildZip, deflateRaw } from '../../../src/tests/zipFixture.ts';
 import {
-  categorizeFile,
   DIAGNOSTIC_CAPABILITIES,
   handleDataDiagnostics,
   parseDiagnosticsRequest,
@@ -10,6 +9,7 @@ import {
   type DiagnosticsResult,
 } from '../_shared/dataDiagnostics.ts';
 import { diagnosticUrl } from '../_shared/diagnosticEndpoints.ts';
+import { categorizeFile } from '../_shared/fileCategories.ts';
 import { forEachCsvRow, inspectEnrichmentExport } from '../_shared/exportInspection.ts';
 import {
   ALL_JWTS,

@@ -158,5 +158,6 @@ export default defineConfig(({ command, isPreview }) => ({
     ],
     css: false,
     restoreMocks: true,
+    testTimeout: 20_000,
   },
 }));

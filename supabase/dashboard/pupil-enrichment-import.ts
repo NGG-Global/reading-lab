@@ -1,0 +1,1362 @@
+// =============================================================================
+// Reading Lab – Supabase Edge Function "pupil-enrichment-import" as a single file
+// =============================================================================
+// GENERATED FILE – do not edit. Sources:
+//   supabase/functions/_shared/boundedFetch.ts
+//   supabase/functions/_shared/boundedStream.ts
+//   supabase/functions/_shared/http.ts
+//   supabase/functions/_shared/validation.ts
+//   supabase/functions/_shared/projectScope.ts
+//   supabase/functions/_shared/pupilCloudClient.ts
+//   supabase/functions/_shared/pupilSettings.ts
+//   supabase/functions/_shared/studyAccess.ts
+//   supabase/functions/_shared/integrationScope.ts
+//   supabase/functions/_shared/acquisitionAccess.ts
+//   supabase/functions/_shared/acquisitionEndpoints.ts
+//   supabase/functions/_shared/enrichmentSwitch.ts
+//   supabase/functions/_shared/enrichmentImport.ts
+//   supabase/functions/pupil-enrichment-import/index.ts
+// Regenerate with: npm run build:edge-functions
+//
+// For deployment from the Supabase Dashboard: Edge Functions → Deploy a new
+// function → Via Editor, name "pupil-enrichment-import", replace the editor content with this
+// whole file, and keep JWT verification enabled.
+// It contains no keys, tokens, project URLs or identifiers: every setting is an
+// Edge Function secret. Instructions (Hebrew): docs/pupil-edge-functions-setup.md
+// =============================================================================
+
+// ---- supabase/functions/_shared/boundedFetch.ts ------------------------------
+
+// GET requests with a time limit, no redirects and a size limit on the response.
+// The result is a classification only: callers never see a raw upstream error.
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export type JsonFetchResult =
+  | { kind: 'ok'; body: unknown }
+  | {
+      kind: 'http_error';
+      status: number;
+      retryAfterSeconds: number | null;
+      /** Only from `postJson`: the PostgreSQL error code (SQLSTATE) of a Data API error. */
+      errorCode?: string | null;
+    }
+  | { kind: 'timeout' }
+  | { kind: 'network_error' }
+  | { kind: 'malformed' };
+
+/** Responses larger than this are not read (1 MiB). */
+export const MAX_RESPONSE_BYTES = 1_048_576;
+
+/** Upper bound for a reported `Retry-After` value, in seconds. */
+const MAX_RETRY_AFTER_SECONDS = 3600;
+
+class ResponseTooLarge extends Error {}
+
+
+/** Accepts only the delay-seconds form of `Retry-After`. */
+export function parseRetryAfter(value: string | null): number | null {
+  if (value === null || !/^\d{1,9}$/.test(value.trim())) return null;
+  return Math.min(Number(value.trim()), MAX_RETRY_AFTER_SECONDS);
+}
+
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // The body is not needed; a failure to cancel changes nothing.
+  }
+}
+
+export async function readTextWithLimit(response: Response, maxBytes: number): Promise<string> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new ResponseTooLarge();
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let received = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new ResponseTooLarge();
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+/**
+ * Sends one GET request and parses a JSON response of status 200.
+ *
+ * - `redirect: 'manual'`: a redirect is reported as an HTTP status and never followed,
+ *   so the request cannot be moved to another host.
+ * - The time limit covers the whole exchange, including reading the body.
+ * - Nothing is retried: the caller decides, and the connection test never retries.
+ */
+export async function fetchJson(
+  fetchFn: FetchLike,
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+): Promise<JsonFetchResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetchFn(url, {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+    } catch {
+      return controller.signal.aborted ? { kind: 'timeout' } : { kind: 'network_error' };
+    }
+    if (response.status !== 200) {
+      await discardBody(response);
+      return {
+        kind: 'http_error',
+        status: response.status,
+        retryAfterSeconds: parseRetryAfter(response.headers.get('retry-after')),
+      };
+    }
+    let text: string;
+    try {
+      text = await readTextWithLimit(response, MAX_RESPONSE_BYTES);
+    } catch {
+      return controller.signal.aborted ? { kind: 'timeout' } : { kind: 'malformed' };
+    }
+    try {
+      return { kind: 'ok', body: JSON.parse(text) as unknown };
+    } catch {
+      return { kind: 'malformed' };
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---- supabase/functions/_shared/boundedStream.ts -----------------------------
+
+// A GET request whose ZIP answer is passed on as a stream (Phase 18D), bounded in time
+// and size. The archive is never collected, opened or stored on the server: an Edge
+// Function has 256 MB of memory and 2 seconds of CPU time (Supabase documentation,
+// "Limits" of Edge Functions, read on 23 December 2026).
+//
+// - Nothing is passed on before the status is 200 and the first bytes are those of a ZIP
+//   archive, so an upstream error text or page never reaches the browser.
+// - A redirect is reported and never followed.
+// - When the reader goes away, or a limit is reached, the upstream transfer is
+//   cancelled. A transfer that was cut off has no ZIP directory at its end, so the
+//   browser cannot mistake it for a complete archive.
+
+
+export type StreamResult =
+  | { kind: 'ok'; body: ReadableStream<Uint8Array>; declaredBytes: number | null }
+  | { kind: 'too_large' }
+  | { kind: 'not_an_archive' }
+  | { kind: 'http_error'; status: number; retryAfterSeconds: number | null }
+  | { kind: 'timeout' }
+  | { kind: 'cancelled' }
+  | { kind: 'network_error' };
+
+interface StreamRequest {
+  fetchFn: FetchLike;
+  url: string;
+  token: string;
+  /** Until the first bytes arrive. */
+  openTimeoutMs: number;
+  /** The whole transfer, the opening included. */
+  totalTimeoutMs: number;
+  maxBytes: number;
+  /** The browser's own request; its abort stops the upstream transfer. */
+  signal: AbortSignal | null;
+}
+
+function isZipStart(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05);
+}
+
+export async function openArchiveStream(request: StreamRequest): Promise<StreamResult> {
+  const { fetchFn, url, token, openTimeoutMs, totalTimeoutMs, maxBytes, signal } = request;
+  const controller = new AbortController();
+  let timedOut = false;
+  const expire = (): void => {
+    timedOut = true;
+    controller.abort();
+  };
+  const leave = (): void => {
+    controller.abort();
+  };
+  const openTimer = setTimeout(expire, openTimeoutMs);
+  const totalTimer = setTimeout(expire, totalTimeoutMs);
+  signal?.addEventListener('abort', leave);
+  const release = (): void => {
+    clearTimeout(openTimer);
+    clearTimeout(totalTimer);
+    signal?.removeEventListener('abort', leave);
+  };
+  const stop = (result: StreamResult): StreamResult => {
+    release();
+    controller.abort();
+    return result;
+  };
+
+  try {
+    if (signal?.aborted === true) return stop({ kind: 'cancelled' });
+    const response = await fetchFn(url, {
+      method: 'GET',
+      headers: { 'api-key': token },
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      return stop({
+        kind: 'http_error',
+        status: response.status,
+        retryAfterSeconds: parseRetryAfter(response.headers.get('retry-after')),
+      });
+    }
+    const header = response.headers.get('content-length');
+    const declaredBytes = header !== null && /^\d{1,15}$/.test(header) ? Number(header) : null;
+    if (declaredBytes !== null && declaredBytes > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      return stop({ kind: 'too_large' });
+    }
+    if (!response.body) return stop({ kind: 'not_an_archive' });
+
+    const reader = response.body.getReader();
+    // The first four bytes decide whether anything is passed on.
+    const waiting: Uint8Array[] = [];
+    let received = 0;
+    while (received < 4) {
+      const { done, value } = await reader.read();
+      if (done) return stop({ kind: 'not_an_archive' });
+      waiting.push(value);
+      received += value.byteLength;
+    }
+    const start = new Uint8Array(4);
+    let offset = 0;
+    for (const chunk of waiting) {
+      const part = chunk.subarray(0, 4 - offset);
+      start.set(part, offset);
+      offset += part.byteLength;
+      if (offset === 4) break;
+    }
+    if (!isZipStart(start)) {
+      await reader.cancel().catch(() => undefined);
+      return stop({ kind: 'not_an_archive' });
+    }
+    if (received > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return stop({ kind: 'too_large' });
+    }
+    clearTimeout(openTimer);
+
+    const body = new ReadableStream<Uint8Array>({
+      async pull(output) {
+        const first = waiting.shift();
+        if (first !== undefined) {
+          output.enqueue(first);
+          return;
+        }
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            release();
+            output.close();
+            return;
+          }
+          received += value.byteLength;
+          if (received > maxBytes) throw new Error('limit');
+          output.enqueue(value);
+        } catch {
+          // No detail is passed on; the browser sees an interrupted transfer.
+          release();
+          controller.abort();
+          output.error(new Error('transfer interrupted'));
+        }
+      },
+      cancel() {
+        release();
+        controller.abort();
+      },
+    });
+    return { kind: 'ok', body, declaredBytes };
+  } catch {
+    const wasCancelled = signal?.aborted === true;
+    release();
+    if (timedOut) return { kind: 'timeout' };
+    return { kind: wasCancelled ? 'cancelled' : 'network_error' };
+  }
+}
+
+// ---- supabase/functions/_shared/http.ts --------------------------------------
+
+// Response helpers for browser-invoked Edge Functions.
+
+/**
+ * CORS for `supabase.functions.invoke` from the published site. Authorization is by
+ * the bearer token, never by cookies, so the origin is not an authorization factor.
+ */
+export const CORS_HEADERS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-max-age': '600',
+};
+
+export function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
+export function preflightResponse(): Response {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
+/** Requests larger than this are rejected without parsing. */
+export const MAX_REQUEST_BYTES = 1024;
+
+/**
+ * Reads a small JSON request body; `undefined` when it is missing, too large or
+ * invalid. The limit is 1 KiB unless a function states a larger one.
+ */
+export async function readSmallJsonBody(
+  request: Request,
+  maxBytes: number = MAX_REQUEST_BYTES,
+): Promise<unknown> {
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) return undefined;
+  let text: string;
+  try {
+    text = await request.text();
+  } catch {
+    return undefined;
+  }
+  if (text.length === 0 || new TextEncoder().encode(text).byteLength > maxBytes) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+// ---- supabase/functions/_shared/validation.ts --------------------------------
+
+// Small validation helpers shared by the Edge Functions. No I/O.
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True for a canonical UUID string (any letter case). */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+/** UUIDs are compared case-insensitively; both values must already be valid UUIDs. */
+export function sameUuid(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+/** A plain JSON object (not null, not an array). */
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// ---- supabase/functions/_shared/projectScope.ts ------------------------------
+
+// Verification of the research scope: the configured workspace and the configured
+// Pupil Cloud project. The project is identified by its UUID; its display name is
+// compared as well, only as a guard against a UUID of another study's project
+// being configured by mistake. A mismatch of either fails closed.
+
+
+/** The display name of the authorized Pupil Cloud project. Not an identifier. */
+export const AUTHORIZED_PROJECT_NAME = 'daniel test';
+
+export type WorkspaceCheck =
+  | { ok: true }
+  | { ok: false; reason: 'workspace_mismatch' | 'workspace_not_found' | 'malformed_response' };
+
+/** `result` of `GET /workspaces/{workspace_id}` (schema `WorkspaceResponse`). */
+export function checkWorkspace(result: unknown, expectedWorkspaceId: string): WorkspaceCheck {
+  if (!isJsonObject(result) || !isUuid(result.id)) {
+    return { ok: false, reason: 'malformed_response' };
+  }
+  if (!sameUuid(result.id, expectedWorkspaceId)) return { ok: false, reason: 'workspace_mismatch' };
+  // A deleted workspace is not a valid scope, whatever else it returns.
+  if (result.deleted_at !== undefined && result.deleted_at !== null) {
+    return { ok: false, reason: 'workspace_not_found' };
+  }
+  return { ok: true };
+}
+
+export interface VerifiedProject {
+  /** Lower-case project UUID. */
+  id: string;
+  /** Lower-case UUIDs from `recording_ids`; `null` when the field was absent. */
+  recordingIds: ReadonlySet<string> | null;
+}
+
+export type ProjectCheck =
+  | { ok: true; project: VerifiedProject }
+  | {
+      ok: false;
+      reason: 'project_mismatch' | 'project_name_mismatch' | 'project_not_found' | 'malformed_response';
+    };
+
+/**
+ * `result` of `GET /workspaces/{workspace_id}/projects/{project_id}` (schema
+ * `Project`). The schema has no workspace field: membership of the project in the
+ * workspace rests on the workspace-scoped path, after the workspace itself was
+ * verified. The name must equal `daniel test` exactly – no trimming, no case folding.
+ */
+export function checkProject(result: unknown, expectedProjectId: string): ProjectCheck {
+  if (!isJsonObject(result) || !isUuid(result.id) || typeof result.name !== 'string') {
+    return { ok: false, reason: 'malformed_response' };
+  }
+  if (!sameUuid(result.id, expectedProjectId)) return { ok: false, reason: 'project_mismatch' };
+  if (result.deleted_by_user_id !== undefined && result.deleted_by_user_id !== null) {
+    return { ok: false, reason: 'project_not_found' };
+  }
+  if (result.name !== AUTHORIZED_PROJECT_NAME) {
+    return { ok: false, reason: 'project_name_mismatch' };
+  }
+  let recordingIds: Set<string> | null = null;
+  if (result.recording_ids !== undefined) {
+    if (!Array.isArray(result.recording_ids)) return { ok: false, reason: 'malformed_response' };
+    recordingIds = new Set();
+    for (const id of result.recording_ids as unknown[]) {
+      if (!isUuid(id)) return { ok: false, reason: 'malformed_response' };
+      recordingIds.add(id.toLowerCase());
+    }
+  }
+  return { ok: true, project: { id: result.id.toLowerCase(), recordingIds } };
+}
+
+// ---- supabase/functions/_shared/pupilCloudClient.ts --------------------------
+
+// Read-only access to the Pupil Cloud API. The base URL is fixed in code and the
+// paths are built from validated UUIDs only; nothing here accepts a URL, a path or
+// an identifier from a request.
+//
+// Source: the official OpenAPI (Swagger 2.0) document of the Pupil Cloud API,
+// https://api.cloud.pupil-labs.com/v2/swagger.json (host api.cloud.pupil-labs.com,
+// basePath /v2, API key in the `api-key` header). See docs/pupil-cloud-api.md.
+
+
+export const PUPIL_CLOUD_API_BASE = 'https://api.cloud.pupil-labs.com/v2';
+
+/**
+ * The documented GET endpoints the functions use, and nothing else:
+ * the workspace and the project (connection test, discovery, synchronisation), and a
+ * single recording or wearer of the workspace (discovery, synchronisation – only for
+ * recordings the verified project lists). The workspace recordings listing is not
+ * among them and cannot be requested.
+ */
+export type PupilEndpoint =
+  | { kind: 'workspace'; workspaceId: string }
+  | { kind: 'project'; workspaceId: string; projectId: string }
+  | { kind: 'recording'; workspaceId: string; recordingId: string }
+  | { kind: 'wearer'; workspaceId: string; wearerId: string };
+
+function checkedUuid(value: string, what: string): string {
+  if (!isUuid(value)) throw new Error(`invalid ${what} identifier`);
+  return value.toLowerCase();
+}
+
+/** Builds the URL of an allowed endpoint. Throws for anything but valid UUIDs. */
+export function pupilEndpointUrl(endpoint: PupilEndpoint): string {
+  const workspace = `${PUPIL_CLOUD_API_BASE}/workspaces/${checkedUuid(endpoint.workspaceId, 'workspace')}`;
+  switch (endpoint.kind) {
+    case 'workspace':
+      return workspace;
+    case 'project':
+      return `${workspace}/projects/${checkedUuid(endpoint.projectId, 'project')}`;
+    case 'recording':
+      return `${workspace}/recordings/${checkedUuid(endpoint.recordingId, 'recording')}`;
+    case 'wearer':
+      return `${workspace}/wearers/${checkedUuid(endpoint.wearerId, 'wearer')}`;
+  }
+}
+
+/**
+ * GET of an allowed endpoint. A successful response is the documented envelope
+ * `{ code, result, status }`; only `result` is returned, and only to the caller in
+ * this module graph – never to the browser.
+ */
+export async function getPupilResource(
+  endpoint: PupilEndpoint,
+  token: string,
+  fetchFn: FetchLike,
+  timeoutMs: number,
+): Promise<JsonFetchResult> {
+  const response = await fetchJson(
+    fetchFn,
+    pupilEndpointUrl(endpoint),
+    { 'api-key': token, accept: 'application/json' },
+    timeoutMs,
+  );
+  if (response.kind !== 'ok') return response;
+  if (!isJsonObject(response.body) || !('result' in response.body)) return { kind: 'malformed' };
+  return { kind: 'ok', body: response.body.result };
+}
+
+// ---- supabase/functions/_shared/pupilSettings.ts -----------------------------
+
+// Server-side settings of the Pupil Cloud integration (Supabase Edge Function secrets).
+// They are read on the server only; the browser never sends or receives them.
+
+
+export type EnvReader = (name: string) => string | undefined;
+
+/** The only settings the integration reads. Nothing else selects a workspace or project. */
+export const PUPIL_SETTING_NAMES = [
+  'PUPIL_INTEGRATION_ENABLED',
+  'PUPIL_CLOUD_TOKEN',
+  'PUPIL_WORKSPACE_ID',
+  'PUPIL_PROJECT_ID',
+  'PUPIL_AUTHORIZED_STUDY_ID',
+] as const;
+
+export interface PupilSettings {
+  token: string;
+  workspaceId: string;
+  projectId: string;
+  authorizedStudyId: string;
+}
+
+export type PupilSettingsResult =
+  | { ok: true; settings: PupilSettings }
+  | { ok: false; reason: 'integration_disabled' | 'missing_configuration' | 'invalid_configuration' };
+
+// Visible ASCII without spaces: safe as an HTTP header value. The token format itself
+// is not documented, so only its length and characters are checked.
+const TOKEN_PATTERN = /^[\x21-\x7e]{8,4096}$/;
+
+/**
+ * Reads and validates the settings. Fails closed: the integration is enabled only by
+ * the exact value `true`, and any missing or malformed value stops the check.
+ */
+export function readPupilSettings(env: EnvReader): PupilSettingsResult {
+  if (env('PUPIL_INTEGRATION_ENABLED') !== 'true') {
+    return { ok: false, reason: 'integration_disabled' };
+  }
+  const token = env('PUPIL_CLOUD_TOKEN');
+  const workspaceId = env('PUPIL_WORKSPACE_ID');
+  const projectId = env('PUPIL_PROJECT_ID');
+  const authorizedStudyId = env('PUPIL_AUTHORIZED_STUDY_ID');
+  if (!token || !workspaceId || !projectId || !authorizedStudyId) {
+    return { ok: false, reason: 'missing_configuration' };
+  }
+  if (
+    !TOKEN_PATTERN.test(token) ||
+    !isUuid(workspaceId) ||
+    !isUuid(projectId) ||
+    !isUuid(authorizedStudyId)
+  ) {
+    return { ok: false, reason: 'invalid_configuration' };
+  }
+  return { ok: true, settings: { token, workspaceId, projectId, authorizedStudyId } };
+}
+
+// ---- supabase/functions/_shared/studyAccess.ts -------------------------------
+
+// Checks, with the caller's own session, that the caller is an active administrator
+// of the requested study. Every request carries the caller's JWT and the project's
+// publishable key, so Row Level Security applies exactly as in the browser. No
+// service-role or secret key is used: the database decides, not the client.
+
+
+export interface SupabaseAccessSettings {
+  /** Project origin, e.g. https://<project-ref>.supabase.co (provided by the platform). */
+  url: string;
+  publishableKey: string;
+}
+
+/** Roles of an active study membership (study_members.role). */
+export type StudyRole = 'admin' | 'researcher' | 'viewer';
+
+/** Classification of a study (studies.data_origin); only `study` may hold real data. */
+export type StudyDataOrigin = 'synthetic' | 'imported' | 'study';
+
+export type MembershipFailure =
+  | 'not_authenticated'
+  | 'not_member'
+  | 'not_admin'
+  | 'not_writer'
+  | 'study_archived'
+  | 'membership_check_unavailable';
+
+export type MembershipOutcome =
+  | { ok: true; role: StudyRole; dataOrigin: StudyDataOrigin }
+  | { ok: false; reason: MembershipFailure };
+
+const HEADER_SAFE = /^[\x21-\x7e]{1,4096}$/;
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const MAX_JWT_LENGTH = 8192;
+
+function usablePublishableKey(value: unknown): value is string {
+  // A secret key must never be used here, even if it was stored by mistake.
+  return typeof value === 'string' && HEADER_SAFE.test(value) && !value.startsWith('sb_secret_');
+}
+
+/**
+ * The project URL and publishable key that the platform provides to every Edge
+ * Function: `SUPABASE_PUBLISHABLE_KEYS` (JSON, key `default`), or the single-key
+ * fallbacks `SUPABASE_PUBLISHABLE_KEY` and the legacy `SUPABASE_ANON_KEY`.
+ */
+export function readSupabaseAccessSettings(env: EnvReader): SupabaseAccessSettings | null {
+  const rawUrl = env('SUPABASE_URL');
+  if (!rawUrl) return null;
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (
+    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    url.pathname !== '/'
+  ) {
+    return null;
+  }
+
+  let publishableKey: string | null = null;
+  const keys = env('SUPABASE_PUBLISHABLE_KEYS');
+  if (keys) {
+    try {
+      const parsed: unknown = JSON.parse(keys);
+      if (isJsonObject(parsed) && usablePublishableKey(parsed.default)) {
+        publishableKey = parsed.default;
+      }
+    } catch {
+      publishableKey = null;
+    }
+  }
+  if (publishableKey === null) {
+    for (const name of ['SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_ANON_KEY']) {
+      const value = env(name);
+      if (usablePublishableKey(value)) {
+        publishableKey = value;
+        break;
+      }
+    }
+  }
+  return publishableKey === null ? null : { url: url.origin, publishableKey };
+}
+
+/** The caller's access token from `Authorization: Bearer <jwt>`, or `null`. */
+export function readBearerToken(header: string | null): string | null {
+  if (header === null) return null;
+  const match = /^Bearer ([^\s]+)$/i.exec(header.trim());
+  const token = match?.[1];
+  if (!token || token.length > MAX_JWT_LENGTH || !JWT_PATTERN.test(token)) return null;
+  return token;
+}
+
+interface StudyAccessRequest {
+  settings: SupabaseAccessSettings;
+  accessToken: string;
+  /** A validated UUID. */
+  studyId: string;
+  fetchFn: FetchLike;
+  timeoutMs: number;
+}
+
+const STUDY_ROLES: readonly StudyRole[] = ['admin', 'researcher', 'viewer'];
+const DATA_ORIGINS: readonly StudyDataOrigin[] = ['synthetic', 'imported', 'study'];
+
+/**
+ * 1. `GET /auth/v1/user` – the session is valid and belongs to a signed-in,
+ *    non-anonymous user. Only the user id is read.
+ * 2. `study_members` – the caller's own membership in the requested study is active
+ *    and its role is one of `allowedRoles`.
+ * 3. `studies` – the study is readable and not archived; its data classification is
+ *    returned for the caller to decide on.
+ */
+export async function verifyStudyMembership(
+  { settings, accessToken, studyId, fetchFn, timeoutMs }: StudyAccessRequest,
+  allowedRoles: readonly StudyRole[],
+  refusal: 'not_admin' | 'not_writer',
+): Promise<MembershipOutcome> {
+  const headers = {
+    apikey: settings.publishableKey,
+    authorization: `Bearer ${accessToken}`,
+    accept: 'application/json',
+  };
+  const unavailable: MembershipOutcome = { ok: false, reason: 'membership_check_unavailable' };
+  const notAuthenticated: MembershipOutcome = { ok: false, reason: 'not_authenticated' };
+  const notMember: MembershipOutcome = { ok: false, reason: 'not_member' };
+
+  const user = await fetchJson(fetchFn, `${settings.url}/auth/v1/user`, headers, timeoutMs);
+  if (user.kind === 'http_error' && (user.status === 401 || user.status === 403)) {
+    return notAuthenticated;
+  }
+  if (user.kind !== 'ok' || !isJsonObject(user.body) || !isUuid(user.body.id)) return unavailable;
+  if (user.body.is_anonymous === true) return notAuthenticated;
+  const userId = user.body.id;
+
+  const members = await fetchJson(
+    fetchFn,
+    `${settings.url}/rest/v1/study_members?select=role,status&study_id=eq.${studyId}&user_id=eq.${userId}`,
+    headers,
+    timeoutMs,
+  );
+  if (members.kind === 'http_error' && members.status === 401) return notAuthenticated;
+  if (members.kind !== 'ok' || !Array.isArray(members.body)) return unavailable;
+  if (members.body.length === 0) return notMember;
+  const [membership] = members.body as unknown[];
+  if (members.body.length > 1 || !isJsonObject(membership)) return unavailable;
+  if (membership.status !== 'active') return notMember;
+  const role = STUDY_ROLES.find((candidate) => candidate === membership.role);
+  if (role === undefined) return unavailable;
+  if (!allowedRoles.includes(role)) return { ok: false, reason: refusal };
+
+  const studies = await fetchJson(
+    fetchFn,
+    `${settings.url}/rest/v1/studies?select=id,archived_at,data_origin&id=eq.${studyId}`,
+    headers,
+    timeoutMs,
+  );
+  if (studies.kind === 'http_error' && studies.status === 401) return notAuthenticated;
+  if (studies.kind !== 'ok' || !Array.isArray(studies.body)) return unavailable;
+  if (studies.body.length === 0) return notMember;
+  const [study] = studies.body as unknown[];
+  if (studies.body.length > 1 || !isJsonObject(study) || !isUuid(study.id)) return unavailable;
+  if (!sameUuid(study.id, studyId)) return unavailable;
+  if (study.archived_at !== null) return { ok: false, reason: 'study_archived' };
+  const dataOrigin = DATA_ORIGINS.find((candidate) => candidate === study.data_origin);
+  if (dataOrigin === undefined) return unavailable;
+  return { ok: true, role, dataOrigin };
+}
+
+/** The connection test: active administrators only. */
+export function verifyStudyAdmin(request: StudyAccessRequest): Promise<MembershipOutcome> {
+  return verifyStudyMembership(request, ['admin'], 'not_admin');
+}
+
+/** Discovery and synchronisation: members who may change the study's data. */
+export function verifyStudyWriter(request: StudyAccessRequest): Promise<MembershipOutcome> {
+  return verifyStudyMembership(request, ['admin', 'researcher'], 'not_writer');
+}
+
+// ---- supabase/functions/_shared/integrationScope.ts --------------------------
+
+// The checks every Phase 10A request passes before Pupil Cloud is asked for any
+// recording: the caller's session, an active admin or researcher membership of a
+// non-archived study (read under Row Level Security with the caller's JWT), the
+// server-side settings, the configured study, and the configured project read
+// through the workspace-scoped path. Shared by discovery and synchronisation.
+
+
+/**
+ * Overall outcome of a refused scope check: the states of the connection test, and
+ * `refused` for a study whose data classification does not allow the action.
+ */
+export type ScopeFailureState =
+  | 'unauthorized'
+  | 'not_configured'
+  | 'project_not_verified'
+  | 'refused'
+  | 'error';
+
+export const SCOPE_FAILURE_REASONS = [
+  'integration_disabled',
+  'missing_configuration',
+  'invalid_configuration',
+  'not_authenticated',
+  'not_member',
+  'not_writer',
+  'not_admin',
+  'study_archived',
+  'wrong_study',
+  'token_rejected',
+  'project_forbidden',
+  'project_not_found',
+  'project_mismatch',
+  'project_name_mismatch',
+  'membership_unverifiable',
+  'project_too_large',
+  'upstream_timeout',
+  'rate_limited',
+  'upstream_unavailable',
+  'malformed_response',
+  'membership_check_unavailable',
+  'synthetic_study',
+  'study_not_authorized',
+] as const;
+export type ScopeFailureReason = (typeof SCOPE_FAILURE_REASONS)[number];
+
+export interface ScopeFailure {
+  state: ScopeFailureState;
+  reason: ScopeFailureReason;
+  httpStatus: number;
+  retryAfterSeconds: number | null;
+}
+
+export interface IntegrationScope {
+  settings: PupilSettings;
+  supabase: SupabaseAccessSettings;
+  dataOrigin: StudyDataOrigin;
+  project: VerifiedProject;
+  /** The project's recording identifiers, lower case, sorted, once each. */
+  recordingIds: string[];
+}
+
+export interface ScopeDependencies {
+  env: EnvReader;
+  fetchFn: FetchLike;
+  supabaseTimeoutMs: number;
+  pupilTimeoutMs: number;
+  /**
+   * Synchronisation only: the study must be classified as real research data
+   * (`study`). Checked before any request to Pupil Cloud.
+   */
+  requireResearchData?: boolean;
+  /** Diagnostics only (Phase 18A): administrators, not every member who may write. */
+  requireAdmin?: boolean;
+}
+
+/** More recordings than this in one project are refused instead of being read in part. */
+export const MAX_PROJECT_RECORDINGS = 2000;
+
+function scopeFailure(
+  state: ScopeFailureState,
+  reason: ScopeFailureReason,
+  httpStatus = 200,
+  retryAfterSeconds: number | null = null,
+): { ok: false; failure: ScopeFailure } {
+  return { ok: false, failure: { state, reason, httpStatus, retryAfterSeconds } };
+}
+
+/**
+ * Runs the checks in order; each runs only after the previous one passed.
+ * Configuration problems are reported only to verified members who may write
+ * (administrators only, when `requireAdmin` is set).
+ */
+export async function openIntegrationScope(
+  accessToken: string,
+  studyId: string,
+  deps: ScopeDependencies,
+): Promise<{ ok: true; scope: IntegrationScope } | { ok: false; failure: ScopeFailure }> {
+  const supabase = readSupabaseAccessSettings(deps.env);
+  if (supabase === null) return scopeFailure('error', 'membership_check_unavailable', 503);
+
+  const verifyMember = deps.requireAdmin === true ? verifyStudyAdmin : verifyStudyWriter;
+  const membership = await verifyMember({
+    settings: supabase,
+    accessToken,
+    studyId,
+    fetchFn: deps.fetchFn,
+    timeoutMs: deps.supabaseTimeoutMs,
+  });
+  if (!membership.ok) {
+    switch (membership.reason) {
+      case 'not_authenticated':
+        return scopeFailure('unauthorized', 'not_authenticated', 401);
+      case 'membership_check_unavailable':
+        return scopeFailure('error', 'membership_check_unavailable', 503);
+      case 'not_admin':
+        return scopeFailure('unauthorized', deps.requireAdmin === true ? 'not_admin' : 'not_writer', 403);
+      default:
+        return scopeFailure('unauthorized', membership.reason, 403);
+    }
+  }
+
+  const configured = readPupilSettings(deps.env);
+  if (!configured.ok) return scopeFailure('not_configured', configured.reason);
+  const { settings } = configured;
+  if (!sameUuid(studyId, settings.authorizedStudyId)) return scopeFailure('unauthorized', 'wrong_study', 403);
+  if (deps.requireResearchData === true && membership.dataOrigin !== 'study') {
+    return scopeFailure(
+      'refused',
+      membership.dataOrigin === 'synthetic' ? 'synthetic_study' : 'study_not_authorized',
+      403,
+    );
+  }
+
+  // The research scope: the configured project, read through the workspace path.
+  const project = await getPupilResource(
+    { kind: 'project', workspaceId: settings.workspaceId, projectId: settings.projectId },
+    settings.token,
+    deps.fetchFn,
+    deps.pupilTimeoutMs,
+  );
+  if (project.kind !== 'ok') {
+    if (project.kind === 'http_error') {
+      if (project.status === 401) return scopeFailure('unauthorized', 'token_rejected');
+      if (project.status === 403) return scopeFailure('unauthorized', 'project_forbidden');
+      if (project.status === 404 || project.status === 410) {
+        return scopeFailure('project_not_verified', 'project_not_found');
+      }
+      if (project.status === 429) {
+        return scopeFailure('error', 'rate_limited', 200, project.retryAfterSeconds);
+      }
+      return scopeFailure('error', 'upstream_unavailable');
+    }
+    if (project.kind === 'timeout') return scopeFailure('error', 'upstream_timeout');
+    return scopeFailure('error', project.kind === 'malformed' ? 'malformed_response' : 'upstream_unavailable');
+  }
+  const checked = checkProject(project.body, settings.projectId);
+  if (!checked.ok) {
+    return checked.reason === 'malformed_response'
+      ? scopeFailure('error', 'malformed_response')
+      : scopeFailure('project_not_verified', checked.reason);
+  }
+  if (checked.project.recordingIds === null) {
+    // Without the project's list nothing can be shown to belong to the project.
+    return scopeFailure('project_not_verified', 'membership_unverifiable');
+  }
+  if (checked.project.recordingIds.size > MAX_PROJECT_RECORDINGS) {
+    return scopeFailure('error', 'project_too_large');
+  }
+  return {
+    ok: true,
+    scope: {
+      settings,
+      supabase,
+      dataOrigin: membership.dataOrigin,
+      project: checked.project,
+      recordingIds: [...checked.project.recordingIds].sort(),
+    },
+  };
+}
+
+// ---- supabase/functions/_shared/acquisitionAccess.ts -------------------------
+
+// The checks shared by the acquisition functions (Phase 18D), after the integration
+// scope was opened: the storage switch of the material category, and that the recording
+// is registered in the study. Both are read under Row Level Security with the caller's
+// JWT. Also the fixed reason codes and the answer that carries an archive.
+
+
+export const ACQUISITION_REASONS = [
+  'invalid_request',
+  'recording_not_in_project',
+  'recording_not_in_study',
+  'recording_unavailable',
+  'recording_trashed',
+  'recording_not_uploaded',
+  'recording_processing',
+  'recording_processing_failed',
+  'storage_disabled',
+  'storage_not_ready',
+  'study_data_unavailable',
+  'experimental_disabled',
+  'export_not_ready',
+  'address_not_found',
+  'access_denied',
+  'redirected',
+  'file_too_large',
+  'unexpected_answer',
+] as const;
+export type AcquisitionReason = ScopeFailureReason | (typeof ACQUISITION_REASONS)[number];
+
+export type StorageCategory = 'enrichments' | 'eye_tracking';
+
+interface AccessRequest {
+  supabase: SupabaseAccessSettings;
+  accessToken: string;
+  /** A validated UUID. */
+  studyId: string;
+  fetchFn: FetchLike;
+  timeoutMs: number;
+}
+
+function headersOf({ supabase, accessToken }: AccessRequest): Record<string, string> {
+  return { apikey: supabase.publishableKey, authorization: `Bearer ${accessToken}`, accept: 'application/json' };
+}
+
+const SWITCH_COLUMNS: Record<StorageCategory, string> = {
+  enrichments: 'enrichment_storage_enabled',
+  eye_tracking: 'eye_tracking_storage_enabled',
+};
+
+/** `null` – storing this category is allowed in the study. */
+export async function checkStorageSwitch(
+  request: AccessRequest,
+  category: StorageCategory,
+): Promise<AcquisitionReason | null> {
+  const column = SWITCH_COLUMNS[category];
+  const answer = await fetchJson(
+    request.fetchFn,
+    `${request.supabase.url}/rest/v1/studies?select=id,${column}&id=eq.${request.studyId}`,
+    headersOf(request),
+    request.timeoutMs,
+  );
+  // 400 is the answer to a column that does not exist: migration 0015 was not run.
+  if (answer.kind === 'http_error' && answer.status === 400) return 'storage_not_ready';
+  if (answer.kind !== 'ok' || !Array.isArray(answer.body)) return 'study_data_unavailable';
+  const [study] = answer.body as unknown[];
+  if (answer.body.length !== 1 || !isJsonObject(study)) return 'study_data_unavailable';
+  return study[column] === true ? null : 'storage_disabled';
+}
+
+/** `null` – exactly one recording of the study, not archived, carries this identifier. */
+export async function checkStudyRecording(
+  request: AccessRequest,
+  pupilRecordingId: string,
+): Promise<AcquisitionReason | null> {
+  const answer = await fetchJson(
+    request.fetchFn,
+    `${request.supabase.url}/rest/v1/recordings?select=id,archived_at&study_id=eq.${request.studyId}` +
+      `&pupil_cloud_recording_id=in.(${pupilRecordingId})`,
+    headersOf(request),
+    request.timeoutMs,
+  );
+  if (answer.kind !== 'ok' || !Array.isArray(answer.body)) return 'study_data_unavailable';
+  const active = (answer.body as unknown[]).filter((row) => isJsonObject(row) && row.archived_at === null);
+  return active.length === 1 ? null : 'recording_not_in_study';
+}
+
+/** The code of an answer without an archive. Never "there is no data". */
+export function streamFailure(answer: Exclude<StreamResult, { kind: 'ok' }>): {
+  reason: AcquisitionReason;
+  retryAfterSeconds: number | null;
+} {
+  const code = (reason: AcquisitionReason, retryAfterSeconds: number | null = null) => ({ reason, retryAfterSeconds });
+  switch (answer.kind) {
+    case 'too_large':
+      return code('file_too_large');
+    case 'not_an_archive':
+      return code('unexpected_answer');
+    case 'timeout':
+      return code('upstream_timeout');
+    case 'cancelled':
+    case 'network_error':
+      return code('upstream_unavailable');
+    case 'http_error':
+      if (answer.status === 401) return code('token_rejected');
+      if (answer.status === 403) return code('access_denied');
+      if (answer.status === 404 || answer.status === 405 || answer.status === 410) return code('address_not_found');
+      if (answer.status === 429) return code('rate_limited', answer.retryAfterSeconds);
+      // The specification gives 503 of the raw-data export as "Recording still uploading".
+      if (answer.status === 503) return code('export_not_ready', answer.retryAfterSeconds);
+      if (answer.status >= 300 && answer.status < 400) return code('redirected');
+      return code('upstream_unavailable');
+  }
+}
+
+/** The archive as a stream. No upstream header is passed on except the size. */
+export function archiveResponse(body: ReadableStream<Uint8Array>, declaredBytes: number | null): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      ...CORS_HEADERS,
+      'access-control-expose-headers': 'x-archive-bytes',
+      'content-type': 'application/zip',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...(declaredBytes === null ? {} : { 'x-archive-bytes': String(declaredBytes) }),
+    },
+  });
+}
+
+/** Upper bound of one archive passed on; the browser reads it in memory. */
+export const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024;
+/** Pupil Cloud may prepare the archive before the first byte. */
+export const ARCHIVE_OPEN_TIMEOUT_MS = 60_000;
+/** Below the 150 seconds a worker may live on the Supabase Free plan. */
+export const ARCHIVE_TOTAL_TIMEOUT_MS = 140_000;
+export const JSON_TIMEOUT_MS = 10_000;
+
+export interface AcquisitionDependencies {
+  env: (name: string) => string | undefined;
+  fetchFn: FetchLike;
+  now: () => Date;
+  clock?: () => number;
+  supabaseTimeoutMs?: number;
+  pupilTimeoutMs?: number;
+  openTimeoutMs?: number;
+  totalTimeoutMs?: number;
+  maxArchiveBytes?: number;
+  budgetMs?: number;
+}
+
+// ---- supabase/functions/_shared/acquisitionEndpoints.ts ----------------------
+
+// The Pupil Cloud addresses of the research data acquisition (Phase 18D), and nothing
+// else. GET only. Kept apart from pupilCloudClient.ts and diagnosticEndpoints.ts so
+// that discovery, synchronisation and the connection test cannot reach a file, export
+// or enrichment address. Paths are built from validated UUIDs only.
+//
+// Evidence (docs/pupil-cloud-api.md, section 8):
+//   specification     – recording_files, recording_events and the address of
+//                       timeseries_export. The value `scene_video` of `exclude` is not
+//                       in the specification; it comes from a Pupil Labs example.
+//   official_example  – enrichment_list and enrichment_export: published example code
+//                       only. Used only while PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED is
+//                       exactly `true` (enrichmentImport.ts).
+
+
+export interface AcquisitionTarget {
+  workspaceId: string;
+  projectId: string;
+}
+
+export type AcquisitionEndpoint =
+  | { kind: 'recording_files'; recordingId: string }
+  | { kind: 'recording_events'; recordingId: string }
+  | { kind: 'timeseries_export'; recordingId: string }
+  | { kind: 'enrichment_list' }
+  | { kind: 'enrichment_export'; enrichmentId: string };
+
+function pathId(value: string): string {
+  if (!isUuid(value)) throw new Error('invalid identifier');
+  return value.toLowerCase();
+}
+
+/** Builds the URL of an allowed address. Throws for anything but UUIDs. */
+export function acquisitionUrl(target: AcquisitionTarget, endpoint: AcquisitionEndpoint): string {
+  const workspace = `${PUPIL_CLOUD_API_BASE}/workspaces/${pathId(target.workspaceId)}`;
+  const project = `${workspace}/projects/${pathId(target.projectId)}`;
+  switch (endpoint.kind) {
+    case 'recording_files':
+      return `${workspace}/recordings/${pathId(endpoint.recordingId)}/files`;
+    case 'recording_events':
+      return `${workspace}/recordings/${pathId(endpoint.recordingId)}/events`;
+    case 'timeseries_export':
+      // One recording per request, without the scene video.
+      return `${workspace}/recordings:raw-data-export?ids=${pathId(endpoint.recordingId)}&exclude=scene_video`;
+    case 'enrichment_list':
+      return `${project}/enrichments/`;
+    case 'enrichment_export':
+      return `${project}/enrichments/${pathId(endpoint.enrichmentId)}/export`;
+  }
+}
+
+/** GET of a JSON address; only `result` of the documented envelope is returned. */
+export async function getAcquisitionJson(
+  target: AcquisitionTarget,
+  endpoint: AcquisitionEndpoint,
+  token: string,
+  fetchFn: FetchLike,
+  timeoutMs: number,
+): Promise<JsonFetchResult> {
+  const response = await fetchJson(
+    fetchFn,
+    acquisitionUrl(target, endpoint),
+    { 'api-key': token, accept: 'application/json' },
+    timeoutMs,
+  );
+  if (response.kind !== 'ok') return response;
+  if (!isJsonObject(response.body) || !('result' in response.body)) return { kind: 'malformed' };
+  return { kind: 'ok', body: response.body.result };
+}
+
+// ---- supabase/functions/_shared/enrichmentSwitch.ts --------------------------
+
+// The switch of the enrichment addresses (Phase 18D). They appear in example code that
+// Pupil Labs publishes, not in the specification, so they are off unless an
+// administrator of the Supabase project sets this secret to exactly `true`. No code
+// changes it.
+
+
+export const ENRICHMENT_SWITCH_NAME = 'PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED';
+
+export function isEnrichmentAccessEnabled(env: EnvReader): boolean {
+  return env(ENRICHMENT_SWITCH_NAME) === 'true';
+}
+
+// ---- supabase/functions/_shared/enrichmentImport.ts --------------------------
+
+// Enrichments of the authorized project (Phase 18D): a list, and the export of one
+// enrichment as a stream. EXPERIMENTAL: both addresses come from example code that
+// Pupil Labs publishes, not from the specification. They are used only while an
+// administrator keeps PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED at `true`; the manual export
+// stays the supported way. Nothing is created, changed or deleted in Pupil Cloud.
+//
+// An export covers every recording of the enrichment. It is requested through the path
+// of the configured workspace and project only, and the browser stores a file only when
+// every recording in it belongs to the study.
+
+
+export const MAX_LISTED_ENRICHMENTS = 200;
+const MAX_NAME_LENGTH = 120;
+
+export interface ListedEnrichment {
+  enrichmentId: string;
+  /** As entered in Pupil Cloud, for the screen only. `null` – not reported. */
+  name: string | null;
+  /**
+   * Values the answer happened to carry under `kind`/`type` and `status`. The fields are
+   * not documented; `null` means not reported, never "none".
+   */
+  reportedType: string | null;
+  reportedStatus: string | null;
+}
+
+export interface EnrichmentListResult {
+  state: 'ok' | ScopeFailureState;
+  reason: AcquisitionReason | null;
+  /** `null` – the list was not read. */
+  enrichments: ListedEnrichment[] | null;
+  /** All enrichments of the project, including those beyond the limit. */
+  total: number | null;
+  retryAfterSeconds: number | null;
+  checkedAt: string;
+}
+
+export type EnrichmentRequest =
+  | { studyId: string; action: 'list' }
+  | { studyId: string; action: 'export'; enrichmentId: string };
+
+export function parseEnrichmentRequest(body: unknown): EnrichmentRequest | null {
+  if (!isJsonObject(body) || !isUuid(body.studyId)) return null;
+  const keys = Object.keys(body).sort().join();
+  if (body.action === 'list' && keys === 'action,studyId') return { studyId: body.studyId, action: 'list' };
+  if (body.action === 'export' && keys === 'action,enrichmentId,studyId' && isUuid(body.enrichmentId)) {
+    return { studyId: body.studyId, action: 'export', enrichmentId: body.enrichmentId.toLowerCase() };
+  }
+  return null;
+}
+
+function token(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_ -]{0,39}$/.test(value) ? value : null;
+}
+
+function displayName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = [...value.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, MAX_NAME_LENGTH).join('');
+  return clean === '' ? null : clean;
+}
+
+function readEnrichment(value: unknown): ListedEnrichment | null {
+  if (!isJsonObject(value) || !isUuid(value.id)) return null;
+  return {
+    enrichmentId: value.id.toLowerCase(),
+    name: displayName(value.name),
+    reportedType: token(value.kind) ?? token(value.type),
+    reportedStatus: token(value.status),
+  };
+}
+
+export async function handleEnrichmentImport(request: Request, deps: AcquisitionDependencies): Promise<Response> {
+  if (request.method === 'OPTIONS') return preflightResponse();
+  const respond = (
+    state: EnrichmentListResult['state'],
+    reason: AcquisitionReason | null,
+    httpStatus = 200,
+    extra: Partial<EnrichmentListResult> = {},
+  ): Response => {
+    const result: EnrichmentListResult = {
+      state,
+      reason,
+      enrichments: null,
+      total: null,
+      retryAfterSeconds: null,
+      ...extra,
+      checkedAt: deps.now().toISOString(),
+    };
+    return jsonResponse(result, httpStatus);
+  };
+  try {
+    if (request.method !== 'POST') return respond('error', 'invalid_request', 405);
+    const accessToken = readBearerToken(request.headers.get('authorization'));
+    if (accessToken === null) return respond('unauthorized', 'not_authenticated', 401);
+    const parsed = parseEnrichmentRequest(await readSmallJsonBody(request));
+    if (parsed === null) return respond('error', 'invalid_request', 400);
+    const supabaseTimeoutMs = deps.supabaseTimeoutMs ?? JSON_TIMEOUT_MS;
+    const pupilTimeoutMs = deps.pupilTimeoutMs ?? JSON_TIMEOUT_MS;
+    const opened = await openIntegrationScope(accessToken, parsed.studyId, {
+      env: deps.env,
+      fetchFn: deps.fetchFn,
+      supabaseTimeoutMs,
+      pupilTimeoutMs,
+      requireResearchData: true,
+    });
+    if (!opened.ok) {
+      const { state, reason, httpStatus, retryAfterSeconds } = opened.failure;
+      return respond(state, reason, httpStatus, { retryAfterSeconds });
+    }
+    // After the membership checks, so that only members learn the setting.
+    if (!isEnrichmentAccessEnabled(deps.env)) return respond('not_configured', 'experimental_disabled');
+    const { settings, supabase } = opened.scope;
+
+    if (parsed.action === 'list') {
+      const list = await getAcquisitionJson(settings, { kind: 'enrichment_list' }, settings.token, deps.fetchFn, pupilTimeoutMs);
+      if (list.kind === 'malformed' || (list.kind === 'ok' && !Array.isArray(list.body))) {
+        return respond('error', 'unexpected_answer');
+      }
+      if (list.kind !== 'ok') {
+        const { reason, retryAfterSeconds } = streamFailure(list);
+        return respond('error', reason, 200, { retryAfterSeconds });
+      }
+      const entries = list.body as unknown[];
+      const read = entries.map(readEnrichment).filter((entry) => entry !== null);
+      if (read.length !== entries.length) return respond('error', 'unexpected_answer');
+      return respond('ok', null, 200, { enrichments: read.slice(0, MAX_LISTED_ENRICHMENTS), total: read.length });
+    }
+
+    const refusal = await checkStorageSwitch(
+      { supabase, accessToken, studyId: parsed.studyId, fetchFn: deps.fetchFn, timeoutMs: supabaseTimeoutMs },
+      'enrichments',
+    );
+    if (refusal !== null) {
+      return refusal === 'study_data_unavailable' ? respond('error', refusal, 503) : respond('refused', refusal, 403);
+    }
+    const archive = await openArchiveStream({
+      fetchFn: deps.fetchFn,
+      url: acquisitionUrl(settings, { kind: 'enrichment_export', enrichmentId: parsed.enrichmentId }),
+      token: settings.token,
+      openTimeoutMs: deps.openTimeoutMs ?? ARCHIVE_OPEN_TIMEOUT_MS,
+      totalTimeoutMs: deps.totalTimeoutMs ?? ARCHIVE_TOTAL_TIMEOUT_MS,
+      maxBytes: deps.maxArchiveBytes ?? MAX_ARCHIVE_BYTES,
+      signal: request.signal,
+    });
+    if (archive.kind !== 'ok') {
+      const { reason, retryAfterSeconds } = streamFailure(archive);
+      return respond('error', reason, 200, { retryAfterSeconds });
+    }
+    return archiveResponse(archive.body, archive.declaredBytes);
+  } catch {
+    // No detail leaves the function, and nothing is logged.
+    return respond('error', 'upstream_unavailable', 500);
+  }
+}
+
+// ---- supabase/functions/pupil-enrichment-import/index.ts ---------------------
+
+// Supabase Edge Function: pupil-enrichment-import
+//
+// EXPERIMENTAL and off by default. Lists the enrichments of the authorized project and
+// passes on the export of one of them. Both addresses come from example code published
+// by Pupil Labs, not from the API specification; an administrator switches them on with
+// the secret PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED. GET requests only; nothing is created,
+// changed, stored or logged.
+// JWT verification stays enabled (supabase/config.toml).
+// Setup (Hebrew): docs/phase-18d-deployment.md
+//
+// Dashboard deployment uses the generated single file
+// supabase/dashboard/pupil-enrichment-import.ts (npm run build:edge-functions).
+
+
+Deno.serve((request: Request) =>
+  handleEnrichmentImport(request, {
+    env: (name: string) => Deno.env.get(name),
+    fetchFn: (url: string, init: RequestInit) => fetch(url, init),
+    now: () => new Date(),
+  }),
+);

@@ -48,10 +48,10 @@ import { LtrText } from '../ui/LtrText';
 import { Modal } from '../ui/Modal';
 import { SelectInput } from '../ui/SelectInput';
 import { toOptions } from '../participants/formHelpers';
-import { OpenFilesButton } from '../files/OpenFilesButton';
 import { RecordingAvailability } from './RecordingAvailability';
 import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
+import { RecordingResearchData } from './RecordingResearchData';
 import {
   AOI_TONES,
   AVAILABILITY_TONES,
@@ -463,7 +463,7 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
             </Detail>
           </Details>
           <p className="mt-3 text-xs leading-relaxed text-ink-3">
-            קובץ הווידאו אינו מועלה למערכת ואינו נשמר בה. קובצי נתונים של ההקלטה נשמרים במאגר רק בבחירה מפורשת.
+            קובץ הווידאו אינו מועלה למערכת ואינו נשמר בה. קובצי נתונים של ההקלטה נמשכים ונשמרים במאגר רק בבחירה מפורשת.
           </p>
           <p className="mt-2 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs leading-relaxed text-ink-2">
             <Info size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
@@ -476,11 +476,10 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
 
         <DrawerSection title="זמינות הנתונים">
           <RecordingAvailability dataset={dataset} recording={recording} />
-          <div className="mt-3">
-            <OpenFilesButton filters={{ recordingId: recording.id }} guard={guard}>
-              הקבצים של ההקלטה במרכז הקבצים
-            </OpenFilesButton>
-          </div>
+        </DrawerSection>
+
+        <DrawerSection title="נתוני מחקר">
+          <RecordingResearchData dataset={dataset} recording={recording} guard={guard} />
         </DrawerSection>
 
         <DrawerSection title="שיוך לנבדק">

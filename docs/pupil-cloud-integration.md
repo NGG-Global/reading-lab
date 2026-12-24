@@ -1,4 +1,4 @@
-# Pupil Cloud integration (Phases 9B, 9C, 10A and 18A)
+# Pupil Cloud integration (Phases 9B, 9C, 10A, 18A and 18D)
 
 Phase 9B added the recording management workspace and the integrations page.
 Phase 9C added a **server-side connection test** (`pupil-connection-test`, a
@@ -280,6 +280,39 @@ refused request or a timeout is "טרם אומת", never "no data". The addresse
 are outside the specification are asked only when their box is ticked. The
 report is component state, is cleared when the selection changes, and is
 parsed strictly (`parseDiagnosticsBody`). The demo shows a simulated report.
+
+## 7a. Research data acquisition (Phase 18D)
+
+Addresses, evidence and limits: [`pupil-cloud-api.md`](pupil-cloud-api.md), section 8;
+deployment (Hebrew): [`phase-18d-deployment.md`](phase-18d-deployment.md).
+
+```
+Pupil Cloud ──GET──► Edge Function ──bounded stream──► browser ──18C path──► private Storage
+             token        scope checks                 reads the ZIP,         under the user's
+             stays here   keeps nothing                researcher selects     own permissions
+```
+
+- **The gateway** (`features.acquisition`) offers `checkRecordingAssets`,
+  `downloadRecordingData`, `listEnrichments` and `downloadEnrichment`. The demo serves
+  synthetic archives built in the browser.
+- **One recording** is pulled by `services/recordingAcquisition.ts`: skip what is stored,
+  download, read the archive with the readers of 18C, refuse it whole when one file names
+  another recording, store the chosen files. The archive itself is never stored.
+- **The queue** (`DataAcquisitionProvider`) runs one recording at a time and keeps running
+  while the user moves between pages. It stops, and continues only on request, after a
+  failure that the next recording would meet too (rate limit, expired session, quota,
+  network). Closing the tab loses the queue, not the files stored so far; "pull missing
+  data" continues from there.
+- **Source and storage are separate states** (`services/dataAcquisition.ts`). A refusal, a
+  timeout or an unread answer is "unknown" or "failed", never "missing".
+- **Enrichments** (`services/enrichmentImport.ts`, `EnrichmentImportCard`) come from the
+  cloud, behind the experimental switch, or from several folders and ZIP files at once. One
+  review shows the recordings, the reference image match and what blocks each export.
+- **Nothing is approved automatically.** The follow-up panel shows the child, book,
+  language, image and approved AOI version, and opens the fixations; association,
+  coordinate verification and approval stay explicit steps on `#/analysis`.
+- **History** (`research_acquisitions`, migration 0016): one row per pull with codes, counts
+  and the archive hash. No enrichment name, address or content.
 
 ## 8. Tests
 
