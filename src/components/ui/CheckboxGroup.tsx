@@ -62,7 +62,8 @@ export function CheckboxGroup<T extends string>({
               >
                 {isChecked ? <Check size={12} strokeWidth={3} /> : null}
               </span>
-              {option.label}
+              {/* קוד כמו 006-S1-EN-1 נשמר בסדר התווים שלו בתוך טקסט עברי. */}
+              <bdi>{option.label}</bdi>
             </label>
           );
         })}

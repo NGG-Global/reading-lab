@@ -64,7 +64,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the sixteen migrations in order, in a single transaction', () => {
+  it('contains the seventeen migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -82,6 +82,7 @@ describe('supabase/setup.sql', () => {
       '0014_local_aoi_measurement_source.sql',
       '0015_research_file_storage.sql',
       '0016_research_data_acquisition.sql',
+      '0017_observation_exports.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -335,6 +336,16 @@ describe('research data acquisition (0016)', () => {
     expect(save('0015_').filter((line) => !save('0016_').includes(line))).toEqual([]);
     expect(added.length).toBeGreaterThan(5);
     expect(added.filter((line) => /update public|delete from/.test(line))).toEqual([]);
+  });
+});
+
+describe('observation exports (0017)', () => {
+  const sql = code(migrations.find((entry) => entry.name.startsWith('0017_'))?.sql ?? '');
+
+  it('changes the list of file names only', () => {
+    const statements = sql.split(';').map((line) => line.trim()).filter(Boolean);
+    expect(statements.map((line) => line.split(/\s+/).slice(0, 2).join(' '))).toEqual(['begin', 'alter table', 'alter table', 'comment on', 'commit']);
+    expect(sql).not.toMatch(/\b(grant|revoke|policy|update|delete|insert|function)\b/);
   });
 });
 

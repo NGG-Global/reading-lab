@@ -299,6 +299,15 @@ const exportFileName = vocabulary<AnalysisExportFileName>({
   'Data_Dictionary.csv': true,
   'Recording_Metrics.csv': true,
   'Spread_Metrics.csv': true,
+  'Fixations.csv': true,
+  'AOI_Metrics.csv': true,
+  'Recording_Quality.csv': true,
+  'Measurement_Provenance.csv': true,
+  'Fixation_Data_Dictionary.csv': true,
+  'Exploratory_Fixations.csv': true,
+  'Exploratory_AOI_Metrics.csv': true,
+  'Exploratory_Raw_Fixations.csv': true,
+  'Quality_Control_Fixations.csv': true,
   'Analysis_Manifest.json': true,
 });
 const FIXATION_FIELDS: Record<FixationField, true> = {

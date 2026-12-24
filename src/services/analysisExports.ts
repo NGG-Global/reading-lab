@@ -591,7 +591,7 @@ export function buildExclusionRows(analyses: readonly ChildAnalysis[]): CsvCell[
   ];
 }
 
-interface DictionaryEntry {
+export interface DictionaryEntry {
   variable: string;
   files: readonly string[];
   label: string;

@@ -273,6 +273,15 @@ export type AnalysisExportFileName =
   | 'Data_Dictionary.csv'
   | 'Recording_Metrics.csv'
   | 'Spread_Metrics.csv'
+  | 'Fixations.csv'
+  | 'AOI_Metrics.csv'
+  | 'Recording_Quality.csv'
+  | 'Measurement_Provenance.csv'
+  | 'Fixation_Data_Dictionary.csv'
+  | 'Exploratory_Fixations.csv'
+  | 'Exploratory_AOI_Metrics.csv'
+  | 'Exploratory_Raw_Fixations.csv'
+  | 'Quality_Control_Fixations.csv'
   | 'Analysis_Manifest.json';
 
 export interface AnalysisExportFile {

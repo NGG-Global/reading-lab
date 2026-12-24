@@ -5,20 +5,23 @@ import { useGazeAnalysis } from '../../hooks/useGazeAnalysis';
 import { useGazeImport } from '../../hooks/useGazeImport';
 import type { StudyDataset } from '../../models';
 import { buildFixationDataset } from '../../services/fixationDataset';
-import { filterObservations, filterOptionsOf, sortObservations } from '../../services/fixationQuery';
+import { filterObservations, filterOptionsOf, NO_FIXATION_FILTERS, sortObservations } from '../../services/fixationQuery';
 import { reconcileFixations } from '../../services/fixationReconciliation';
 import { EmptyState } from '../ui/EmptyState';
 import type { ExplorerTab } from './explorerTabs';
+import { ExportTab } from './ExportTab';
 import { FixationsTab } from './FixationsTab';
 import { ObservationInspectionDialog } from './ObservationInspectionDialog';
+import { QualityTab } from './QualityTab';
 import { ReconciliationNotice } from './ReconciliationNotice';
 import { RegionsTab } from './RegionsTab';
 
 /** הלשוניות שנשענות על התצפיות הממופות. כולן מציגות את אותו מערך ואת אותו ניתוח. */
-export function ObservationTabs({ dataset, tab }: { dataset: StudyDataset; tab: ExplorerTab }) {
+export function ObservationTabs({ dataset, tab, onTabChange }: { dataset: StudyDataset; tab: ExplorerTab; onTabChange: (tab: ExplorerTab) => void }) {
   const { activeRun } = useGazeImport();
-  const { analysis, analyses, saved, verifications } = useGazeAnalysis(dataset);
-  const { filters, sort, starts } = useEyeTracking();
+  const state = useGazeAnalysis(dataset);
+  const { analysis, analyses, saved, verifications } = state;
+  const { filters, setFilters, sort, starts } = useEyeTracking();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const runCode = activeRun?.code ?? null;
   const observations = useMemo(
@@ -39,7 +42,7 @@ export function ObservationTabs({ dataset, tab }: { dataset: StudyDataset; tab: 
   return (
     <div className="space-y-5">
       <ReconciliationNotice result={reconciliation} />
-      {observations.length === 0 ? (
+      {observations.length === 0 && !(tab === 'quality' && saved !== null && saved.length > 0) ? (
         <EmptyState
           title="לא נפתחו נתונים"
           description={
@@ -56,7 +59,19 @@ export function ObservationTabs({ dataset, tab }: { dataset: StudyDataset; tab: 
         <FixationsTab total={observations.length} rows={rows} options={options} stories={dataset.stories} isStale={appliedFilters !== filters || appliedSort !== sort} onOpen={setOpenKey} />
       ) : tab === 'regions' ? (
         <RegionsTab dataset={dataset} reports={analysis.pupilGroups} observations={observations} rows={filtered} onOpen={setOpenKey} />
-      ) : null}
+      ) : tab === 'quality' ? (
+        <QualityTab
+          dataset={dataset}
+          observations={observations}
+          saved={saved}
+          onShow={(next) => {
+            setFilters({ ...NO_FIXATION_FILTERS, ...next });
+            onTabChange('fixations');
+          }}
+        />
+      ) : (
+        <ExportTab dataset={dataset} state={state} observations={observations} reconciliation={reconciliation} />
+      )}
       {openKey === null ? null : (
         <ObservationInspectionDialog
           dataset={dataset}

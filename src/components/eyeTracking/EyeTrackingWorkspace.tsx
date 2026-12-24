@@ -28,7 +28,7 @@ export function EyeTrackingWorkspace({ dataset }: { dataset: StudyDataset }) {
               מחשב את התצפיות…
             </p>
           ) : (
-            <ObservationTabs dataset={ready} tab={tab} />
+            <ObservationTabs dataset={ready} tab={tab} onTabChange={setTab} />
           )}
         </div>
       </div>

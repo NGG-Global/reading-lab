@@ -95,6 +95,7 @@ import type {
   QualityFlag,
   QualityReviewStatus,
   QuestionnaireStatus,
+  ObservationExportScope,
   ReconciliationCause,
   ReconciliationStatus,
   RecordingAvailability,
@@ -2005,6 +2006,18 @@ export const RECONCILIATION_CAUSE_LABELS: Record<ReconciliationCause, string> = 
   extra_rows: 'יש תצפיות שלא נספרו בסכום המאושר',
   duration_differs: 'סכום המשכים שונה',
   ratio_differs: 'יחס הקשב לטקסט שונה',
+};
+
+export const OBSERVATION_EXPORT_SCOPE_LABELS: Record<ObservationExportScope, string> = {
+  approved: 'תצפיות מאושרות לניתוח',
+  exploratory: 'תצפיות מסוננות (חקרני)',
+  quality_control: 'תצפיות לבקרת איכות',
+};
+
+export const COORDINATE_STATE_LABELS: Record<'verified' | 'partly_verified' | 'not_verified', string> = {
+  verified: 'אומתו',
+  partly_verified: 'אומתו בחלק מהייצואים',
+  not_verified: 'לא אומתו',
 };
 
 export const RECONCILIATION_STATUS_LABELS: Record<ReconciliationStatus, string> = {
