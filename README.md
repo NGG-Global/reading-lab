@@ -99,6 +99,11 @@ children with Pupil Labs eye tracking.
   mocked answers only. See
   [`docs/phase-18d-deployment.md`](./docs/phase-18d-deployment.md) (Hebrew) and
   [`docs/pupil-cloud-api.md`](./docs/pupil-cloud-api.md), section 8 (capability matrix).
+- Eye tracking explorer (Phase 18E, `#/eye-tracking`): every fixation of the opened exports in
+  a filterable table that reconciles with the approved totals, inspection on the book image,
+  fixation map, scanpath and heatmap, quality counts, and controlled CSV exports at fixation
+  level. No statistical tests. See
+  [`docs/phase-18e-deployment.md`](./docs/phase-18e-deployment.md) (Hebrew).
 
 ## Research data model
 
@@ -196,7 +201,7 @@ the build is configured (see [Connecting the application](#connecting-the-applic
 | File | Purpose |
 | ---- | ------- |
 | `supabase/setup.sql` | Complete schema for a new project, one transaction (generated from the migrations) |
-| `supabase/migrations/` | The same schema in sixteen reviewed steps |
+| `supabase/migrations/` | The same schema in seventeen reviewed steps |
 | `supabase/bootstrap-admin.example.sql` | Creates the first study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | 201 security and integrity tests; rolls back everything it creates |
 

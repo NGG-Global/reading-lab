@@ -115,7 +115,9 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0013_aoi_geometry.sql` | `aoi_sets` (versioned AOI geometry of a reference image revision) with its RLS policies, grants, guard, succession check and audit; `save_study_changes` with the `aoi_set` entity |
 | `supabase/migrations/0014_local_aoi_measurement_source.sql` | `analysis_runs.measurement_source`; `analysis_coordinate_verifications` and `analysis_section_review_history` with their RLS policies, grants, guards and audit; local provenance of `analysis_section_reviews`; `save_study_changes` with the new entity and columns |
 | `supabase/migrations/0015_research_file_storage.sql` | Three private Storage buckets; `research_files`, `research_file_recordings` and `research_enrichments` with their RLS policies, grants, guards and audit; read and insert policies on `storage.objects`; three storage switches on `studies`; `save_study_changes` with the new entities |
-| `supabase/setup.sql` | The fourteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0016_research_data_acquisition.sql` | Four further file kinds; the append-only `research_acquisitions`; `save_study_changes` with its entity |
+| `supabase/migrations/0017_observation_exports.sql` | The file names allowed in `analysis_exports` (one check constraint) |
+| `supabase/setup.sql` | The seventeen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -130,7 +132,7 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
 needs 0013 to 0015; one that ran 0001–0013 needs 0014 and 0015, and one that ran
-0001–0014 needs only 0015.
+0001–0014 needs 0015; in every case 0016 and 0017 follow, in order.
 
 ## Entity-relationship diagram
 
@@ -1006,6 +1008,18 @@ Full description: [`research-file-storage.md`](research-file-storage.md).
   `research_files`, not by this table.
 - **Deployment:** not run on the Supabase project (`phase-18d-deployment.md`). No preflight
   query: every value that was valid before stays valid.
+
+## Observation-level export files (migration 0017)
+
+`analysis_exports_files_valid` accepts nine further file names and up to 14 files. A record with
+an `Exploratory_*` or `Quality_Control_*` file can not also hold a primary file (`H1_…`, `H2_…`,
+`H3_…`, `Daniel_Test_Master.csv`, `Exclusions.csv`, `Data_Dictionary.csv`,
+`Recording_Metrics.csv`, `Spread_Metrics.csv`, `Fixations.csv`, `AOI_Metrics.csv`). Who may
+record an export, the switch and the append-only rule are those of 0012. Fixation rows are not
+stored in PostgreSQL. Tests 2100–2117.
+
+- **Deployment:** not run on the Supabase project (`phase-18e-deployment.md`). No preflight
+  query. A frontend older than 18E can not read a study once a new name was recorded.
 
 ## Mapping to the TypeScript model
 
