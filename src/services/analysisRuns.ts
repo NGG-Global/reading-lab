@@ -153,7 +153,7 @@ export function activeVerificationOf(records: RunRecords, groupSha256: string | 
   );
 }
 
-function toGazeVerification(record: AnalysisCoordinateVerification): GazeCoordinateVerification {
+export function toGazeVerification(record: AnalysisCoordinateVerification): GazeCoordinateVerification {
   return {
     groupSha256: record.groupSha256,
     referenceImageId: record.referenceImageId,

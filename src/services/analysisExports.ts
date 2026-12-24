@@ -21,6 +21,7 @@ import {
   type H3ChildAssessment,
 } from './h3Assessment';
 import { compareKnownFirst, instantOf } from './pageTurnCoding';
+import { listChildren } from './participants';
 import {
   computePrintAttention,
   roundRatio,
@@ -252,7 +253,7 @@ export function referenceCode(dataset: StudyDataset, imageId: string | null): st
   return `${edition?.editionCode ?? image.editionId}/${String(image.sequence)}/r${String(image.revision)}`;
 }
 
-function countedSections(analysis: ChildAnalysis): CountableSection[] {
+export function countedSections(analysis: ChildAnalysis): CountableSection[] {
   return [...analysis.pa.hebrew.sections, ...analysis.pa.english.sections];
 }
 
@@ -403,6 +404,15 @@ function clipIndexOf(dataset: StudyDataset, recording: Recording): number {
 /** מפתח קריא של הקלטה: קוד, מפגש, שפה וקטע (למשל `007A-S1-HE-1`). אינו מזהה פנימי. */
 function recordingKeyOf(code: string, sessionNumber: number, language: PrintedLanguage | null, clip: number): string {
   return `${code}-S${String(sessionNumber)}-${language === null ? 'NA' : LANGUAGE_CODES[language]}-${String(clip)}`;
+}
+
+/** המפתח הקריא של הקלטה, כמו בקובצי הניתוח. `null` – ההקלטה אינה משויכת לילד/ה במחקר. */
+export function recordingKeyFor(dataset: StudyDataset, recording: Recording): string | null {
+  const session = dataset.sessions.find((entry) => entry.id === recording.sessionId);
+  const child = listChildren(dataset.participants).find((entry) => entry.id === session?.childId);
+  if (session === undefined || child === undefined) return null;
+  const language = dataset.conditions.find((entry) => entry.id === recording.conditionId)?.printedLanguage ?? null;
+  return recordingKeyOf(child.code, session.sequence, language, clipIndexOf(dataset, recording));
 }
 
 function categoryCells(sections: readonly CountableSection[]): CsvCell[] {

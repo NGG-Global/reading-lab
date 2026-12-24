@@ -6,6 +6,7 @@ export type * from './auth';
 export type * from './changes';
 export type * from './common';
 export type * from './condition';
+export type * from './eyeTracking';
 export type * from './gaze';
 export type * from './h3Decision';
 export type * from './history';

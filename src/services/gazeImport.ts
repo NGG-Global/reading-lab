@@ -1133,6 +1133,36 @@ function sectionFingerprint(
 }
 
 /**
+ * ניתוח של תיקייה תלוי בתוכנה ובשיוך התוויות בלבד, ואינו משתנה אחרי שחושב. לכן הוא נשמר
+ * כל עוד התיקייה בזיכרון, ואישור של מקטע אינו קורא מחדש מאות אלפי שורות. המפתח חלש:
+ * הסרת התיקייה, יציאה והחלפת מחקר משחררות גם את הניתוח.
+ */
+const groupAnalyses = new WeakMap<
+  PupilExportGroup,
+  { assignments: GazeImportSettings['pupilLabelAssignments']; analysis: PupilGroupAnalysis }
+>();
+
+/** השוואת תוכן: פתיחת ריצה ושמירה בונות אובייקט חדש עם אותם שיוכים. */
+function sameAssignments(
+  a: GazeImportSettings['pupilLabelAssignments'],
+  b: GazeImportSettings['pupilLabelAssignments'],
+): boolean {
+  const keys = Object.keys(a);
+  return a === b || (keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]));
+}
+
+function cachedGroupAnalysis(
+  group: PupilExportGroup,
+  assignments: GazeImportSettings['pupilLabelAssignments'],
+): PupilGroupAnalysis {
+  const cached = groupAnalyses.get(group);
+  if (cached !== undefined && sameAssignments(cached.assignments, assignments)) return cached.analysis;
+  const analysis = analyzePupilGroup(group, assignments);
+  groupAnalyses.set(group, { assignments, analysis });
+  return analysis;
+}
+
+/**
  * מנתח את הקבצים שנבחרו לפי המיפוי והסקירות. פונקציה טהורה: אינה משנה את הקבצים,
  * את מערך הנתונים או את הסקירות. מקטע נספר רק כשאושר במפורש על הפרשנות הנוכחית, אין
  * בו התנגשות ואין חסם; כל השאר מוצג עם הסיבה.
@@ -1183,7 +1213,7 @@ export function analyzeGazeImport(
         summary.issueField = resolved.field;
         continue;
       }
-      fixations.push(...readFixationRows(file, file.table, resolved.indices, settings));
+      for (const record of readFixationRows(file, file.table, resolved.indices, settings)) fixations.push(record);
     } else {
       const resolved = resolveColumns(file.table.headers, settings.metricsColumns, AOI_METRICS_FIELDS);
       if (!resolved.ok) {
@@ -1191,19 +1221,20 @@ export function analyzeGazeImport(
         summary.issueField = resolved.field;
         continue;
       }
-      metrics.push(...readMetricsRows(file, file.table, resolved.indices, settings));
+      for (const row of readMetricsRows(file, file.table, resolved.indices, settings)) metrics.push(row);
     }
   }
 
   quarantineRepeatedFixations(fixations);
 
   // ייצוא מקורי: כל תיקיית העשרה מנותחת בנפרד, והשורות מצטרפות לאותו מסלול.
-  const pupilAnalyses = pupil.groups.map((group) => analyzePupilGroup(group, settings.pupilLabelAssignments));
+  const pupilAnalyses = pupil.groups.map((group) => cachedGroupAnalysis(group, settings.pupilLabelAssignments));
   const pupilSectionInfo = new Map<string, PupilSectionInfo>();
   const pupilAnalysisById = new Map<string, PupilGroupAnalysis>();
   for (const analysis of pupilAnalyses) {
     pupilAnalysisById.set(analysis.groupId, analysis);
-    fixations.push(...analysis.records);
+    // לא `push(...records)`: קובץ של יותר מכ-120,000 קיבועים חורג ממחסנית הקריאות.
+    for (const record of analysis.records) fixations.push(record);
     for (const [key, info] of analysis.sections) pupilSectionInfo.set(key, info);
   }
   const groupById = new Map(pupil.groups.map((group) => [group.id, group]));
