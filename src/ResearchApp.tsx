@@ -6,6 +6,7 @@ import { DataAcquisitionProvider } from './components/DataAcquisitionProvider';
 import { FileCenterFiltersProvider } from './components/FileCenterFiltersProvider';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
+import { EyeTrackingProvider } from './components/EyeTrackingProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
 import { ResearchFilesProvider } from './components/ResearchFilesProvider';
@@ -36,6 +37,9 @@ const StimuliPage = lazy(() =>
 // הכנה לניתוח נטענת בנפרד: קריאת קובצי המבט ובדיקתם נדרשות רק בעמוד זה.
 const AnalysisPage = lazy(() =>
   import('./pages/AnalysisPage').then((module) => ({ default: module.AnalysisPage })),
+);
+const EyeTrackingPage = lazy(() =>
+  import('./pages/EyeTrackingPage').then((module) => ({ default: module.EyeTrackingPage })),
 );
 const FilesPage = lazy(() => import('./pages/FilesPage').then((module) => ({ default: module.FilesPage })));
 const IntegrationsPage = lazy(() =>
@@ -72,6 +76,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
             <ReferenceImageStoreProvider>
               <SceneVideoBatchProvider>
               <GazeImportProvider>
+              <EyeTrackingProvider>
                 <Routes>
                   <Route element={<AppShell />}>
                     <Route index element={<DashboardPage />} />
@@ -98,6 +103,14 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
                       element={
                         <Suspense fallback={<PageFallback />}>
                           <AnalysisPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="eye-tracking"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <EyeTrackingPage />
                         </Suspense>
                       }
                     />
@@ -129,6 +142,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles }
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
                 </Routes>
+              </EyeTrackingProvider>
               </GazeImportProvider>
               </SceneVideoBatchProvider>
             </ReferenceImageStoreProvider>
