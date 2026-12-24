@@ -21,8 +21,9 @@ import {
   type ScreenPoint,
   type ViewTransform,
 } from '../../services/aoiView';
-import { pointRadius, type InspectionPoint } from '../../services/fixationInspection';
+import { pointRadius, scanpathSegments, type InspectionPoint } from '../../services/fixationInspection';
 import { formatNumber } from '../../utils/format';
+import { LOCAL_GAZE_CATEGORY_LABELS } from '../../utils/labels';
 import { AOI_CATEGORY_STYLES } from '../aoi/aoiCategoryStyle';
 import { fixationStyleOf } from './fixationStyle';
 
@@ -35,10 +36,14 @@ interface FixationCanvasProps {
   /** אזורי ה-AOI לציור. ריק – מוסתרים או שאין גרסה שניתן להחיל. */
   regions: readonly AoiRegion[];
   points: readonly InspectionPoint[];
-  /** קו רצף בין הקיבועים, לפי זמן ההתחלה, בכל מקטע בנפרד. */
+  /** קו רצף בין קיבועים עוקבים של אותו מקטע (`scanpathSegments`). */
   showPath: boolean;
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
+  /** שכבה בקואורדינטות התמונה, מתחת לאזורים ולקיבועים (מפת חום). */
+  overlayUrl?: string | null;
+  /** שם כל אזור על התמונה. */
+  regionLabels?: boolean;
 }
 
 type Gesture =
@@ -67,6 +72,8 @@ export function FixationCanvas({
   showPath,
   selectedKey,
   onSelect,
+  overlayUrl = null,
+  regionLabels = false,
 }: FixationCanvasProps) {
   const instructionsId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -230,14 +237,7 @@ export function FixationCanvas({
 
   const { scale, offsetX, offsetY } = transform;
   const screenPoints = points.map((point) => ({ point, at: imageToScreen(transform, point) }));
-  const paths = new Map<string, string[]>();
-  if (showPath) {
-    for (const { point, at } of screenPoints) {
-      const path = paths.get(point.record.sectionKey ?? '') ?? [];
-      path.push(`${String(at.x)},${String(at.y)}`);
-      paths.set(point.record.sectionKey ?? '', path);
-    }
-  }
+  const paths = showPath ? scanpathSegments(points) : [];
   // העיגולים הגדולים מצוירים ראשונים, כדי שקטנים לא ייעלמו מתחתיהם; הנבחר – אחרון.
   const drawn = [...screenPoints].sort((a, b) => {
     if (a.point.key === selectedKey) return 1;
@@ -293,6 +293,9 @@ export function FixationCanvas({
             stroke="var(--dt-line-strong)"
             vectorEffect="non-scaling-stroke"
           />
+          {overlayUrl === null ? null : (
+            <image data-heatmap href={overlayUrl} x={0} y={0} width={widthPx} height={heightPx} preserveAspectRatio="none" />
+          )}
           {regions.map((region) => {
             const style = AOI_CATEGORY_STYLES[region.category];
             return (
@@ -312,11 +315,41 @@ export function FixationCanvas({
             );
           })}
         </g>
-        {[...paths.entries()].map(([key, path]) => (
+        {regionLabels
+          ? regions.map((region) => {
+              const [first, ...rest] = regionVertices(region);
+              if (first === undefined) return null;
+              // הפינה העליונה של האזור, בתוך גבולותיו.
+              const corner = rest.reduce((best, vertex) => (vertex.y < best.y || (vertex.y === best.y && vertex.x < best.x) ? vertex : best), first);
+              const at = imageToScreen(transform, corner);
+              return (
+                <text
+                  key={`label-${region.id}`}
+                  data-region-label={region.id}
+                  x={at.x + 5}
+                  y={at.y + 15}
+                  fontSize={12}
+                  fontWeight={600}
+                  fill="var(--dt-ink)"
+                  stroke="var(--dt-surface)"
+                  strokeWidth={4}
+                  paintOrder="stroke"
+                >
+                  {`${region.id} · ${LOCAL_GAZE_CATEGORY_LABELS[region.category]}`}
+                </text>
+              );
+            })
+          : null}
+        {paths.map((path) => (
           <polyline
-            key={key}
+            key={path[0]?.key}
             data-scanpath
-            points={path.join(' ')}
+            points={path
+              .map((point) => {
+                const { x, y } = imageToScreen(transform, point);
+                return `${String(x)},${String(y)}`;
+              })
+              .join(' ')}
             fill="none"
             stroke="var(--dt-ink-2)"
             strokeWidth={1.5}

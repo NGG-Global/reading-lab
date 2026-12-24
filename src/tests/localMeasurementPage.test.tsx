@@ -173,7 +173,8 @@ describe('the fixation inspection view', () => {
     expect(count('[data-fixation]')).toBe(7);
     await view.user.click(within(dialog).getByRole('checkbox', { name: 'טקסט' }));
     await view.user.click(within(dialog).getByRole('checkbox', { name: /רצף הסריקה/ }));
-    expect(count('[data-scanpath]')).toBe(1);
+    // הקיבוע שמחוץ לספר והקיבוע בלי המיפוי קוטעים את הרצף: שלושה קווים, ולא קו שמדלג עליהם.
+    expect(count('[data-scanpath]')).toBe(3);
     await view.user.click(within(dialog).getByRole('checkbox', { name: 'אזורי AOI מאושרים' }));
     expect(count('[data-aoi-region]')).toBe(0);
 

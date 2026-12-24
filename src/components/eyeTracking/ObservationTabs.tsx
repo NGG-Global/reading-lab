@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useEyeTracking } from '../../hooks/useEyeTracking';
 import { useGazeAnalysis } from '../../hooks/useGazeAnalysis';
@@ -10,13 +10,16 @@ import { reconcileFixations } from '../../services/fixationReconciliation';
 import { EmptyState } from '../ui/EmptyState';
 import type { ExplorerTab } from './explorerTabs';
 import { FixationsTab } from './FixationsTab';
+import { ObservationInspectionDialog } from './ObservationInspectionDialog';
 import { ReconciliationNotice } from './ReconciliationNotice';
+import { RegionsTab } from './RegionsTab';
 
 /** הלשוניות שנשענות על התצפיות הממופות. כולן מציגות את אותו מערך ואת אותו ניתוח. */
 export function ObservationTabs({ dataset, tab }: { dataset: StudyDataset; tab: ExplorerTab }) {
   const { activeRun } = useGazeImport();
   const { analysis, analyses, saved, verifications } = useGazeAnalysis(dataset);
   const { filters, sort, starts } = useEyeTracking();
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const runCode = activeRun?.code ?? null;
   const observations = useMemo(
     () => buildFixationDataset({ dataset, analysis, analyses, saved, runCode, verifications }),
@@ -50,8 +53,22 @@ export function ObservationTabs({ dataset, tab }: { dataset: StudyDataset; tab: 
           }
         />
       ) : tab === 'fixations' ? (
-        <FixationsTab total={observations.length} rows={rows} options={options} stories={dataset.stories} isStale={appliedFilters !== filters || appliedSort !== sort} />
+        <FixationsTab total={observations.length} rows={rows} options={options} stories={dataset.stories} isStale={appliedFilters !== filters || appliedSort !== sort} onOpen={setOpenKey} />
+      ) : tab === 'regions' ? (
+        <RegionsTab dataset={dataset} reports={analysis.pupilGroups} observations={observations} rows={filtered} onOpen={setOpenKey} />
       ) : null}
+      {openKey === null ? null : (
+        <ObservationInspectionDialog
+          dataset={dataset}
+          reports={analysis.pupilGroups}
+          observations={observations}
+          initialKey={openKey}
+          starts={starts}
+          onClose={() => {
+            setOpenKey(null);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -149,6 +149,49 @@ export function buildFixationInspection(
   };
 }
 
+/** רווח גדול מזה בין סוף קיבוע לתחילת הבא אחריו אינו רצף סריקה אחד. */
+export const SCANPATH_MAX_GAP_MS = 1_000;
+
+/**
+ * הקווים של רצף הסריקה. קו מחבר רק שני קיבועים עוקבים של אותו מקטע (ולכן של אותה הקלטה),
+ * שהמרווח ביניהם אינו עולה על הסף. קיבוע שאינו מוצג – מסונן, מחוץ לתמונה או בלי מיפוי –
+ * קוטע את הקו, וכך גם זמן חסר: הקו אינו מדלג על מה שלא ידוע.
+ */
+export function scanpathSegments(points: readonly InspectionPoint[]): InspectionPoint[][] {
+  const sections = new Map<string, InspectionPoint[]>();
+  for (const point of points) {
+    const key = point.record.sectionKey;
+    if (key === null) continue;
+    const list = sections.get(key);
+    if (list === undefined) sections.set(key, [point]);
+    else list.push(point);
+  }
+  const segments: InspectionPoint[][] = [];
+  for (const list of sections.values()) {
+    list.sort((a, b) => a.order - b.order);
+    let current: InspectionPoint[] = [];
+    let previous: InspectionPoint | null = null;
+    for (const point of list) {
+      const end = previous?.record.endNs ?? null;
+      const start = point.record.startNs;
+      const continues =
+        previous !== null &&
+        point.order === previous.order + 1 &&
+        end !== null &&
+        start !== null &&
+        start - end <= BigInt(SCANPATH_MAX_GAP_MS) * 1_000_000n;
+      if (!continues) {
+        if (current.length > 1) segments.push(current);
+        current = [];
+      }
+      current.push(point);
+      previous = point;
+    }
+    if (current.length > 1) segments.push(current);
+  }
+  return segments;
+}
+
 /** רדיוסים בפיקסלי מסך. שטח העיגול יחסי למשך, בין הגבולות. */
 export const MIN_POINT_RADIUS = 3;
 export const MAX_POINT_RADIUS = 26;

@@ -15,6 +15,7 @@ import { LtrText } from '../ui/LtrText';
 import { Meter } from '../ui/Meter';
 import { MissingValue } from '../ui/MissingValue';
 import { SelectInput } from '../ui/SelectInput';
+import { ScenePlotView } from './ScenePlotView';
 import { VirtualTable } from './VirtualTable';
 
 const CELL = 'px-3 align-middle whitespace-nowrap border-b border-line';
@@ -152,6 +153,7 @@ export function RawDataTab({ dataset }: { dataset: StudyDataset }) {
               <LtrText mono>{raw.recordingKey ?? 'הקלטה שאינה מזוהה'}</LtrText> · {formatCount(raw.count, 'שורה אחת', 'שורות')}
               {raw.invalidRowCount > 0 ? ` · ${formatCount(raw.invalidRowCount, 'שורה אחת לא נקראה', 'שורות לא נקראו')} (זמן לא תקין)` : ''}
             </p>
+            <ScenePlotView samples={raw} />
             <RawTable samples={raw} relativeTo={starts.get(raw.recordingRef) ?? null} />
           </>
         )}

@@ -1,4 +1,4 @@
-import { Columns3, Filter, X } from 'lucide-react';
+import { Columns3, Filter, ScanEye, X } from 'lucide-react';
 import { useState } from 'react';
 import { useEyeTracking } from '../../hooks/useEyeTracking';
 import type { Story } from '../../models';
@@ -25,10 +25,11 @@ interface FixationsTabProps {
   stories: readonly Story[];
   /** הסינון עדיין מחושב, והטבלה מציגה את התוצאה הקודמת. */
   isStale: boolean;
+  onOpen: (key: string) => void;
 }
 
 /** טבלת כל התצפיות: חיפוש, סינון, מיון ובחירת עמודות. */
-export function FixationsTab({ total, rows, options, stories, isStale }: FixationsTabProps) {
+export function FixationsTab({ total, rows, options, stories, isStale, onOpen }: FixationsTabProps) {
   const { filters, setFilters, sort, setSort, columns, setColumns, starts } = useEyeTracking();
   const [panel, setPanel] = useState<'filters' | 'columns' | null>(null);
   const active = countActiveFilters(filters);
@@ -88,30 +89,44 @@ export function FixationsTab({ total, rows, options, stories, isStale }: Fixatio
           <VirtualTable
             label="טבלת הקיבועים"
             rowCount={rows.length}
-            columnCount={shown.length}
+            columnCount={shown.length + 1}
             resetKey={rows}
-            head={shown.map((column) => (
-              <SortableHeader
-                key={column.id}
-                label={column.labelHe}
-                sortKey={column.id}
-                sort={sort}
-                onSortChange={setSort}
-              />
-            ))}
+            head={
+              <>
+                <th scope="col" className="px-1">
+                  <span className="sr-only">פתיחה</span>
+                </th>
+                {shown.map((column) => (
+                  <SortableHeader key={column.id} label={column.labelHe} sortKey={column.id} sort={sort} onSortChange={setSort} />
+                ))}
+              </>
+            }
             rowKey={(index) => {
               const entry = rows[index];
               return entry === undefined ? String(index) : observationKey(entry);
             }}
             renderRow={(index) => {
               const entry = rows[index];
-              return entry === undefined
-                ? null
-                : shown.map((column) => (
+              if (entry === undefined) return null;
+              return (
+                <>
+                  <td className="border-b border-line px-1 align-middle">
+                    <button
+                      type="button"
+                      aria-label={`פתיחת קיבוע ${entry.record.fixationId}`}
+                      className="flex size-10 items-center justify-center rounded-md text-accent-ink hover:bg-accent-soft"
+                      onClick={() => { onOpen(observationKey(entry)); }}
+                    >
+                      <ScanEye size={18} aria-hidden="true" />
+                    </button>
+                  </td>
+                  {shown.map((column) => (
                     <td key={column.id} className={CELL}>
                       <ObservationCell id={column.id} entry={entry} starts={starts} stories={stories} />
                     </td>
-                  ));
+                  ))}
+                </>
+              );
             }}
           />
         )}
