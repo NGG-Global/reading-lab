@@ -255,11 +255,12 @@ describe('recordings page (demo)', () => {
     expect(tableRowKeys().at(-1)).toContain('012');
   });
 
-  it('opens a recording in a side panel with its eight sections, without eye-tracking measures or video', async () => {
+  it('opens a recording in a side panel with its nine sections, without eye-tracking measures or video', async () => {
     const view = await openPage();
     const panel = await openRecording(view, 'R-3', '007A');
     expect(within(panel).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
       'פרטי ההקלטה',
+      'וידאו הסצנה',
       'זמינות הנתונים',
       'נתוני מחקר',
       'שיוך לנבדק',
@@ -268,8 +269,8 @@ describe('recordings page (demo)', () => {
       'עיבוד נתונים',
       'היסטוריית שינויים',
     ]);
-    // הצפייה בווידאו מקומי נמצאת בתור הסיווג בלבד: בחלונית הודעה, ללא נגן או כפתור.
-    expect(within(panel).getByText(/צפייה בקובץ וידאו מהמכשיר זמינה בלשונית "ממתינות לסיווג"/)).toBeInTheDocument();
+    // בהדגמה אין עותקי וידאו, וקובץ מקומי נפתח בתור הסיווג בלבד: ללא נגן או כפתור.
+    expect(within(panel).getByText(/לצפות גם בקובץ וידאו מהמכשיר, בלשונית "ממתינות לסיווג"/)).toBeInTheDocument();
     expect(panel.querySelector('video, iframe')).toBeNull();
     expect(within(panel).queryByRole('button', { name: /וידאו|צפייה|הורדה/ })).not.toBeInTheDocument();
     expect(within(panel).getByText('demo-cloud-x')).toBeInTheDocument();

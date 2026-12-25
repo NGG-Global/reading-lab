@@ -495,7 +495,7 @@ acceptance checklist.
 | Mapping sections | E | `sections.csv` in the export | Yes | Columns are not itemised in the documentation. **It may hold recording or wearer names** (Pupil Labs staff, October 2023). |
 | AOI fixation assignments, AOI metrics | E | `aoi_fixations.csv`, `aoi_metrics.csv` in the export | Yes, when present | Only if AOIs were drawn in Pupil Cloud. The specification offers `POST` exports only, which are never called. |
 | AOI statistics | S | `GET …/enrichments/{eid}/aois:stats` | Diagnostic only (18A) | The answer has no documented schema. |
-| Scene video | S | `…/recordings/{rid}.zip`, `…/files/{filename}` (may answer 302) | **No** | Not downloaded and not stored; needs its own decision. |
+| Scene video | S | `…/recordings/{rid}.zip`, `…/files/{filename}` (may answer 302) | **No** | Phase 18F reads it from the documented export without `exclude` (section 9), when switched on. |
 | Creating or running an enrichment | N | – | No | Read-only by rule; Pupil Labs staff stated in October 2023 that it is not possible through the API. |
 
 ### 8.3 The functions
@@ -538,3 +538,12 @@ is off by default and independent of `PUPIL_INTEGRATION_ENABLED`.
 2. Whether the enrichment list and export addresses may be used, and with which
    fields and rate limits.
 3. Whether the export returns the uploaded reference image unchanged.
+
+## 9. Scene video copy (Phase 18F)
+
+`pupil-copy-scene-video` sends the scope request and one
+`GET /workspaces/{ws}/recordings:raw-data-export?ids={rid}` (S), without `exclude`, for a
+recording that the verified project lists. No redirect is followed, and no other file address is used.
+Not tried on a live account. Unknown: the order and compression of the files in the archive, its
+size, and whether a long recording is ready within the time limit. Design:
+[`scene-video-storage.md`](scene-video-storage.md).

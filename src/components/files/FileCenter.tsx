@@ -67,7 +67,7 @@ export function FileCenter({ dataset }: { dataset: StudyDataset }) {
             </li>
           ))}
           <li>
-            <Badge dot>הקלטות וידאו: אינן נשמרות בשלב זה</Badge>
+            <Badge dot>עותקי וידאו: מוצגים בפרטי ההקלטה</Badge>
           </li>
         </ul>
         <div className="flex flex-wrap gap-2">

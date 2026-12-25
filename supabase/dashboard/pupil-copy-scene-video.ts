@@ -1475,19 +1475,21 @@ export async function postJson(
 // the function holds no key that could do more than the caller.
 
 
-export type SceneVideoStoreReason =
-  | 'storage_disabled'
-  | 'storage_not_ready'
-  | 'study_data_unavailable'
-  | 'recording_not_in_study'
-  | 'already_stored'
-  | 'copy_in_progress'
-  | 'participant_withdrawn'
-  | 'not_permitted'
-  | 'storage_refused'
-  | 'storage_quota'
-  | 'file_too_large'
-  | 'storage_unavailable';
+export const SCENE_VIDEO_STORE_REASONS = [
+  'storage_disabled',
+  'storage_not_ready',
+  'study_data_unavailable',
+  'recording_not_in_study',
+  'already_stored',
+  'copy_in_progress',
+  'participant_withdrawn',
+  'not_permitted',
+  'storage_refused',
+  'storage_quota',
+  'file_too_large',
+  'storage_unavailable',
+] as const;
+export type SceneVideoStoreReason = (typeof SCENE_VIDEO_STORE_REASONS)[number];
 
 export interface SceneVideoStoreAccess {
   supabase: SupabaseAccessSettings;

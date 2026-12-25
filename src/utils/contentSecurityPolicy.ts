@@ -1,3 +1,6 @@
+/** תחילת הכתובות הזמניות של עותקי הווידאו הפרטיים. הלוכסן בסוף מגביל לנתיבים שמתחתיו. */
+export const SCENE_VIDEO_MEDIA_PATH = '/storage/v1/object/sign/study-recordings/';
+
 /**
  * מדיניות אבטחת התוכן (Content-Security-Policy) של גרסת ה-build.
  *
@@ -8,6 +11,9 @@
  * `media-src 'self' blob:` (שלב 10B.1): נגן הסיווג מציג קובץ וידאו שהמשתמש/ת בחר/ה
  * מהמכשיר, דרך כתובת `blob:` בזיכרון הדפדפן בלבד. `blob:` אינו מותר בשום הנחיה
  * אחרת, ו-`connect-src` אינו מורחב: הקובץ אינו נשלח לשום מקום.
+ *
+ * שלב 18F: בגרסה עם הגדרת Supabase, `media-src` מתיר גם כתובת אחת – כתובות צפייה זמניות
+ * של המאגר הפרטי `study-recordings` באותו פרויקט. שום מאגר, נתיב או מקור אחר אינו מותר.
  */
 export function buildContentSecurityPolicy(supabaseOrigin: string | null): string {
   if (supabaseOrigin !== null && !/^https?:\/\/[A-Za-z0-9.[\]:-]+$/.test(supabaseOrigin)) {
@@ -20,7 +26,9 @@ export function buildContentSecurityPolicy(supabaseOrigin: string | null): strin
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
-    "media-src 'self' blob:",
+    supabaseOrigin
+      ? `media-src 'self' blob: ${supabaseOrigin}${SCENE_VIDEO_MEDIA_PATH}`
+      : "media-src 'self' blob:",
     supabaseOrigin ? `connect-src 'self' ${supabaseOrigin}` : "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",

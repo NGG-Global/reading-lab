@@ -60,7 +60,7 @@ where c.conname = 'analysis_exports_files_valid';
 | true | true | true | false | false | כפי שהיה לפני ההרצה |
 
 לאחר מכן מריצים את `supabase/tests/rls-tests.sql` לפי [`supabase-setup.md`](supabase-setup.md),
-סעיף 8. הצפוי: 645 בדיקות, כולן `PASS`, כולל הקבוצה של 0017 (2100–2117).
+סעיף 8. הצפוי: 645 בדיקות, כולן `PASS` (690 בקובץ הנוכחי, שמניח גם את 0018), כולל הקבוצה של 0017 (2100–2117).
 
 ## ג. מה נבדק ומה לא
 

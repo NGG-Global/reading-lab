@@ -22,8 +22,7 @@ administrator turns it on in the SQL Editor.
 | `study-enrichments` | Files of one enrichment export: `fixations.csv`, `aoi_fixations.csv`, `aoi_metrics.csv`, `sections.csv`, `gaze.csv`, the reference image | `enrichment_storage_enabled` |
 | `study-eye-tracking` | `fixations.csv` and `gaze.csv` of a raw recording export (Timeseries Data) | `eye_tracking_storage_enabled` |
 
-There is no bucket for scene videos. `study-recordings` needs a capacity review
-and its own migration (see "Scene videos" below).
+Scene videos are kept apart, in `study-recordings` (see "Scene videos" below).
 
 Never stored: the ZIP archive itself, files that were not chosen, `info.json`,
 video, audio, eye images, and the original file, folder, recording or
@@ -182,13 +181,11 @@ person's name must not be stored.
 
 A build older than 18D cannot read the registry once a file of a new kind is stored.
 
-## Scene videos (later phase)
+## Scene videos (Phase 18F)
 
-Before a `study-recordings` bucket is added: measure real files, choose a plan
-with a sufficient file limit, use resumable uploads (Supabase recommends them above
-6 MB; they use a separate host and so need a Content-Security-Policy decision),
-decide who may watch (viewers should not by default), and add a separate switch
-and migration.
+Private copies of scene videos have a bucket, table, switch and function of their own, and are
+off by default: [`scene-video-storage.md`](scene-video-storage.md). They are not part of this
+registry or of the file center.
 
 ## Design notes
 

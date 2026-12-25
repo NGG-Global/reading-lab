@@ -132,7 +132,9 @@ import type {
   VerificationProblem,
   WorkflowStage,
   WriteFailureReason,
+  SceneVideoFailure,
 } from '../models';
+import type { SceneGazeMismatch, SceneGazeProblem } from '../services/sceneGaze';
 import type { FileCondition } from '../services/fileCenter';
 import type { StorageBlocker } from '../services/pupilStorage';
 import type { AcquisitionBlocker, AssetKey, CloudAssetState, StoredAssetState } from '../services/dataAcquisition';
@@ -824,6 +826,56 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
   file_too_large: 'הארכיון גדול מ-200MB, ולכן אינו נמשך אוטומטית. אפשר לייבא ייצוא שהורד ידנית.',
   unexpected_answer: 'Pupil Cloud השיב במבנה שאינו מוכר, ולכן דבר לא נמשך.',
   transfer_interrupted: 'ההורדה נקטעה לפני שהסתיימה. דבר מההורדה הזו לא נשמר. אפשר לנסות שוב.',
+};
+
+/* ---------- עותקים פרטיים של וידאו הסצנה (שלב 18F) ---------- */
+
+export const SCENE_VIDEO_FAILURE_LABELS: Record<SceneVideoFailure, string> = {
+  ...PUPIL_SERVICE_REASON_MESSAGES,
+  synthetic_study: 'המחקר מסווג כנתונים סינתטיים, ולכן העתקת הקלטות אמיתיות חסומה.',
+  study_not_authorized: 'סיווג המחקר אינו "נתוני מחקר", ולכן העתקת הקלטות חסומה.',
+  recording_not_in_project: 'ההקלטה אינה שייכת לפרויקט המחקר שאומת, ולכן לא הועתקה.',
+  recording_not_in_study: 'ההקלטה אינה רשומה במחקר, או שהועברה לארכיון, ולכן לא הועתקה.',
+  storage_disabled: 'שמירת עותקי וידאו כבויה במחקר.',
+  storage_not_ready: 'האחסון של עותקי הווידאו טרם הוגדר במסד (מיגרציה 0018).',
+  file_too_large: 'הווידאו גדול מהמגבלה של האחסון, ולכן לא נשמר. יש לבדוק את מגבלת גודל הקובץ בפרויקט Supabase.',
+  redirected: 'Pupil Cloud הפנה לכתובת אחרת. מטעמי אבטחה ההפניה לא נפתחה, והווידאו לא הועתק.',
+  unexpected_answer: 'Pupil Cloud השיב במבנה שאינו מוכר, ולכן דבר לא נשמר.',
+  transfer_interrupted: 'ההעתקה נקטעה לפני שהסתיימה. אפשר לנסות שוב.',
+  video_copy_disabled: 'העתקת וידאו כבויה בשרת.',
+  already_stored: 'להקלטה זו כבר יש עותק שמור.',
+  copy_in_progress: 'ההקלטה כבר בהעתקה. אם ההעתקה נקטעה, אפשר לנסות שוב אחרי 15 דקות.',
+  participant_withdrawn: 'הילד/ה פרש/ה מהמחקר, ולכן הווידאו אינו מועתק.',
+  not_permitted: 'אין הרשאה לפעולה זו, או שהעותק אינו זמין עוד.',
+  storage_refused: 'האחסון דחה את הווידאו. דבר לא נשמר.',
+  storage_quota: 'מכסת האחסון של פרויקט Supabase מוצתה. דבר לא נשמר.',
+  storage_unavailable: 'האחסון אינו זמין כרגע. דבר לא נשמר. אפשר לנסות שוב.',
+  video_not_found: 'בייצוא של ההקלטה לא נמצא וידאו סצנה.',
+  several_videos: 'בייצוא יש כמה קובצי וידאו סצנה, ואין דרך לקבוע מי מהם מתאים. דבר לא נשמר.',
+  recording_mismatch: 'מזהה ההקלטה בייצוא אינו זהה למזהה שנשמר במחקר. דבר לא נשמר.',
+  archive_damaged: 'הייצוא הגיע פגום או קטוע. דבר לא נשמר. אפשר לנסות שוב.',
+  archive_unsupported: 'מבנה הארכיון אינו נתמך. דבר לא נשמר.',
+  time_limit: 'ההעתקה חרגה ממגבלת הזמן של השרת. ייתכן שההקלטה ארוכה מדי להעתקה בדרך זו.',
+  not_confirmed: 'לא התקבל אישור מהמסד שהעותק נשמר. יש לבדוק את מצב ההקלטה לפני ניסיון נוסף.',
+  copy_interrupted: 'הדיווח מהשרת נקטע, ולכן לא ידוע אם העותק נשמר. המצב המוצג נקרא מחדש מהמסד.',
+  cancelled: 'ההעתקה בוטלה.',
+  session_expired: 'ההתחברות פגה. יש להיכנס מחדש.',
+  conflict: 'מצב העותק השתנה בינתיים. הרשימה נקראה מחדש.',
+  not_ready: 'האחסון של עותקי הווידאו טרם הוגדר במסד (מיגרציה 0018).',
+  network: 'אין חיבור לשרת. אפשר לנסות שוב.',
+  failed: 'הפעולה נכשלה. אפשר לנסות שוב.',
+};
+
+export const SCENE_GAZE_PROBLEM_LABELS: Record<SceneGazeProblem, string> = {
+  files_missing:
+    'להצגת המבט נדרשים שלושה קבצים שמורים של ההקלטה: מבט, קיבועים וזמני הפריימים. אפשר למשוך אותם במקטע "נתוני מחקר" של ההקלטה.',
+  unreadable: 'קובצי המבט השמורים לא נקראו, ולכן המבט אינו מוצג.',
+  other_recording: 'קובצי המבט אינם של ההקלטה הזו, ולכן המבט אינו מוצג.',
+};
+
+export const SCENE_GAZE_MISMATCH_LABELS: Record<SceneGazeMismatch, string> = {
+  size: 'גודל התמונה של הווידאו אינו 1600×1200, הגודל המתועד של מצלמת הסצנה, ולכן המבט אינו מוצג.',
+  duration: 'משך הווידאו אינו תואם את זמני הפריימים של ההקלטה, ולכן המבט אינו מוצג: הוא היה עלול להופיע ברגע הלא נכון.',
 };
 
 /* ---------- אבחון נתונים (שלב 18A) ---------- */
@@ -1852,7 +1904,7 @@ export const AVAILABILITY_REASON_LABELS: Record<AvailabilityReason, string> = {
   metadata_complete: 'המזהה, מועד ההתחלה והמשך תועדו.',
   not_linked: 'להקלטה אין מזהה Pupil Cloud.',
   time_or_duration_unknown: 'יש מזהה Pupil Cloud, אך מועד ההתחלה או המשך אינם ידועים.',
-  video_in_cloud: 'לפי הסטטוס שתועד. הווידאו נמצא ב-Pupil Cloud ואינו נשמר במאגר.',
+  video_in_cloud: 'לפי הסטטוס שתועד. הווידאו נמצא ב-Pupil Cloud. עותק פרטי, אם נשמר, מופיע במקטע "וידאו הסצנה".',
   video_pending: 'לפי הסטטוס שתועד: הקובץ ממתין להעברה.',
   video_missing: 'לפי הסטטוס שתועד: הקובץ חסר.',
   video_corrupted: 'לפי הסטטוס שתועד: הקובץ פגום.',
@@ -1938,7 +1990,7 @@ export const STORED_ASSET_LABELS: Record<StoredAssetState, string> = {
 };
 
 export const UNSUPPORTED_ASSET_REASONS: Record<'scene_video' | 'camera_calibration', string> = {
-  scene_video: 'וידאו אינו נמשך ואינו נשמר במערכת. אפשר לצפות בו מקובץ במכשיר, בלשונית "ממתינות לסיווג".',
+  scene_video: 'וידאו אינו נמשך עם קובצי הנתונים. עותק פרטי לצפייה נשמר בנפרד, במקטע "וידאו הסצנה".',
   camera_calibration: 'הכיול כלול בייצוא של Pupil Cloud, אבל אינו נדרש למדידה ולכן אינו נשמר.',
 };
 

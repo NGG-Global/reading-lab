@@ -314,6 +314,12 @@ Pupil Cloud ──GET──► Edge Function ──bounded stream──► brows
 - **History** (`research_acquisitions`, migration 0016): one row per pull with codes, counts
   and the archive hash. No enrichment name, address or content.
 
+## 7b. Private copies of scene videos (Phase 18F)
+
+Separate from the acquisition above: one recording per action, copied from server to private
+storage without passing through the browser, off by default
+([`scene-video-storage.md`](scene-video-storage.md)).
+
 ## 8. Tests
 
 | File | Covers |

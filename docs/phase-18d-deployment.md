@@ -77,7 +77,7 @@ where c.oid = 'public.research_acquisitions'::regclass;
 
 לאחר מכן מריצים את `supabase/tests/rls-tests.sql` לפי [`supabase-setup.md`](supabase-setup.md),
 סעיף 8. הקובץ הנוכחי מניח גם את 0017 ([`phase-18e-deployment.md`](phase-18e-deployment.md)),
-ולכן מריצים אותו אחריה. הצפוי: 645 בדיקות, כולן `PASS`, כולל הקבוצה של 0016 (2000–2028).
+ולכן מריצים אותו אחריה. הצפוי: 645 בדיקות, כולן `PASS` (690 בקובץ הנוכחי, שמניח גם את 0018), כולל הקבוצה של 0016 (2000–2028).
 
 ## ג. פריסת שלוש הפונקציות
 

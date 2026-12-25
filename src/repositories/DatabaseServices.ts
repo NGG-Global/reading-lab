@@ -1,6 +1,7 @@
 import type { AuthRepository } from './AuthRepository';
 import type { PupilCloudGateway } from './PupilCloudGateway';
 import type { ResearchFileGateway } from './ResearchFileGateway';
+import type { SceneVideoGateway } from './SceneVideoGateway';
 import type { SessionScopedStudyRepository } from './StudyRepository';
 import type { AccessLostReason, StudyAccessScope } from './SupabaseStudyRepository';
 
@@ -28,4 +29,6 @@ export interface DatabaseServices {
    * ההרשאות והמתגים נאכפים במסד ובמדיניות של Supabase Storage.
    */
   createResearchFileGateway(scope: StudyAccessScope): ResearchFileGateway;
+  /** העותקים הפרטיים של וידאו הסצנה (שלב 18F, מיגרציה 0018). כבויים כברירת מחדל. */
+  createSceneVideoGateway(scope: StudyAccessScope): SceneVideoGateway;
 }

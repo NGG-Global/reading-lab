@@ -102,20 +102,21 @@ describe('buildContentSecurityPolicy', () => {
   });
 
   it('allows local media (blob:) in media-src only, without widening connect-src', () => {
-    for (const origin of [null, URL_VALUE]) {
+    for (const [origin, media] of [
+      [null, "media-src 'self' blob:"],
+      // שלב 18F: כתובות זמניות של מאגר הווידאו הפרטי בלבד, ולא המקור כולו.
+      [URL_VALUE, `media-src 'self' blob: ${URL_VALUE}/storage/v1/object/sign/study-recordings/`],
+    ] as const) {
       const directives = buildContentSecurityPolicy(origin).split('; ');
-      expect(directives).toContain("media-src 'self' blob:");
-      expect(directives.filter((directive) => directive.includes('blob:'))).toEqual([
-        "media-src 'self' blob:",
-      ]);
+      expect(directives.filter((directive) => directive.includes('blob:'))).toEqual([media]);
     }
   });
 
-  it('adds only the configured project origin, and only to connect-src', () => {
+  it('adds the origin of the configured project to connect-src only', () => {
     const policy = buildContentSecurityPolicy(URL_VALUE);
     const directives = policy.split('; ');
     expect(directives).toContain(`connect-src 'self' ${URL_VALUE}`);
-    expect(directives.filter((directive) => directive.includes(URL_VALUE))).toHaveLength(1);
+    expect(directives.filter((directive) => directive.split(' ').includes(URL_VALUE))).toHaveLength(1);
     expect(policy).not.toContain('*');
   });
 
