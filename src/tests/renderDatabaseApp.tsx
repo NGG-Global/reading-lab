@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import { App } from '../App';
+import { FakeSceneVideoGateway } from './fakeSceneVideos';
 import type {
   AuthenticatedUser,
   RecordHistory,
@@ -29,6 +30,7 @@ import {
   type MemoryActor,
   type PupilCloudGateway,
   type ResearchFileGateway,
+  type SceneVideoGateway,
   type SessionScopedStudyRepository,
   type SignInResult,
   type StudyAccessScope,
@@ -556,6 +558,8 @@ interface RenderDatabaseAppOptions {
    */
   researchFiles?: Map<string, ResearchFileMemory>;
   /** מחליף את שער הקבצים, למשל לשער שנכשל. */
+  /** העותקים של וידאו הסצנה (שלב 18F). ברירת המחדל: המתג כבוי ואין עותקים. */
+  sceneVideos?: SceneVideoGateway;
   researchFileGateway?: (memory: ResearchFileMemory, actor: () => MemoryActor) => ResearchFileGateway;
 }
 
@@ -568,6 +572,7 @@ export function renderDatabaseApp({
   prepareRepository,
   pupilCloud = new NotConfiguredPupilCloudGateway(),
   researchFiles = new Map<string, ResearchFileMemory>(),
+  sceneVideos = new FakeSceneVideoGateway(),
   researchFileGateway = (memory, actor) => new InMemoryResearchFileGateway(memory, actor, { storage: 'shared' }),
 }: RenderDatabaseAppOptions = {}) {
   const repositories: FakeStudyRepository[] = [];
@@ -610,6 +615,7 @@ export function renderDatabaseApp({
         isArchivedStudy: auth.studies.find((study) => study.id === scope.studyId)?.isArchived ?? false,
       }));
     },
+    createSceneVideoGateway: () => sceneVideos,
   };
   const user = userEvent.setup();
   const view = render(

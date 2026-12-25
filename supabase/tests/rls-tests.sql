@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0016).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0018).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -50,7 +50,8 @@ declare
     'analysis_reference_confirmations', 'analysis_aoi_versions', 'analysis_section_reviews',
     'analysis_session_choices', 'analysis_exports', 'aoi_sets',
     'analysis_coordinate_verifications', 'analysis_section_review_history',
-    'research_files', 'research_file_recordings', 'research_enrichments', 'research_acquisitions'
+    'research_files', 'research_file_recordings', 'research_enrichments', 'research_acquisitions',
+    'scene_videos'
   ];
   v_ids jsonb;
   v_results jsonb := '[]'::jsonb;
@@ -89,7 +90,7 @@ begin
       'run_a', 'run_b', 'file_a', 'aoi_a', 'label_a', 'confirmation_a', 'review_a', 'choice_a',
       'aoi_set_a1', 'aoi_set_a2', 'aoi_set_b1',
       'run_l', 'file_l', 'confirmation_l', 'confirmation_l2', 'verification_l', 'review_l',
-      'rf_fix', 'rf_gaze', 'rf_stim', 'rf_b', 'rf_done', 'enr_a'
+      'rf_fix', 'rf_gaze', 'rf_stim', 'rf_b', 'rf_done', 'enr_a', 'sv_a', 'sv_b'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -321,6 +322,18 @@ begin
       ((v_ids ->> 'enr_a')::uuid, (v_ids ->> 'study_a')::uuid, repeat('9a', 32), array[repeat('f1', 32)],
         array[repeat('f1', 32)], 'reference_image', (v_ids ->> 'm_researcher_a')::uuid);
 
+    -- Scene videos (0018). Study A: switch on, a stored copy of recording A.
+    -- Study B: switch off, a copy that was stored while it was on.
+    update public.studies set video_storage_enabled = true where id = (v_ids ->> 'study_a')::uuid;
+    insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values
+      ((v_ids ->> 'sv_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'recording_a')::uuid, (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'sv_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'recording_b')::uuid, (v_ids ->> 'm_admin_b')::uuid);
+    insert into storage.objects (bucket_id, name, metadata)
+    select 'study-recordings', v.object_path, '{"size": 9000}'::jsonb from public.scene_videos as v
+    where v.id in ((v_ids ->> 'sv_a')::uuid, (v_ids ->> 'sv_b')::uuid);
+    update public.scene_videos set upload_status = 'stored', byte_size = 9000, crc32 = '0a1b2c3d'
+      where id in ((v_ids ->> 'sv_a')::uuid, (v_ids ->> 'sv_b')::uuid);
+
     -- Acquisitions (0016): one pull in study A.
     insert into public.research_acquisitions (study_id, source_kind, evidence, recording_id, archive_sha256, archive_bytes,
         found_count, stored_count, outcome, acquired_by_member_id) values
@@ -427,14 +440,16 @@ begin
                      where n.nspname = 'private' and has_function_privilege('anon', p.oid, 'execute'))
                   + has_schema_privilege('anon', 'private', 'usage')::integer$t$,
           'count=0'),
-        (7, '0. Installation', 'authenticated can execute only the ten policy and storage helpers', 'owner', null,
+        (7, '0. Installation', 'authenticated can execute only the fourteen policy and storage helpers', 'owner', null,
           $t$select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute')
                and p.proname not in ('readable_study_ids', 'writable_study_ids', 'admin_study_ids',
                                      'is_study_admin', 'is_valid_language_exposure',
                                      'research_reader_study_ids', 'research_storage_enabled',
                                      'can_upload_research_object', 'can_read_research_object',
-                                     'research_object_size')$t$,
+                                     'research_object_size', 'video_storage_enabled',
+                                     'can_upload_scene_video', 'can_read_scene_video',
+                                     'scene_video_size')$t$,
           'count=0'),
         (8, '0. Installation', 'no policy grants anything to anon or to public', 'owner', null,
           $t$select count(*) from pg_policies
@@ -1508,8 +1523,8 @@ begin
           $t$select count(*) from storage.buckets where id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and public is false and file_size_limit = 50000000 and allowed_mime_types is not null$t$, 'count=3'),
         (1901, '19. Research file storage (0015)', 'Row Level Security is enabled on the storage objects', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'storage' and c.relname = 'objects' and c.relrowsecurity$t$, 'count=1'),
-        (1902, '19. Research file storage (0015)', 'the storage policies are one read and one insert policy, for signed-in users only', 'owner', null,
-          $t$select count(*) from pg_policies where schemaname = 'storage' and policyname like 'reading_lab_%' and cmd in ('SELECT', 'INSERT') and roles = array['authenticated']::name[]$t$, 'count=2'),
+        (1902, '19. Research file storage (0015)', 'the storage policies only read and insert, for signed-in users only', 'owner', null,
+          $t$select count(*) from pg_policies where schemaname = 'storage' and policyname like 'reading_lab_%' and cmd in ('SELECT', 'INSERT') and roles = array['authenticated']::name[]$t$, 'count=4'),
         (1903, '19. Research file storage (0015)', 'the storage switches of a new study are off', 'owner', $t$insert into public.studies (id, name) values ('{new_id}', 'rls-test-switches')$t$,
           $t$select count(*) from public.studies where id = '{new_id}' and not stimulus_storage_enabled and not enrichment_storage_enabled and not eye_tracking_storage_enabled$t$, 'count=1'),
         (1904, '19. Research file storage (0015)', 'an administrator cannot change the stimulus switch through the API', 'admin_a', null,
@@ -1753,7 +1768,93 @@ begin
         (2116, '21. Observation exports (0017)', 'nor is it deleted', 'admin_b', $t$select public.save_study_changes('{study_b}', '[{"entity": "analysis_export", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_b}", "analysis_state_sha256": "abababababababababababababababababababababababababababababababab", "spec_version": "daniel-test-analysis-1", "file_names": ["Fixations.csv", "AOI_Metrics.csv", "Recording_Quality.csv", "Measurement_Provenance.csv", "Fixation_Data_Dictionary.csv", "Analysis_Manifest.json"], "file_sha256s": ["a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4", "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5", "a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6"], "file_row_counts": [3, 3, 3, 3, 3, 0], "warning_codes": [], "warning_counts": [], "child_count": 3, "h1_count": 3, "h2_count": 0, "h3_count": 1, "exported_by_member_id": "{m_admin_b}"}}]')$t$,
           $t$delete from public.analysis_exports where id = '{new_id}'$t$, 'error=42501'),
         (2117, '21. Observation exports (0017)', 'without a session nothing is recorded', 'anon', null,
-          $t$select public.save_study_changes('{study_b}', '[{"entity": "analysis_export", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_b}", "analysis_state_sha256": "abababababababababababababababababababababababababababababababab", "spec_version": "daniel-test-analysis-1", "file_names": ["Exploratory_Fixations.csv", "Exploratory_AOI_Metrics.csv", "Exploratory_Raw_Fixations.csv", "Fixation_Data_Dictionary.csv", "Analysis_Manifest.json"], "file_sha256s": ["a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4", "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"], "file_row_counts": [3, 3, 3, 3, 0], "warning_codes": [], "warning_counts": [], "child_count": 3, "h1_count": 3, "h2_count": 0, "h3_count": 1, "exported_by_member_id": "{m_admin_b}"}}]')$t$, 'error=42501')
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "analysis_export", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_b}", "analysis_state_sha256": "abababababababababababababababababababababababababababababababab", "spec_version": "daniel-test-analysis-1", "file_names": ["Exploratory_Fixations.csv", "Exploratory_AOI_Metrics.csv", "Exploratory_Raw_Fixations.csv", "Fixation_Data_Dictionary.csv", "Analysis_Manifest.json"], "file_sha256s": ["a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4", "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"], "file_row_counts": [3, 3, 3, 3, 0], "warning_codes": [], "warning_counts": [], "child_count": 3, "h1_count": 3, "h2_count": 0, "h3_count": 1, "exported_by_member_id": "{m_admin_b}"}}]')$t$, 'error=42501'),
+        (2200, '22. Scene videos (0018)', 'the bucket is private, with a size limit and one type', 'owner', null,
+          $t$select count(*) from storage.buckets where id = 'study-recordings' and public is false and file_size_limit = 2000000000 and allowed_mime_types = array['video/mp4']$t$, 'count=1'),
+        (2201, '22. Scene videos (0018)', 'the video switch of a new study is off', 'owner', $t$insert into public.studies (id, name) values ('{new_id}', 'rls-test-video')$t$,
+          $t$select count(*) from public.studies where id = '{new_id}' and not video_storage_enabled$t$, 'count=1'),
+        (2202, '22. Scene videos (0018)', 'an administrator cannot open the switch through the API', 'admin_b', null,
+          $t$update public.studies set video_storage_enabled = true where id = '{study_b}'$t$, 'error=42501'),
+        (2203, '22. Scene videos (0018)', 'nor close it', 'admin_a', null,
+          $t$update public.studies set video_storage_enabled = false where id = '{study_a}'$t$, 'error=42501'),
+        (2204, '22. Scene videos (0018)', 'a researcher reads the registry of the own study only', 'researcher_a', null,
+          $t$select count(*) from public.scene_videos$t$, 'count=1'),
+        (2205, '22. Scene videos (0018)', 'a viewer reads no video record', 'viewer_a', null,
+          $t$select count(*) from public.scene_videos$t$, 'count=0'),
+        (2206, '22. Scene videos (0018)', 'a non-member reads none', 'outsider', null,
+          $t$select count(*) from public.scene_videos$t$, 'count=0'),
+        (2207, '22. Scene videos (0018)', 'a researcher reaches the stored video', 'researcher_a', null,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=1'),
+        (2208, '22. Scene videos (0018)', 'an administrator reaches it', 'admin_a', null,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=1'),
+        (2209, '22. Scene videos (0018)', 'a viewer does not', 'viewer_a', null,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=0'),
+        (2210, '22. Scene videos (0018)', 'nor a suspended member', 'suspended_a', null,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=0'),
+        (2211, '22. Scene videos (0018)', 'nor an anonymous sign-in', 'anonymous_a', null,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=0'),
+        (2212, '22. Scene videos (0018)', 'nor anon', 'anon', null,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=0'),
+        (2213, '22. Scene videos (0018)', 'a stored video is not reachable while the switch is off', 'admin_b', null,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=0'),
+        (2214, '22. Scene videos (0018)', 'closing the switch closes the video', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.studies set video_storage_enabled = false where id = '{study_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=0'),
+        (2215, '22. Scene videos (0018)', 'archiving closes the video', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select count(*) from storage.objects where bucket_id = 'study-recordings'$t$, 'count=0'),
+        (2216, '22. Scene videos (0018)', 'a second active copy of a recording is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}"}}]')$t$, 'error=23505'),
+        (2217, '22. Scene videos (0018)', 'a researcher reserves after the copy was archived', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}"}}]')$t$, 'affected=1'),
+        (2218, '22. Scene videos (0018)', 'a viewer reserves nothing', 'viewer_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}"}}]')$t$, 'error=42501'),
+        (2219, '22. Scene videos (0018)', 'an administrator of another study reserves nothing in study A', 'admin_b', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}"}}]')$t$, 'error=42501'),
+        (2220, '22. Scene videos (0018)', 'a closed switch refuses a reservation', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; update public.studies set video_storage_enabled = false where id = '{study_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}"}}]')$t$, 'error=42501'),
+        (2221, '22. Scene videos (0018)', 'a recording of another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_b}"}}]')$t$, 'error=23503'),
+        (2222, '22. Scene videos (0018)', 'a recording of a withdrawn child is refused', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; update public.participants set status = 'withdrawn' where id = (select s.participant_id from public.recordings r join public.sessions s on s.id = r.session_id where r.id = '{recording_a}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}"}}]')$t$, 'error=RLV01'),
+        (2223, '22. Scene videos (0018)', 'an upload to a reserved path is accepted', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{new_id}', '{"size": 700}')$t$, 'affected=1'),
+        (2224, '22. Scene videos (0018)', 'an upload without a reservation is refused', 'researcher_a', null,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{new_id}', '{"size": 700}')$t$, 'error=42501'),
+        (2225, '22. Scene videos (0018)', 'a stored path accepts no other object', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); delete from storage.objects where name = '{study_a}/{sv_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{sv_a}', '{"size": 700}')$t$, 'error=42501'),
+        (2226, '22. Scene videos (0018)', 'a viewer uploads nothing', 'viewer_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{new_id}', '{"size": 700}')$t$, 'error=42501'),
+        (2227, '22. Scene videos (0018)', 'a copy is confirmed when the object has the stated size', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{new_id}', '{"size": 700}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{new_id}", "version": 1, "values": {"upload_status": "stored", "byte_size": 700, "crc32": "00ff00ff", "archived": false}}]')$t$, 'affected=1'),
+        (2228, '22. Scene videos (0018)', 'not without the object', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{new_id}", "version": 1, "values": {"upload_status": "stored", "byte_size": 700, "crc32": "00ff00ff", "archived": false}}]')$t$, 'error=RLF01'),
+        (2229, '22. Scene videos (0018)', 'not with another size', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{new_id}', '{"size": 700}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{new_id}", "version": 1, "values": {"upload_status": "stored", "byte_size": 701, "crc32": "00ff00ff", "archived": false}}]')$t$, 'error=RLF02'),
+        (2230, '22. Scene videos (0018)', 'not without a CRC-32', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{new_id}', '{"size": 700}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{new_id}", "version": 1, "values": {"upload_status": "stored", "byte_size": 700, "archived": false}}]')$t$, 'error=23514'),
+        (2231, '22. Scene videos (0018)', 'a copy that was given up is marked failed', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{new_id}", "version": 1, "values": {"upload_status": "failed", "archived": false}}]')$t$, 'affected=1'),
+        (2232, '22. Scene videos (0018)', 'a failed copy is not revived', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); update public.scene_videos set upload_status = 'failed' where id = '{new_id}'; insert into storage.objects (bucket_id, name, metadata) values ('study-recordings', '{study_a}/{new_id}', '{"size": 700}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{new_id}", "version": 2, "values": {"upload_status": "stored", "byte_size": 700, "crc32": "00ff00ff", "archived": false}}]')$t$, 'error=23514'),
+        (2233, '22. Scene videos (0018)', 'an update based on an older version is a conflict', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; insert into public.scene_videos (id, study_id, recording_id, copied_by_member_id) values ('{new_id}', '{study_a}', '{recording_a}', '{m_researcher_a}'); select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{new_id}", "version": 9, "values": {"upload_status": "failed", "archived": false}}]')$t$, 'error=RLC01'),
+        (2234, '22. Scene videos (0018)', 'the size of a stored copy does not change', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{sv_a}", "version": 2, "values": {"upload_status": "stored", "byte_size": 8000, "crc32": "0a1b2c3d", "archived": false}}]')$t$, 'error=42501'),
+        (2235, '22. Scene videos (0018)', 'a stored copy is not marked missing while the object exists', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{sv_a}", "version": 2, "values": {"upload_status": "missing", "byte_size": 9000, "crc32": "0a1b2c3d", "archived": false}}]')$t$, 'error=23514'),
+        (2236, '22. Scene videos (0018)', 'a researcher does not archive a copy', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{sv_a}", "version": 2, "values": {"upload_status": "stored", "byte_size": 9000, "crc32": "0a1b2c3d", "archived": true}}]')$t$, 'error=42501'),
+        (2237, '22. Scene videos (0018)', 'an administrator does', 'admin_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "update", "id": "{sv_a}", "version": 2, "values": {"upload_status": "stored", "byte_size": 9000, "crc32": "0a1b2c3d", "archived": true}}]')$t$, 'affected=1'),
+        (2238, '22. Scene videos (0018)', 'a record is not deleted', 'admin_a', null,
+          $t$delete from public.scene_videos where id = '{sv_a}'$t$, 'error=42501'),
+        (2239, '22. Scene videos (0018)', 'an object is not deleted', 'admin_a', null,
+          $t$with d as (delete from storage.objects where bucket_id = 'study-recordings' returning 1) select count(*) from d$t$, 'count=0'),
+        (2240, '22. Scene videos (0018)', 'an object is not changed', 'admin_a', null,
+          $t$with d as (update storage.objects set metadata = '{}' where bucket_id = 'study-recordings' returning 1) select count(*) from d$t$, 'count=0'),
+        (2241, '22. Scene videos (0018)', 'an archived study receives no copy', 'admin_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); update public.scene_videos set archived_at = now() where id = '{sv_a}'; update public.studies set archived_at = now() where id = '{study_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "scene_video", "kind": "create", "id": "{new_id}", "values": {"recording_id": "{recording_a}"}}]')$t$, 'error=42501'),
+        (2242, '22. Scene videos (0018)', 'the copy names the signed-in member and the path of the database', 'researcher_a', null,
+          $t$select count(*) from public.scene_videos where id = '{sv_a}' and copied_by_member_id = '{m_researcher_a}' and object_path = '{study_a}/{sv_a}'$t$, 'count=1')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

@@ -25,7 +25,7 @@ function tilesOf(summary: FileCenterSummary): Tile[] {
           : `תמונות עדכניות בספרייה ללא קובץ: ${formatNumber(summary.imagesWithoutFile)}`,
       patch: { type: 'stimuli' },
     },
-    { label: 'קובצי הקלטה (וידאו)', value: null, note: 'שמירת וידאו אינה נתמכת בשלב זה', patch: null },
+    { label: 'קובצי הקלטה (וידאו)', value: null, note: 'עותקים פרטיים מוצגים בפרטי ההקלטה', patch: null },
     { label: 'נתוני מעקב גולמיים', value: summary.rawFiles, note: raw(summary.rawFiles, 'קיבועים ומבט מייצוא הקלטה'), patch: { type: 'eye_tracking' } },
     { label: 'קיבועים ממופים', value: summary.mappedFixations, note: raw(summary.mappedFixations, 'קובצי fixations.csv של העשרות'), patch: { type: 'mapped_fixations' } },
     {

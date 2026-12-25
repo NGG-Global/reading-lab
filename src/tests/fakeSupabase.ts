@@ -140,6 +140,9 @@ export interface FakeSupabase {
   downloads: { bucket: string; path: string; signal: AbortSignal | undefined }[];
   /** מחליף את התשובה להורדה. ברירת המחדל: הקובץ לא נמצא. */
   setDownloadResponder: (respond: DownloadResponder) => void;
+  /** בקשות לכתובת זמנית, לפי הסדר. ברירת המחדל: סירוב. */
+  signed: { bucket: string; path: string; seconds: number }[];
+  setSignedUrl: (url: string | null) => void;
   auth: {
     getSession: ReturnType<typeof vi.fn>;
     signInWithPassword: ReturnType<typeof vi.fn>;
@@ -160,6 +163,8 @@ export function createFakeSupabase(respond: Responder): FakeSupabase {
     data: null,
     error: { name: 'StorageApiError', message: 'Object not found', status: 400, statusCode: '404' },
   });
+  const signed: FakeSupabase['signed'] = [];
+  let signedUrl: string | null = null;
   const listeners = new Set<(event: string) => void>();
   const auth = {
     getSession: vi.fn(() => Promise.resolve({ data: { session: null }, error: null })),
@@ -203,6 +208,14 @@ export function createFakeSupabase(respond: Responder): FakeSupabase {
           downloads.push({ bucket, path, signal: parameters?.signal });
           return Promise.resolve().then(() => downloadResponder(bucket, path));
         },
+        createSignedUrl: (path: string, seconds: number) => {
+          signed.push({ bucket, path, seconds });
+          return Promise.resolve(
+            signedUrl === null
+              ? { data: null, error: { name: 'StorageApiError', message: 'Object not found', status: 400 } }
+              : { data: { signedUrl }, error: null },
+          );
+        },
       }),
     },
     auth,
@@ -213,6 +226,10 @@ export function createFakeSupabase(respond: Responder): FakeSupabase {
     rpcCalls,
     setRpcResponder: (next) => {
       rpcResponder = next;
+    },
+    signed,
+    setSignedUrl: (next) => {
+      signedUrl = next;
     },
     downloads,
     setDownloadResponder: (next) => {

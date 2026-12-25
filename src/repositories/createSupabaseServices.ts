@@ -8,9 +8,11 @@ import {
   type EdgeFunctionInvoker,
 } from './EdgeFunctionPupilCloudGateway';
 import type { EdgeFunctionResponse } from './pupilConnectionResponse';
+import { createSceneVideoCopier } from './sceneVideoCopy';
 import { SupabaseAuthRepository } from './SupabaseAuthRepository';
 import { createObjectUploader } from './storageUpload';
 import { SupabaseResearchFileGateway } from './SupabaseResearchFileGateway';
+import { SupabaseSceneVideoGateway } from './SupabaseSceneVideoGateway';
 import { SupabaseStudyRepository } from './SupabaseStudyRepository';
 
 /**
@@ -96,5 +98,7 @@ export function createSupabaseServices(config: SupabaseConfig): DatabaseServices
         scope,
         createObjectUploader(config, getAccessToken),
       ),
+    createSceneVideoGateway: (scope) =>
+      new SupabaseSceneVideoGateway(client, scope, createSceneVideoCopier(config, getAccessToken)),
   };
 }

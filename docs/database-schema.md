@@ -117,7 +117,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0015_research_file_storage.sql` | Three private Storage buckets; `research_files`, `research_file_recordings` and `research_enrichments` with their RLS policies, grants, guards and audit; read and insert policies on `storage.objects`; three storage switches on `studies`; `save_study_changes` with the new entities |
 | `supabase/migrations/0016_research_data_acquisition.sql` | Four further file kinds; the append-only `research_acquisitions`; `save_study_changes` with its entity |
 | `supabase/migrations/0017_observation_exports.sql` | The file names allowed in `analysis_exports` (one check constraint) |
-| `supabase/setup.sql` | The seventeen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0018_scene_video_copies.sql` | `studies.video_storage_enabled`; the private bucket `study-recordings`; `scene_videos` with its RLS policies, grants, guard and audit; `save_study_changes` with the `scene_video` entity |
+| `supabase/setup.sql` | The eighteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -132,7 +133,7 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
 needs 0013 to 0015; one that ran 0001–0013 needs 0014 and 0015, and one that ran
-0001–0014 needs 0015; in every case 0016 and 0017 follow, in order.
+0001–0014 needs 0015; in every case 0016, 0017 and 0018 follow, in order.
 
 ## Entity-relationship diagram
 
@@ -388,6 +389,12 @@ No original file, folder, recording or enrichment name is stored.
 
 One row per pull from Pupil Cloud: source, recording or enrichment identifier, hash and size
 of the archive, counts, outcome and reason code, member and time. Append only.
+
+### 31. `scene_videos` (migration 0018)
+
+One row per private copy of a scene video: recording, object path set by the database, size and
+CRC-32, state (`reserved`, `stored`, `failed`, `missing`), member and times. One active copy per
+recording. Readable by administrators and researchers only.
 
 ## Cross-study integrity
 
@@ -992,7 +999,9 @@ Full description: [`research-file-storage.md`](research-file-storage.md).
   (`private.guard_study`).
 - One active copy per study, kind and hash; a copy found `invalid` does not block
   storing the content again. A file or export is replaced by one other at most.
-- **Deployment:** not run on the Supabase project. The local tests use a
+- **Deployment:** the project owner reported running 0015 on the Supabase
+  project on 23 December 2026; the results of the verification queries and of
+  the tests there were not reported. The local tests use a
   stand-in for the `storage` schema (`supabase/tests/local/supabase-shim.sql`);
   the behaviour of the live policies is checked by hand
   (`acceptance-phase18c.md`).
@@ -1006,7 +1015,9 @@ Full description: [`research-file-storage.md`](research-file-storage.md).
   outcome consistent. There is no update or delete privilege.
 - The counts are reported by the application. What was stored is proven by
   `research_files`, not by this table.
-- **Deployment:** not run on the Supabase project (`phase-18d-deployment.md`). No preflight
+- **Deployment:** the project owner reported running 0016 on the Supabase project (reported on
+  25 December 2026); the results of the verification query and of the tests there were not
+  reported (`phase-18d-deployment.md`). No preflight
   query: every value that was valid before stays valid.
 
 ## Observation-level export files (migration 0017)
@@ -1018,8 +1029,21 @@ an `Exploratory_*` or `Quality_Control_*` file can not also hold a primary file 
 record an export, the switch and the append-only rule are those of 0012. Fixation rows are not
 stored in PostgreSQL. Tests 2100–2117.
 
-- **Deployment:** not run on the Supabase project (`phase-18e-deployment.md`). No preflight
+- **Deployment:** the project owner reported running 0017 on the Supabase project (reported on
+  25 December 2026); the results of the verification query and of the tests there were not
+  reported (`phase-18e-deployment.md`). No preflight
   query. A frontend older than 18E can not read a study once a new name was recorded.
+
+## Private copies of scene videos (migration 0018)
+
+`studies.video_storage_enabled` (off, SQL Editor only), the private bucket `study-recordings`, the
+table `scene_videos` and the `scene_video` entity of `save_study_changes`. Storage policies allow
+`select` of a stored, active copy and `insert` for the member who reserved it, only while the switch
+is on; there is no update or delete. A withdrawn child blocks a new copy (`RLV01`). The size of the
+object is checked when a copy is confirmed. Tests from 2200. Design: `scene-video-storage.md`.
+
+- **Deployment:** not run on the Supabase project (`phase-18f-deployment.md`). No preflight query. A
+  frontend of 18F loads the study without it.
 
 ## Mapping to the TypeScript model
 

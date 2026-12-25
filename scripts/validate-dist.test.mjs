@@ -231,6 +231,19 @@ describe('validateDist', () => {
     expect(problems()).toEqual([]);
   });
 
+  it('accepts media from the private video bucket of the configured project only (Phase 18F)', () => {
+    const path = '/storage/v1/object/sign/study-recordings/';
+    const check = (source, supabaseOrigin = FAKE_ORIGIN) => {
+      write('index.html', indexWithPolicy(`default-src 'self'; script-src 'self'; ${supabaseOrigin ? `connect-src 'self' ${FAKE_ORIGIN}; ` : ''}media-src 'self' blob: ${source}`));
+      return validateDist(dist, { base: BASE, supabaseOrigin }).problems;
+    };
+    expect(check(`${FAKE_ORIGIN}${path}`)).toEqual([]);
+    for (const source of [FAKE_ORIGIN, `${FAKE_ORIGIN}/storage/v1/object/sign/study-eye-tracking/`, `${FAKE_ORIGIN}/storage/v1/object/public/study-recordings/`, `https://other.example${path}`]) {
+      expect(check(source)).toEqual([`index.html: Content-Security-Policy allows media from an unexpected source: ${source}`]);
+    }
+    expect(check(`${FAKE_ORIGIN}${path}`, null)).toHaveLength(1);
+  });
+
   it.each([
     ["default-src 'self'; script-src 'self'; media-src 'self' blob: https://media.example", 'media from an unexpected source: https://media.example'],
     ["default-src 'self'; script-src 'self'; media-src 'self' data:", 'media from an unexpected source: data:'],

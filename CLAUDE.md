@@ -306,6 +306,14 @@ version. It only reads the existing pipeline. It was developed on synthetic data
 local PostgreSQL only and never tried on a genuine export or a tablet. Read `docs/data-model.md`
 ("Fixation observations and the explorer") and `docs/phase-18e-deployment.md` before changing it.
 
+Phase 18F adds **private copies of scene videos** with the gaze point and fixation drawn over
+them: the Edge Function `pupil-copy-scene-video` copies the scene video of one recording into the
+private bucket `study-recordings` (migration 0018, `scene_videos`), and the player shows it in the
+recording drawer and the classification queue. Everything is off by default (the study switch
+`video_storage_enabled` and the secret `PUPIL_VIDEO_COPY_ENABLED`). It was built on synthetic data and
+mocks only and **never tried on a live account or project**. Read `docs/scene-video-storage.md` and
+`docs/phase-18f-deployment.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -422,6 +430,7 @@ src/
                     queue shown by the shell.
     ResearchFilesProvider.tsx  Registry of stored files, upload queue and
                     downloads of the session (Phase 18C).
+    SceneVideosProvider.tsx  Private scene video copies and the running copy, in memory (Phase 18F).
     DataAcquisitionProvider.tsx  Cloud checks and the pull queue of the session, one
                     recording at a time (Phase 18D).
     eyeTracking/    Eye tracking explorer (Phase 18E): sources, fixation table and filters, raw
@@ -442,7 +451,8 @@ supabase/         Database: migrations, generated setup.sql, preflight queries,
   functions/      Edge Functions (Deno): `pupil-connection-test`,
                   `pupil-discover-recordings`, `pupil-sync-recordings`,
                   `pupil-data-diagnostics`, `pupil-recording-assets`,
-                  `pupil-import-research-data`, `pupil-enrichment-import`; `_shared/`
+                  `pupil-import-research-data`, `pupil-enrichment-import`,
+                  `pupil-copy-scene-video`; `_shared/`
                   modules, `_tests/` (Vitest, mocked upstreams), `_types/`
                   (type shim for tsc). Type-checked by `tsconfig.functions.json`.
   dashboard/      Generated single-file bundles for deployment from the
@@ -461,6 +471,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase18c.md`,
                   `phase-18d-deployment.md`, `acceptance-phase18d.md`,
                   `phase-18e-deployment.md`, `acceptance-phase18e.md`,
+                  `scene-video-storage.md`, `phase-18f-deployment.md`,
+                  `acceptance-phase18f.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -786,6 +798,14 @@ The rules below are binding.
   sections, hidden or unmapped fixations or gaps above `SCANPATH_MAX_GAP_MS`, and never present
   a heatmap as evidence. Mapping coverage is empty without a valid denominator; missing mapping
   is never looking away. Fixation rows are never stored in PostgreSQL or the browser.
+- **Private scene videos (Phase 18F)** (`models/sceneVideo.ts`, `repositories/SceneVideoGateway.ts`,
+  `sceneVideoCopy.ts`, `components/SceneVideosProvider.tsx`, `services/sceneGaze.ts`). One recording per
+  explicit, confirmed action; only the server's explicit result is a success, and the registry decides
+  after a cut answer. Administrators and researchers only; the application deletes nothing. The gaze
+  layer is display only: scene-camera pixels over the video itself, refused for another recording,
+  frame size or length, never filled across a gap, never saved and never a measurement. **The first
+  frame as time zero is an unverified assumption.** Never use this layer to join gaze to the spread
+  timeline or to a book image.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -928,8 +948,8 @@ The rules below are binding.
 - Table filters and sorting live in `ParticipantFiltersProvider` (memory only).
   The selected participant is component state. Neither appears in the URL.
 - Recordings are edited as references and statuses. Do not add any upload of
-  video files (Phase 18C stores no video; it needs its own decision, migration
-  and capacity review). The recording drawer edits the quality review status and
+  video files from the browser (the only stored video is the server-side copy of
+  Phase 18F). The recording drawer edits the quality review status and
   quality flags (`buildQualityReviewChanges`); mapping and AOI annotation are
   edited in the participant card. The drawer and the queue classify a
   recording with `RecordingClassificationForm` (`buildClassificationChanges`:
@@ -955,7 +975,8 @@ The rules below are binding.
   before saving, and a duration difference above
   `VIDEO_DURATION_TOLERANCE_SECONDS` is a warning, not a block. Player time is
   not an eye-tracker timestamp and is not frame-accurate. No streaming or
-  download from Pupil Cloud.
+  download from Pupil Cloud. A private copy (Phase 18F) plays in the same player from a
+  temporary address, `verified` by the recording identifier unless its duration differs.
 - **Scene video from an export folder (Phase 15).** Revised deliberately: the
   manual confirmation is not asked when the association is *verified by
   content* – the video comes from the folder whose `info.json` `recording_id`
@@ -1146,8 +1167,9 @@ Full description: `docs/authentication.md`. The points below are binding.
   or Pupil Labs token in the frontend, a variable, or the repository.
 - **Content-Security-Policy.** Built by `utils/contentSecurityPolicy.ts`; the
   configured project origin is added to `connect-src` only. `media-src` is
-  `'self' blob:` for the local video player (10B.1); `blob:` is allowed in no
-  other directive. Reference images (Phase 12) are shown as `data:` URLs under
+  `'self' blob:` for the local video player (10B.1), and in a configured build also
+  `<origin>/storage/v1/object/sign/study-recordings/` (Phase 18F; approved by
+  the project owner on 25 December 2026); `blob:` is allowed in no other directive. Reference images (Phase 12) are shown as `data:` URLs under
   the existing `img-src 'self' data:`. Do not relax any other directive. `validate-dist.mjs`
   enforces this.
 - **Authentication alone grants nothing.** Access requires an active
@@ -1214,7 +1236,8 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   `storage.objects` are `select` and `insert` for `authenticated` and ask the
   registry (`private.can_read_research_object`,
   `can_upload_research_object`); there is no update or delete policy, no public
-  URL and no signed URL. Viewers read book images only. The three switches are
+  URL and no signed URL, except the 30-minute address of one scene video (Phase 18F, held
+  by the player only, never shown, logged or stored). Viewers read book images only. The four switches are
   refused through the API (`private.guard_study`); never add code that turns
   one on. Never delete rows of `storage.objects` with SQL.
 - **Every rule change needs a test** in `supabase/tests/rls-tests.sql`, run with
@@ -1226,7 +1249,7 @@ Design, role model and open decisions: `docs/database-schema.md`. Manual setup
   relaxing the Content-Security-Policy further requires an explicit decision of
   the project owner.
 
-### Edge Functions (Phases 9C, 10A, 18A and 18D)
+### Edge Functions (Phases 9C, 10A, 18A, 18D and 18F)
 
 Description: `docs/pupil-connection-test.md`, `docs/pupil-cloud-integration.md`;
 API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
@@ -1301,7 +1324,7 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
   nothing. A 403, 404, redirect or timeout is `not_verified`, never "no data".
   Never use it to deliver fixation data to the browser: the Phase 18D functions
   do that.
-- **No media (Phase 15).** Except for the Phase 18A diagnostic and the Phase 18D relay, no function lists or downloads recording files,
+- **No media (Phase 15).** Except for the Phase 18A diagnostic, the Phase 18D relay and the Phase 18F copy, no function lists or downloads recording files,
   archives or exports, refers to `download_url`, `transcoded_url`,
   `thumbnail_url` or `upload_url`, or follows a redirect;
   `scripts/edge-functions.test.mjs` enforces it. Remote playback needs the
@@ -1315,12 +1338,17 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
   researchers, one archive per request, at most 200 MiB and 140 seconds, relayed
   and never kept, no redirect followed. The recording must be listed by the
   verified project **and** registered in the study, and the storage switch of the
-  category must be on. `exclude=scene_video` is always sent; no function requests a
-  video. The enrichment addresses answer only when
+  category must be on. `exclude=scene_video` is always sent; only the separate
+  Phase 18F function requests a video. The enrichment addresses answer only when
   `PUPIL_ENRICHMENT_EXPERIMENTAL_ENABLED` is exactly `true`; never enable it in
   code. The server does not read an enrichment archive, so the browser's check of
   its recordings must stay. Never return the token, an upstream header, an address
   or an upstream error text.
+- **Scene video copy (Phase 18F)** (`sceneVideoCopy.ts`, `sceneVideoStore.ts`, `zipStream.ts`,
+  `crc32.ts`): the one function that requests a video. One documented export per request, `GET` only, no
+  redirect; streamed from Pupil Cloud to private storage with the caller's JWT; the identifier in
+  `info.json`, the CRC-32 and the size are checked before a copy is confirmed. It returns byte counts and
+  codes only. Off unless `PUPIL_VIDEO_COPY_ENABLED` is exactly `true`; never enable it in code.
 
 ### Routing
 
@@ -1417,7 +1445,8 @@ explicit decision by the research team, not a code change alone.
    export in server memory and discard it; nothing of its content is returned
    or stored. Revised for Phase 18D: a
    researcher may pull the data files of one recording or enrichment, without video,
-   through the server into the study's private storage. Revised on 19 December 2026: the token may
+   through the server into the study's private storage. Revised for Phase 18F: the scene video of one
+   recording may be copied the same way, once the team switched it on. Revised on 19 December 2026: the token may
    be entered and the integration enabled on the real project (see "Review
    status"). **Binding: nothing may delete, modify or otherwise harm the
    original recordings in Pupil Cloud.** Every request to Pupil Cloud is a
@@ -1881,6 +1910,12 @@ or analysis exports.
   a result file; migration 0017 in `rls-tests.sql` (2100–2117). Fixtures in `localRuns.ts`,
   `eyeTrackingLoad.ts` and `eyeTrackingSteps.ts`. `setup.ts` and `vite.config.ts` allow longer
   waits for the page tests.
+- Private scene videos (Phase 18F): the function in
+  `supabase/functions/_tests/sceneVideoCopy.test.ts`; the reasons and a real refusal in
+  `pupilServiceContract.test.ts`; the recorded requests in `sceneVideoGateway.test.ts`; time, positions and
+  refusals of the gaze layer in `sceneGaze.test.ts`; copying, cancelling, watching, address renewal, roles,
+  the switch and the layer in `sceneVideoPage.test.tsx` (`FakeSceneVideoGateway`); the policy in
+  `supabaseConfig.test.ts` and `scripts/validate-dist.test.mjs`; migration 0018 in `rls-tests.sql` (from 2200).
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -1952,6 +1987,7 @@ branch for review. Nothing is merged automatically.
 | 18C   | Research file storage: private buckets, registry, persistent book images and exports, file center, recording availability, migration 0015 | In review |
 | 18D   | Research data acquisition: server relay of recording and enrichment exports, recording UI, batch pulls, multi-export import, migration 0016 | In review |
 | 18E   | Eye tracking explorer: fixation observations reconciled with the approved totals, inspection, heatmap, quality, observation exports, migration 0017 | In review |
+| 18F   | Private copies of scene videos with gaze and fixations over them, off by default, migration 0018 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -2047,14 +2083,22 @@ completed. A build of Phase 18C loads
 the study without 0015 and shows storage as not set up; an older build keeps
 working after it. Phase 18D added three Edge Functions,
 an optional secret and migration 0016 (`docs/phase-18d-deployment.md`; acceptance
-checklist `docs/acceptance-phase18d.md`); nothing of it has been deployed or run
-against a live account. A build of Phase 18D loads the study without 0016; an older
+checklist `docs/acceptance-phase18d.md`); the project owner reported on 25 December 2026
+that 0016 was run on the Supabase project. Deployment of the three functions was not reported, and
+no address was reported as tried on a live account. A build of Phase 18D loads the study without 0016; an older
 build cannot read the file registry once a file of a new kind is stored. The current
-`rls-tests.sql` assumes all seventeen migrations. Phase 18E was built on the Phase 18D branch,
-which was not merged; it added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
-checklist `docs/acceptance-phase18e.md`), not run on the Supabase project. A build of Phase 18E
+`rls-tests.sql` assumes all eighteen migrations. Phase 18E was built on the Phase 18D branch,
+and added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
+checklist `docs/acceptance-phase18e.md`), which the project owner reported on 25 December 2026 as run
+on the Supabase project. On the project owner's instruction both phases were merged into `main` and
+published on 24 December 2026. The results of the verification queries and of `rls-tests.sql` on the
+project were not reported, and the manual acceptance checklists have not been reported as completed.
+A build of Phase 18E
 loads the study without 0017 and can not record an observation export before it; an older build
-can not load a study once such an export was recorded.
+can not load a study once such an export was recorded. Phase 18F added migration 0018, one Edge Function and one
+optional secret (`docs/phase-18f-deployment.md`; acceptance checklist `docs/acceptance-phase18f.md`), none of
+them reported as run or deployed. It revises two rules (a temporary address, `media-src`); on 25 December 2026 the
+project owner approved both and instructed merging Phase 18F into `main`. Both switches stay off. A build of Phase 18F loads the study without 0018.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -2091,7 +2135,9 @@ remain the responsibility of the research team. Accordingly:
 materials in the existing Supabase project, on condition that they are copies and that
 nothing is deleted from Pupil Cloud. The storage switches stay off until the team
 turns them on by hand after the live access checks. Upgrading a subscription and
-storing scene videos need separate decisions.
+storing scene videos need separate decisions. On 25 December 2026 the project owner asked to build
+Phase 18F on synthetic data, switched off; copying real videos still needs the decisions listed in
+`docs/scene-video-storage.md`.
 
 Merging a phase into `main` still requires an explicit instruction. A
 configured build of Phase 10A may be published only after migration 0007 has
@@ -2230,6 +2276,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
 - Fixation explorer (Phase 18E): the heatmap kernel, the scanpath gap, who may export exploratory
   files, partial approved exports, 19-digit integers in JASP and the limit on a tablet (see
   `docs/data-model.md`, open question 43).
+- Private scene videos (Phase 18F): consent, retention and withdrawal, who may watch, the plan, the
+  temporary address and time zero of the gaze layer (see `docs/data-model.md`, open question 44).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).

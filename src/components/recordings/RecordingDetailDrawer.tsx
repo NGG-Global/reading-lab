@@ -52,6 +52,7 @@ import { RecordingAvailability } from './RecordingAvailability';
 import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
 import { RecordingResearchData } from './RecordingResearchData';
+import { SceneVideoSection } from './SceneVideoSection';
 import {
   AOI_TONES,
   AVAILABILITY_TONES,
@@ -463,13 +464,20 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
             </Detail>
           </Details>
           <p className="mt-3 text-xs leading-relaxed text-ink-3">
-            קובץ הווידאו אינו מועלה למערכת ואינו נשמר בה. קובצי נתונים של ההקלטה נמשכים ונשמרים במאגר רק בבחירה מפורשת.
+            וידאו וקובצי נתונים של ההקלטה נשמרים באחסון הפרטי של המחקר רק בבחירה מפורשת. ההקלטה המקורית נשארת ב-Pupil Cloud.
           </p>
-          <p className="mt-2 flex items-start gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs leading-relaxed text-ink-2">
-            <Info size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" />
+        </DrawerSection>
+
+        <DrawerSection title="וידאו הסצנה">
+          <SceneVideoSection
+            key={recording.id}
+            recording={recording}
+            recordingLabel={child ? `נבדק ${child.code}` : 'הקלטה ללא נבדק'}
+          />
+          <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-ink-3">
+            <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
             <span>
-              צפייה בקובץ וידאו מהמכשיר זמינה בלשונית "ממתינות לסיווג". אין הזרמה או הורדה של
-              וידאו מ-Pupil Cloud, והקובץ שנבחר אינו מועלה ואינו נשמר.
+              אפשר לצפות גם בקובץ וידאו מהמכשיר, בלשונית "ממתינות לסיווג". קובץ כזה אינו מועלה ואינו נשמר.
             </span>
           </p>
         </DrawerSection>

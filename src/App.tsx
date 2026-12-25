@@ -11,6 +11,7 @@ import {
   type DemoArchives,
   type PupilCloudGateway,
   type ResearchFileGateway,
+  type SceneVideoGateway,
   type SessionScopedStudyRepository,
   type StudyRepository,
   type SyntheticListingBuilder,
@@ -95,6 +96,26 @@ function databasePupilCloud(
   return gateway;
 }
 
+const sceneVideoGateways = new WeakMap<StudyRepository, SceneVideoGateway>();
+
+/** העותקים הפרטיים של וידאו הסצנה (שלב 18F): במסד הנתונים בלבד. בהדגמה אין שער. */
+function databaseSceneVideos(
+  services: DatabaseServices,
+  repository: StudyRepository,
+  study: AuthorizedStudy,
+): SceneVideoGateway {
+  let gateway = sceneVideoGateways.get(repository);
+  if (!gateway) {
+    gateway = services.createSceneVideoGateway({
+      studyId: study.studyId,
+      membershipId: study.membershipId,
+      role: study.role,
+    });
+    sceneVideoGateways.set(repository, gateway);
+  }
+  return gateway;
+}
+
 const demoFileGateways = new WeakMap<StudyRepository, ResearchFileGateway>();
 const databaseFileGateways = new WeakMap<StudyRepository, ResearchFileGateway>();
 
@@ -164,6 +185,11 @@ export function App({ mode }: AppProps) {
                   workspace.kind === 'database'
                     ? databaseResearchFiles(services, repository, workspace.study)
                     : demoResearchFiles(repository)
+                }
+                sceneVideos={
+                  workspace.kind === 'database'
+                    ? databaseSceneVideos(services, repository, workspace.study)
+                    : null
                 }
               />
             )}

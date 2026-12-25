@@ -20,6 +20,7 @@ export type * from './questionnaire';
 export type * from './recording';
 export type * from './recordingOnboarding';
 export type * from './researchFile';
+export type * from './sceneVideo';
 export type * from './session';
 export type * from './stimulus';
 export type * from './study';

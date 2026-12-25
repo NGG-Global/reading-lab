@@ -134,12 +134,16 @@ export function readContentSecurityPolicy(html) {
   return directives;
 }
 
+/** The one address below the Supabase origin that media may come from (Phase 18F). */
+const SCENE_VIDEO_MEDIA_PATH = '/storage/v1/object/sign/study-recordings/';
+
 /**
  * Checks the restrictions of the policy that protect research data: scripts from the
  * site only, no wildcard, no eval, network requests to the site and the configured
  * Supabase origin only, and media from the site or a local `blob:` URL only (the
- * scene video a reviewer opens from the device, Phase 10B.1). `blob:` is refused in
- * every other directive.
+ * scene video a reviewer opens from the device, Phase 10B.1), or, in a configured
+ * build, from the temporary addresses of the private video bucket of the same project
+ * (Phase 18F). `blob:` is refused in every other directive.
  * @param {Map<string, string[]>} directives
  * @param {string | null} supabaseOrigin
  * @returns {string[]}
@@ -173,7 +177,7 @@ export function checkContentSecurityPolicy(directives, supabaseOrigin) {
     }
   }
   for (const source of mediaSources) {
-    if (source !== "'self'" && source !== 'blob:') {
+    if (source !== "'self'" && source !== 'blob:' && (!supabaseOrigin || source !== `${supabaseOrigin}${SCENE_VIDEO_MEDIA_PATH}`)) {
       problems.push(`index.html: Content-Security-Policy allows media from an unexpected source: ${source}`);
     }
   }

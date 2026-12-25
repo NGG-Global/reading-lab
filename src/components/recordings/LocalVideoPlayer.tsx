@@ -1,4 +1,7 @@
 import {
+  CloudDownload,
+  Eye,
+  EyeOff,
   FilePlay,
   FolderCheck,
   Maximize,
@@ -15,7 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import type { Recording } from '../../models';
+import { useSceneGaze } from '../../hooks/useSceneGaze';
+import { useSceneVideos } from '../../hooks/useSceneVideos';
+import type { Recording, SceneVideo, SceneVideoFailure } from '../../models';
+import { toSceneVideoFailure } from '../../repositories';
+import { sceneGazeMismatch } from '../../services/sceneGaze';
 import { VIDEO_DURATION_TOLERANCE_SECONDS, type SceneVideoMatch } from '../../services/sceneVideoBatch';
 import { cn } from '../../utils/cn';
 import { formatDuration, formatNumber } from '../../utils/format';
@@ -23,6 +30,8 @@ import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { CheckboxField } from '../ui/CheckboxField';
 import { LtrText } from '../ui/LtrText';
+import { SceneGazeLayer } from './SceneGazeLayer';
+import { SCENE_GAZE_MISMATCH_LABELS, SCENE_GAZE_PROBLEM_LABELS, SCENE_VIDEO_FAILURE_LABELS } from '../../utils/labels';
 
 const SEEK_STEP_SECONDS = 5;
 /**
@@ -35,8 +44,8 @@ const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 /**
  * מצב השיוך של הווידאו להקלטה. `none` – לא נבחר וידאו; `unconfirmed` – נבחר ידנית וטרם
- * אושר; `confirmed` – אושר ידנית; `verified` – נטען מתיקיית הייצוא, שבה `info.json` נושא
- * את מזהה ה-Pupil Cloud של ההקלטה, והמשכים תואמים.
+ * אושר; `confirmed` – אושר ידנית; `verified` – נטען מתיקיית הייצוא או מהעותק הפרטי, ששם
+ * `info.json` נושא את מזהה ה-Pupil Cloud של ההקלטה, והמשכים תואמים.
  */
 export type VideoAssociation = 'none' | 'unconfirmed' | 'confirmed' | 'verified';
 
@@ -80,12 +89,23 @@ export function formatPlayerTime(seconds: number): string {
 /** למה אין וידאו מתיקיית הייצוא לקטע שמוצג, כשנבחרה תיקייה. */
 export type BatchHint = 'no_cloud_id' | 'not_in_batch';
 
-interface ChosenVideo {
-  file: File;
-  /** שם הקובץ, להצגה בלבד בזמן הצפייה. אינו נשמר ואינו נשלח. */
-  name: string;
-  origin: 'batch' | 'manual';
-}
+type ChosenVideo =
+  | {
+      file: File;
+      /** שם הקובץ, להצגה בלבד בזמן הצפייה. אינו נשמר ואינו נשלח. */
+      name: string;
+      origin: 'batch' | 'manual';
+    }
+  | {
+      /** העותק הפרטי של המחקר (שלב 18F). הכתובת זמנית ומוחזקת כאן בלבד. */
+      origin: 'stored';
+      video: SceneVideo;
+      url: string;
+      issuedAt: number;
+    };
+
+/** כתובת שהונפקה לפני פחות מכך ואינה מתנגנת היא תקלה, ולא כתובת שפגה. */
+const URL_RENEWAL_AGE_MS = 60_000;
 
 interface LocalVideoPlayerProps {
   recording: Recording;
@@ -95,7 +115,9 @@ interface LocalVideoPlayerProps {
   batchMatch?: SceneVideoMatch<File> | null;
   /** נבחרה תיקייה ואין בה וידאו לקטע זה. */
   batchHint?: BatchHint | null;
-  onAssociationChange: (association: VideoAssociation, recordingId: string) => void;
+  /** צפייה בעותק הפרטי בלבד: בלי בחירת קובץ, והעותק נטען מיד. */
+  storedOnly?: boolean;
+  onAssociationChange?: (association: VideoAssociation, recordingId: string) => void;
   /**
    * זמן הנגן בשניות כשהווידאו מושהה, לקליטה בתצפית ובציר הכפולות. `null` – אין וידאו,
    * הווידאו מתנגן או שמשכו טרם נטען. זמן הנגן בלבד: לא חותמת זמן של משקפי המעקב.
@@ -133,13 +155,17 @@ function fullscreenAvailable(): boolean {
  * לקטע לפי מזהה ההקלטה שב-`info.json`. הקובץ נקרא בזיכרון הדפדפן בלבד דרך כתובת `blob:`
  * זמנית: הוא אינו מועלה, אינו נשמר, ושמו, נתיבו וכתובתו אינם נכללים בשום שמירה. הכתובת
  * משוחררת במעבר לקטע אחר, בהחלפת הקובץ או הסרתו, ביציאה מהמערכת, בהחלפת מחקר ובסגירת
- * הרכיב. אין כאן גישה ל-Pupil Cloud ואין שום בקשת רשת.
+ * הרכיב. אין כאן גישה ל-Pupil Cloud.
+ *
+ * החל משלב 18F אפשר לצפות גם בעותק הפרטי של ההקלטה, אם נשמר: הווידאו מוזרם מהאחסון
+ * הפרטי של המחקר בכתובת זמנית ואינו נשמר במחשב.
  */
 export function LocalVideoPlayer({
   recording,
   recordingLabel,
   batchMatch = null,
   batchHint = null,
+  storedOnly = false,
   onAssociationChange,
   onPausedTimeChange,
   onControllerChange,
@@ -165,6 +191,22 @@ export function LocalVideoPlayer({
   // סוף ההפעלה החוזרת של מקטע, בשניות. כל פעולה ידנית בנגן מבטלת אותו.
   const stopAtRef = useRef<number | null>(null);
   const recordingId = recording.id;
+  const { videoOf, playbackUrl, enabled: storageEnabled } = useSceneVideos();
+  const ownCopy = videoOf(recordingId);
+  const storedVideo = storageEnabled && ownCopy?.status === 'stored' ? ownCopy : null;
+  const [storedLoad, setStoredLoad] = useState<{ busy: boolean; failure: SceneVideoFailure | null }>({ busy: false, failure: null });
+  // המקום שבו להמשיך אחרי חידוש כתובת שפגה.
+  const resumeRef = useRef<{ seconds: number; play: boolean } | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const gaze = useSceneGaze(recording);
+  const [showGaze, setShowGaze] = useState(false);
+  const [frameSize, setFrameSize] = useState<{ widthPx: number; heightPx: number } | null>(null);
 
   // timeupdate מגיע בערך כל רבע שנייה; בזמן ניגון סוף המקטע נבדק בכל פריים, כדי שההפעלה
   // החוזרת לא תמשיך אל הדפדוף שאחריו.
@@ -181,10 +223,18 @@ export function LocalVideoPlayer({
   }, [isPlaying]);
 
   // הכתובת הזמנית נוצרת לקובץ שנבחר ומוצמדת לנגן ישירות, ומשוחררת כשהקובץ מוחלף או
-  // מוסר וכשהרכיב יורד מהמסך (מעבר קטע, יציאה, החלפת מחקר).
+  // מוסר וכשהרכיב יורד מהמסך (מעבר קטע, יציאה, החלפת מחקר). כתובת של העותק הפרטי אינה
+  // `blob:`: היא מוסרת מהנגן, והדפדפן מפסיק לקרוא ממנה.
   useEffect(() => {
     const player = videoRef.current;
     if (chosen === null || player === null) return undefined;
+    if (chosen.origin === 'stored') {
+      player.src = chosen.url;
+      return () => {
+        player.removeAttribute('src');
+        player.load();
+      };
+    }
     const url = URL.createObjectURL(chosen.file);
     player.src = url;
     return () => {
@@ -214,18 +264,19 @@ export function LocalVideoPlayer({
   const durationGap = duration !== null && recorded !== null ? Math.abs(duration - recorded) : null;
   const durationMismatch = durationGap !== null && durationGap > VIDEO_DURATION_TOLERANCE_SECONDS;
   const fromBatch = chosen?.origin === 'batch';
+  const fromStorage = chosen?.origin === 'stored';
   const infoMismatch = fromBatch && batchMatch?.durationMismatch === true;
 
   const association: VideoAssociation =
     chosen === null
       ? 'none'
-      : fromBatch && !infoMismatch && !durationMismatch
+      : (fromBatch || fromStorage) && !infoMismatch && !durationMismatch
         ? 'verified'
         : confirmed
           ? 'confirmed'
           : 'unconfirmed';
   useEffect(() => {
-    onAssociationChange(association, recordingId);
+    onAssociationChange?.(association, recordingId);
   }, [association, onAssociationChange, recordingId]);
 
   const pausedTime = chosen === null || isPlaying || duration === null ? null : elapsed;
@@ -283,7 +334,52 @@ export function LocalVideoPlayer({
   const choose = (next: ChosenVideo | null) => {
     resetPlayback();
     setFileError(null);
+    resumeRef.current = null;
     setChosen(next);
+  };
+
+  // כתובת חדשה לכל צפייה. `resume` – חידוש של כתובת שפגה, בלי לאפס את הנגן.
+  const openStored = (video: SceneVideo, resume: { seconds: number; play: boolean } | null) => {
+    setStoredLoad({ busy: true, failure: null });
+    void playbackUrl(video).then(
+      (url) => {
+        if (!mountedRef.current) return;
+        setStoredLoad({ busy: false, failure: null });
+        const next: ChosenVideo = { origin: 'stored', video, url, issuedAt: Date.now() };
+        if (resume === null) {
+          choose(next);
+        } else {
+          resumeRef.current = resume;
+          setFileError(null);
+          setChosen(next);
+        }
+      },
+      (error: unknown) => {
+        if (mountedRef.current) setStoredLoad({ busy: false, failure: toSceneVideoFailure(error) });
+      },
+    );
+  };
+  const openStoredRef = useRef(openStored);
+  useEffect(() => {
+    openStoredRef.current = openStored;
+  });
+  const autoOpen = storedOnly ? storedVideo : null;
+  const autoOpenId = autoOpen?.id ?? null;
+  useEffect(() => {
+    if (autoOpen !== null) openStoredRef.current(autoOpen, null);
+    // נפתח פעם אחת לכל עותק; רענון של המרשם אינו פותח אותו מחדש.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenId]);
+
+  const mismatch =
+    gaze.track !== null && frameSize !== null && duration !== null
+      ? sceneGazeMismatch(gaze.track, { ...frameSize, durationSeconds: duration })
+      : null;
+  const gazeVisible = showGaze && gaze.track !== null && mismatch === null && isAssociated(association);
+
+  const toggleGaze = () => {
+    if (!showGaze) gaze.load();
+    setShowGaze((value) => !value);
   };
 
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -390,13 +486,25 @@ export function LocalVideoPlayer({
       )}
     >
       {/* בנגן מוצמד רק הנגן ופקדיו גלויים; כדי להחליף קובץ מבטלים את ההצמדה. */}
-      <div className={cn('flex flex-wrap items-center gap-3', isPinned && 'hidden')}>
+      <div className={cn('flex flex-wrap items-center gap-3', (isPinned || storedOnly) && 'hidden')}>
+        {storedVideo !== null && !fromStorage ? (
+          <Button
+            variant="primary"
+            disabled={storedLoad.busy}
+            icon={<CloudDownload size={16} aria-hidden="true" />}
+            onClick={() => {
+              openStored(storedVideo, null);
+            }}
+          >
+            {storedLoad.busy ? 'פותח את הווידאו…' : 'צפייה בעותק השמור'}
+          </Button>
+        ) : null}
         <label
           htmlFor={inputId}
           className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-xs transition-colors hover:bg-surface-hover has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
         >
           <FilePlay size={16} aria-hidden="true" />
-          {chosen === null ? 'בחירת קובץ וידאו מהמכשיר' : 'החלפת קובץ הווידאו'}
+          {chosen === null || fromStorage ? 'בחירת קובץ וידאו מהמכשיר' : 'החלפת קובץ הווידאו'}
           <input id={inputId} type="file" accept="video/*" className="sr-only" onChange={handleFile} />
         </label>
         {batchVideos.length === 1 && chosen?.origin !== 'batch' ? (
@@ -422,7 +530,17 @@ export function LocalVideoPlayer({
           </Button>
         )}
       </div>
-      {isPinned ? null : (
+      {storedLoad.failure === null ? null : (
+        <p role="alert" className="text-sm text-danger-ink">
+          {SCENE_VIDEO_FAILURE_LABELS[storedLoad.failure]}
+        </p>
+      )}
+      {fromStorage && !isPinned ? (
+        <p className="text-xs leading-relaxed text-ink-2">
+          הווידאו מוזרם מהאחסון הפרטי של המחקר ואינו נשמר במחשב. ההקלטה המקורית נשארת ב-Pupil Cloud.
+        </p>
+      ) : null}
+      {isPinned || storedOnly || fromStorage ? null : (
         <p className="text-xs leading-relaxed text-ink-2">
           הקובץ נפתח בדפדפן זה בלבד. הוא אינו מועלה ואינו נשמר, ושם הקובץ אינו נשמר עם הסיווג.
           במעבר לקטע אחר או ביציאה מהמערכת הווידאו מוסר.
@@ -440,7 +558,7 @@ export function LocalVideoPlayer({
           </p>
           <select
             id={sectionId}
-            value={fromBatch ? chosen.name : ''}
+            value={chosen?.origin === 'batch' ? chosen.name : ''}
             onChange={(event) => {
               const video = batchVideos.find((candidate) => candidate.name === event.target.value);
               choose(video ? { file: video.handle, name: video.name, origin: 'batch' } : null);
@@ -494,7 +612,7 @@ export function LocalVideoPlayer({
                 {ASSOCIATION_LABELS[association === 'none' ? 'unconfirmed' : association]}
               </Badge>
             </div>
-            <div className="overflow-hidden rounded-md bg-navy-950">
+            <div className="relative overflow-hidden rounded-md bg-navy-950">
               <video
                 ref={videoRef}
                 preload="metadata"
@@ -507,6 +625,12 @@ export function LocalVideoPlayer({
                   const value = event.currentTarget.duration;
                   setDuration(Number.isFinite(value) ? value : null);
                   event.currentTarget.playbackRate = speed;
+                  setFrameSize({ widthPx: event.currentTarget.videoWidth, heightPx: event.currentTarget.videoHeight });
+                  const resume = resumeRef.current;
+                  resumeRef.current = null;
+                  if (resume === null) return;
+                  event.currentTarget.currentTime = resume.seconds;
+                  if (resume.play) void event.currentTarget.play().catch(() => undefined);
                 }}
                 onTimeUpdate={(event) => {
                   const player = event.currentTarget;
@@ -526,9 +650,16 @@ export function LocalVideoPlayer({
                   setIsPlaying(false);
                 }}
                 onError={() => {
+                  if (chosen.origin === 'stored' && Date.now() - chosen.issuedAt > URL_RENEWAL_AGE_MS) {
+                    openStored(chosen.video, { seconds: elapsed, play: isPlaying });
+                    return;
+                  }
                   setFileError('unplayable');
                 }}
               />
+              {gazeVisible && gaze.track !== null ? (
+                <SceneGazeLayer track={gaze.track} videoRef={videoRef} isPlaying={isPlaying} elapsed={elapsed} />
+              ) : null}
             </div>
 
             {/* ציר הזמן של הנגן מתקדם משמאל לימין, כמו בכל נגן. */}
@@ -605,6 +736,17 @@ export function LocalVideoPlayer({
                     {isPinned ? 'ביטול ההצמדה' : 'הצמדת הנגן'}
                   </Button>
                 )}
+                {gaze.available ? (
+                  <Button
+                    variant="ghost"
+                    aria-pressed={showGaze}
+                    disabled={!isAssociated(association)}
+                    onClick={toggleGaze}
+                    icon={showGaze ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                  >
+                    {showGaze ? 'הסתרת המבט' : 'הצגת המבט'}
+                  </Button>
+                ) : null}
                 {canFullscreen ? (
                   <Button
                     variant="ghost"
@@ -653,6 +795,21 @@ export function LocalVideoPlayer({
               </p>
             </div>
           </div>
+          {showGaze ? (
+            <div role="status" className={cn('text-xs leading-relaxed text-ink-2', isPinned && 'sr-only')}>
+              {gaze.status === 'loading' ? 'קורא את נתוני המבט…' : null}
+              {gaze.problem === null ? null : (
+                <p className="text-warning-ink">{SCENE_GAZE_PROBLEM_LABELS[gaze.problem]}</p>
+              )}
+              {mismatch === null ? null : <p className="text-warning-ink">{SCENE_GAZE_MISMATCH_LABELS[mismatch]}</p>}
+              {gazeVisible ? (
+                <p>
+                  צלב – נקודת המבט ברגע המוצג; עיגול – הקיבוע שהרגע נמצא בתוכו. כשאין סימון, אין דגימה ברגע זה.
+                  להמחשה בלבד: ההתאמה בין זמן הווידאו לזמן המשקפיים טרם אומתה, ודבר מהמוצג אינו נכנס למדידה.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {fileError === 'unplayable' ? (
             <p role="alert" className="text-sm text-danger-ink">
               הדפדפן אינו מצליח לנגן את הקובץ שנבחר. אפשר לבחור קובץ אחר.
@@ -666,8 +823,14 @@ export function LocalVideoPlayer({
           <div className="space-y-2 text-sm">
             {/* פרטי הקובץ נשארים לקוראי מסך גם בנגן מוצמד; אזהרת המשך נשארת גלויה תמיד. */}
             <p className={cn('text-ink-2', isPinned && 'sr-only')}>
-              קובץ: <LtrText className="break-all whitespace-normal text-ink">{chosen.name}</LtrText>
-              {fromBatch ? ' · נטען מתיקיית הייצוא שנבחרה' : ' · נבחר ידנית'}
+              {chosen.origin === 'stored' ? (
+                'מקור: העותק הפרטי של המחקר'
+              ) : (
+                <>
+                  קובץ: <LtrText className="break-all whitespace-normal text-ink">{chosen.name}</LtrText>
+                  {fromBatch ? ' · נטען מתיקיית הייצוא שנבחרה' : ' · נבחר ידנית'}
+                </>
+              )}
             </p>
             <p className={cn('text-ink-2', isPinned && 'sr-only')}>
               משך הווידאו:{' '}

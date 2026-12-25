@@ -79,7 +79,7 @@ describe('the file centre in the demo', () => {
     await user.click(within(summary).getByRole('button', { name: /^נתוני מעקב גולמיים/ }));
     expect(within(await list()).getAllByRole('button', { name: /גולמי.*פרטי הקובץ/ })).toHaveLength(8);
     // קובצי וידאו אינם נתמכים: אין ערך, ולא אפס.
-    expect(within(summary).getByText('שמירת וידאו אינה נתמכת בשלב זה').closest('div')).toHaveTextContent('אין ערך');
+    expect(within(summary).getByText('עותקים פרטיים מוצגים בפרטי ההקלטה').closest('div')).toHaveTextContent('אין ערך');
   });
 });
 

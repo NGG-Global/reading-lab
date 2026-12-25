@@ -24,3 +24,6 @@ verify_jwt = true
 
 [functions.pupil-enrichment-import]
 verify_jwt = true
+
+[functions.pupil-copy-scene-video]
+verify_jwt = true

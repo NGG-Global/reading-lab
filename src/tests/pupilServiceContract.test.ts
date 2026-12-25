@@ -17,6 +17,8 @@ import { acquisitionUrl } from '../../supabase/functions/_shared/acquisitionEndp
 import { handleEnrichmentImport } from '../../supabase/functions/_shared/enrichmentImport.ts';
 import { ASSET_ISSUES as SERVER_ASSET_ISSUES, handleRecordingAssets, MAX_ASSET_RECORDINGS as SERVER_MAX_ASSETS } from '../../supabase/functions/_shared/recordingAssets.ts';
 import { handleRecordingImport } from '../../supabase/functions/_shared/recordingImport.ts';
+import { handleSceneVideoCopy, SCENE_VIDEO_REASONS } from '../../supabase/functions/_shared/sceneVideoCopy.ts';
+import { SCENE_VIDEO_STORE_REASONS } from '../../supabase/functions/_shared/sceneVideoStore.ts';
 import { handleSyncRecordings } from '../../supabase/functions/_shared/synchronization.ts';
 import {
   FakeUpstream,
@@ -67,6 +69,7 @@ import {
   EMPTY_ONBOARDING_DECISIONS,
   selectAllSafe,
 } from '../services/pupilCloudSync';
+import { COPY_REASONS, readCopyReport } from '../repositories/sceneVideoCopy';
 import { runServerSync } from '../services/recordingSyncRun';
 import { toPupilCloudFailure } from '../repositories';
 import { buildStoredZip } from '../services/zipWriter';
@@ -527,5 +530,28 @@ describe('synchronisation through the functions', () => {
     expect(
       upstream.requests.slice(before).some((entry) => entry.url.includes('pupil-labs')),
     ).toBe(false);
+  });
+});
+
+describe('copying a scene video (Phase 18F)', () => {
+  it('knows every reason the server can answer', () => {
+    const server = [...SCOPE_FAILURE_REASONS, ...ACQUISITION_REASONS, ...SCENE_VIDEO_STORE_REASONS, ...SCENE_VIDEO_REASONS];
+    expect(server.filter((reason) => !COPY_REASONS.some((known) => known === reason))).toEqual([]);
+  });
+
+  it('reads the refusal of the real handler', async () => {
+    const request = functionRequest('pupil-copy-scene-video', {
+      jwt: USERS.researcher.jwt,
+      body: { studyId: STUDY_ID, recordingId: '00000000-0000-4000-8000-0000000000a1' },
+    });
+    const upstream = new FakeUpstream();
+    const response = await handleSceneVideoCopy(request, {
+      env: settingsEnv({}),
+      fetchFn: upstream.fetch,
+      now: () => new Date('2026-12-25T10:00:00Z'),
+      newId: () => '00000000-0000-4000-8000-0000000000a2',
+    });
+    await expect(readCopyReport(response, () => undefined)).rejects.toMatchObject({ reason: 'video_copy_disabled' });
+    expect(upstream.pupilRequests.some((entry) => entry.url.includes('raw-data-export'))).toBe(false);
   });
 });

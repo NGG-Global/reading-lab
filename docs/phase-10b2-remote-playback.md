@@ -10,6 +10,10 @@ locally (section 9, and `data-model.md`, "Scene video from an export folder").
 The Hebrew report for the team is
 [`phase-15-playback-report.md`](phase-15-playback-report.md).
 
+**Phase 18F (25 December 2026)** takes another route and does not change this finding: the server
+makes a private copy of one video, and the application plays the copy
+([`scene-video-storage.md`](scene-video-storage.md)).
+
 Phase 10B.1 plays a scene video that the reviewer selects from their own
 device; no request reaches Pupil Cloud for media. This note records what the
 official sources say about playing the scene video from Pupil Cloud instead,
