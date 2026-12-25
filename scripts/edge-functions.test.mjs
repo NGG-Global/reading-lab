@@ -12,13 +12,14 @@ import {
 
 /**
  * The functions that may name a file, export or enrichment address: the diagnostic
- * (Phase 18A) and the acquisition functions (Phase 18D), both at the project owner's
- * request. Every other function keeps the Phase 15 rule unchanged.
+ * (Phase 18A), the acquisition functions (Phase 18D) and the private copy of a scene
+ * video (Phase 18F), each at the project owner's request. Every other function keeps the Phase 15 rule unchanged.
  */
 const DIAGNOSTIC_FUNCTION = 'pupil-data-diagnostics';
 const ACQUISITION_FUNCTIONS = ['pupil-recording-assets', 'pupil-import-research-data', 'pupil-enrichment-import'];
+const VIDEO_FUNCTION = 'pupil-copy-scene-video';
 const FUNCTIONS_WITHOUT_FILES = EDGE_FUNCTIONS.filter(
-  (name) => name !== DIAGNOSTIC_FUNCTION && !ACQUISITION_FUNCTIONS.includes(name),
+  (name) => ![DIAGNOSTIC_FUNCTION, VIDEO_FUNCTION, ...ACQUISITION_FUNCTIONS].includes(name),
 );
 
 describe('Edge Function dashboard bundles', () => {
@@ -56,7 +57,7 @@ describe('Edge Function dashboard bundles', () => {
     expect(bundle).not.toContain('selectProjectRecordingIds');
   });
 
-  it('exempts exactly the diagnostic and the acquisition functions from the file rule', () => {
+  it('exempts exactly the diagnostic, acquisition and video functions from the file rule', () => {
     expect(FUNCTIONS_WITHOUT_FILES).toEqual([
       'pupil-connection-test',
       'pupil-discover-recordings',
@@ -139,6 +140,29 @@ describe('Edge Function dashboard bundles', () => {
       expect(buildBundle(name)).toContain('checkStorageSwitch(');
     }
     expect(buildBundle('pupil-enrichment-import')).toContain('if (!isEnrichmentAccessEnabled(deps.env))');
+  });
+
+  it('pupil-copy-scene-video: reads one address of Pupil Cloud and writes to the study only', () => {
+    const bundle = buildBundle(VIDEO_FUNCTION);
+    // The one address with a video, and no single file, thumbnail or download link.
+    expect(bundle.match(/raw-data-export[^`]*/g)).toEqual(['raw-data-export?ids=${recordingId.toLowerCase()}']);
+    expect(bundle).not.toMatch(/\b(download_url|transcoded_url|thumbnail_url|upload_url)\b/);
+    expect(bundle).not.toMatch(/\/files\b|\/enrichments\//);
+    expect(bundle.match(/redirect: '[a-z]+'/g)?.every((value) => value === "redirect: 'manual'")).toBe(true);
+    // Two POST requests: the save function and one object. Nothing is replaced or deleted.
+    expect(bundle).not.toMatch(/method: '(PUT|PATCH|DELETE)'/);
+    expect(bundle.match(/method: 'POST'/g)).toHaveLength(2);
+    expect(bundle.match(/\/rest\/v1\/rpc\/[a-z_]+/g)).toEqual(['/rest/v1/rpc/save_study_changes']);
+    expect(bundle.match(/\/storage\/v1\/[a-z]+/g)).toEqual(['/storage/v1/object']);
+    expect(bundle).toContain("'x-upsert': 'false'");
+    expect(bundle).not.toMatch(/service_role/i);
+    // The Pupil Labs token goes to Pupil Cloud, never into a request of the store.
+    const store = readFileSync(join(FUNCTIONS_DIR, '_shared', 'sceneVideoStore.ts'), 'utf8');
+    expect(store).not.toMatch(/api-key|settings\.token/);
+    // Both locks, and real research studies only.
+    expect(bundle).toContain('requireResearchData: true');
+    expect(bundle).toContain("deps.env(VIDEO_COPY_SWITCH_NAME) !== 'true'");
+    expect(bundle).toContain('video_storage_enabled !== true');
   });
 
   it('pupil-connection-test: contains neither discovery nor synchronisation', () => {

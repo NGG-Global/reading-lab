@@ -55,6 +55,7 @@ const TABLES = [
   'research_file_recordings',
   'research_enrichments',
   'research_acquisitions',
+  'scene_videos',
 ];
 
 const allCodeOf = (list) => list.map(({ sql }) => code(sql)).join('\n');
@@ -64,7 +65,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the seventeen migrations in order, in a single transaction', () => {
+  it('contains the eighteen migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -83,6 +84,7 @@ describe('supabase/setup.sql', () => {
       '0015_research_file_storage.sql',
       '0016_research_data_acquisition.sql',
       '0017_observation_exports.sql',
+      '0018_scene_video_copies.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -274,7 +276,7 @@ describe('research file storage (0015)', () => {
   const migration = migrations.find((entry) => entry.name.startsWith('0015_'));
   const sql = code(migration?.sql ?? '');
 
-  it('creates private buckets only, and none for videos', () => {
+  it('creates private buckets only, and none for videos (0018 adds that one)', () => {
     const buckets = [...sql.matchAll(/^\s+\('(study-[a-z-]+)', '\1', (true|false), (\d+),/gm)];
     expect(buckets.map(([, name, isPublic]) => [name, isPublic])).toEqual([
       ['study-stimuli', 'false'],
@@ -282,7 +284,7 @@ describe('research file storage (0015)', () => {
       ['study-eye-tracking', 'false'],
     ]);
     expect(sql).toMatch(/on conflict \(id\) do update set\s+public = false,/);
-    expect(allCodeOf(migrations)).not.toMatch(/video\//);
+    expect(sql).not.toMatch(/video\//);
     expect(allCodeOf(migrations)).not.toMatch(/\bpublic = true\b/);
   });
 
@@ -346,6 +348,43 @@ describe('observation exports (0017)', () => {
     const statements = sql.split(';').map((line) => line.trim()).filter(Boolean);
     expect(statements.map((line) => line.split(/\s+/).slice(0, 2).join(' '))).toEqual(['begin', 'alter table', 'alter table', 'comment on', 'commit']);
     expect(sql).not.toMatch(/\b(grant|revoke|policy|update|delete|insert|function)\b/);
+  });
+});
+
+describe('scene video copies (0018)', () => {
+  const sql = code(migrations.find((entry) => entry.name.startsWith('0018_'))?.sql ?? '');
+
+  it('adds one private bucket for MP4 files and policies that only read and insert', () => {
+    const buckets = [...sql.matchAll(/^\s+\('(study-[a-z-]+)', '\1', (true|false), (\d+), array\[([^\]]+)\]/gm)];
+    expect(buckets.map((match) => match.slice(1))).toEqual([['study-recordings', 'false', '2000000000', "'video/mp4'"]]);
+    const policies = [...sql.matchAll(/create policy (\w+) on storage\.objects\s+for (\w+)/g)].map((match) => match[2]);
+    expect(policies.sort()).toEqual(['insert', 'select']);
+    expect(sql).not.toMatch(/(delete from|update|insert into) storage\.objects/);
+  });
+
+  it('keeps the switch off by default and out of reach of the API', () => {
+    expect(sql).toContain('add column video_storage_enabled boolean not null default false');
+    expect(allCodeOf(migrations)).not.toMatch(/video_storage_enabled\s*(=|:=)\s*true/);
+    const guard = sql.slice(sql.indexOf('function private.guard_study'), sql.indexOf('revoke all on function private.guard_study'));
+    expect(guard.match(/\b(new|old)\.video_storage_enabled/g)).toHaveLength(2);
+  });
+
+  it('keeps no file name, address or label, and no viewer reads the registry', () => {
+    const table = sql.slice(sql.indexOf('create table public.scene_videos'), sql.indexOf('comment on table public.scene_videos'));
+    const columns = [...table.matchAll(/^\s{2}(\w+) (uuid|text|bigint|integer|timestamptz)/gm)].map((match) => match[1]);
+    expect(columns).toContain('crc32');
+    expect(columns.filter((column) => /(^|_)(name|url|uri|folder|note|comment|title|label|code)(_|$)/.test(column))).toEqual([]);
+    expect(sql).toMatch(/scene_videos_select_reader on public\.scene_videos\s+for select to authenticated\s+using \(study_id = any \(\(select private\.research_reader_study_ids/);
+    expect(sql).not.toMatch(/create policy \w+ on public\.scene_videos\s+for (delete|all)/);
+  });
+
+  it('only adds to the save function', () => {
+    const save = (name) => {
+      const text = code(migrations.find((entry) => entry.name.startsWith(name))?.sql ?? '');
+      return text.slice(text.indexOf('function public.save_study_changes'), text.indexOf('comment on function public.save_study_changes')).split('\n');
+    };
+    expect(save('0016_').filter((line) => !save('0018_').includes(line))).toEqual([]);
+    expect(save('0018_').filter((line) => !save('0016_').includes(line)).join('\n')).not.toMatch(/delete from/);
   });
 });
 
