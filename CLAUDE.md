@@ -2047,12 +2047,17 @@ completed. A build of Phase 18C loads
 the study without 0015 and shows storage as not set up; an older build keeps
 working after it. Phase 18D added three Edge Functions,
 an optional secret and migration 0016 (`docs/phase-18d-deployment.md`; acceptance
-checklist `docs/acceptance-phase18d.md`); nothing of it has been deployed or run
-against a live account. A build of Phase 18D loads the study without 0016; an older
+checklist `docs/acceptance-phase18d.md`); the project owner reported on 25 December 2026
+that 0016 was run on the Supabase project. Deployment of the three functions was not reported, and
+no address was reported as tried on a live account. A build of Phase 18D loads the study without 0016; an older
 build cannot read the file registry once a file of a new kind is stored. The current
 `rls-tests.sql` assumes all seventeen migrations. Phase 18E was built on the Phase 18D branch,
-which was not merged; it added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
-checklist `docs/acceptance-phase18e.md`), not run on the Supabase project. A build of Phase 18E
+and added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
+checklist `docs/acceptance-phase18e.md`), which the project owner reported on 25 December 2026 as run
+on the Supabase project. On the project owner's instruction both phases were merged into `main` and
+published on 24 December 2026. The results of the verification queries and of `rls-tests.sql` on the
+project were not reported, and the manual acceptance checklists have not been reported as completed.
+A build of Phase 18E
 loads the study without 0017 and can not record an observation export before it; an older build
 can not load a study once such an export was recorded.
 

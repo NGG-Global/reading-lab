@@ -992,7 +992,9 @@ Full description: [`research-file-storage.md`](research-file-storage.md).
   (`private.guard_study`).
 - One active copy per study, kind and hash; a copy found `invalid` does not block
   storing the content again. A file or export is replaced by one other at most.
-- **Deployment:** not run on the Supabase project. The local tests use a
+- **Deployment:** the project owner reported running 0015 on the Supabase
+  project on 23 December 2026; the results of the verification queries and of
+  the tests there were not reported. The local tests use a
   stand-in for the `storage` schema (`supabase/tests/local/supabase-shim.sql`);
   the behaviour of the live policies is checked by hand
   (`acceptance-phase18c.md`).
@@ -1006,7 +1008,9 @@ Full description: [`research-file-storage.md`](research-file-storage.md).
   outcome consistent. There is no update or delete privilege.
 - The counts are reported by the application. What was stored is proven by
   `research_files`, not by this table.
-- **Deployment:** not run on the Supabase project (`phase-18d-deployment.md`). No preflight
+- **Deployment:** the project owner reported running 0016 on the Supabase project (reported on
+  25 December 2026); the results of the verification query and of the tests there were not
+  reported (`phase-18d-deployment.md`). No preflight
   query: every value that was valid before stays valid.
 
 ## Observation-level export files (migration 0017)
@@ -1018,7 +1022,9 @@ an `Exploratory_*` or `Quality_Control_*` file can not also hold a primary file 
 record an export, the switch and the append-only rule are those of 0012. Fixation rows are not
 stored in PostgreSQL. Tests 2100–2117.
 
-- **Deployment:** not run on the Supabase project (`phase-18e-deployment.md`). No preflight
+- **Deployment:** the project owner reported running 0017 on the Supabase project (reported on
+  25 December 2026); the results of the verification query and of the tests there were not
+  reported (`phase-18e-deployment.md`). No preflight
   query. A frontend older than 18E can not read a study once a new name was recorded.
 
 ## Mapping to the TypeScript model
