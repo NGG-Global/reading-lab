@@ -53,7 +53,8 @@ No code turns either on.
   moment.
 - **A temporary address can not be revoked one by one** (Supabase documentation). Someone who
   copied it can watch that one video until it expires, also after signing out or losing
-  access. This is a deliberate exception to the "no signed URL" rule of Phase 18C, because a
+  access. This is a deliberate exception to the "no signed URL" rule of Phase 18C, approved by the
+  project owner on 25 December 2026, because a
   `<video>` element can not send an authorization header.
 - `media-src` allows `<project>/storage/v1/object/sign/study-recordings/` in a configured
   build, and nothing else was relaxed.

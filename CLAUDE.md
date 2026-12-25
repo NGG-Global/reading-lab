@@ -1168,8 +1168,8 @@ Full description: `docs/authentication.md`. The points below are binding.
 - **Content-Security-Policy.** Built by `utils/contentSecurityPolicy.ts`; the
   configured project origin is added to `connect-src` only. `media-src` is
   `'self' blob:` for the local video player (10B.1), and in a configured build also
-  `<origin>/storage/v1/object/sign/study-recordings/` (Phase 18F; the project owner's
-  confirmation is required before merging); `blob:` is allowed in no other directive. Reference images (Phase 12) are shown as `data:` URLs under
+  `<origin>/storage/v1/object/sign/study-recordings/` (Phase 18F; approved by
+  the project owner on 25 December 2026); `blob:` is allowed in no other directive. Reference images (Phase 12) are shown as `data:` URLs under
   the existing `img-src 'self' data:`. Do not relax any other directive. `validate-dist.mjs`
   enforces this.
 - **Authentication alone grants nothing.** Access requires an active
@@ -2097,8 +2097,8 @@ A build of Phase 18E
 loads the study without 0017 and can not record an observation export before it; an older build
 can not load a study once such an export was recorded. Phase 18F added migration 0018, one Edge Function and one
 optional secret (`docs/phase-18f-deployment.md`; acceptance checklist `docs/acceptance-phase18f.md`), none of
-them run or deployed; it is not merged. It revises two rules (a temporary address, `media-src`) that the project owner must
-confirm before merging. A build of Phase 18F loads the study without 0018.
+them reported as run or deployed. It revises two rules (a temporary address, `media-src`); on 25 December 2026 the
+project owner approved both and instructed merging Phase 18F into `main`. Both switches stay off. A build of Phase 18F loads the study without 0018.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
