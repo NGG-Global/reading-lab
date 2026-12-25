@@ -1889,8 +1889,8 @@ These points were decided provisionally and should be confirmed:
     the default; whether researchers, and not only administrators, should export
     exploratory files; whether an approved export may leave out participants or
     recordings; whether JASP keeps 19-digit integers; and the 500,000 limit on a tablet.
-44. **Private scene videos (Phase 18F).** Whether the ethics approval and parental consent cover a
-    second copy; who may watch; how long a copy is kept and what happens after a withdrawal; the
+44. **Private scene videos (Phase 18F).** The lab's approval of a second copy was reported on
+    25 December 2026, without its terms. Still open: who may watch; how long a copy is kept and what happens after a withdrawal; the
     Supabase plan; the 30-minute address that can not be revoked; the video's first frame as time zero
     of the gaze data (not verified), and the tolerances of 500 ms and 25 ms (provisional).
 

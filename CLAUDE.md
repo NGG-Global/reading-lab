@@ -2098,7 +2098,8 @@ loads the study without 0017 and can not record an observation export before it;
 can not load a study once such an export was recorded. Phase 18F added migration 0018, one Edge Function and one
 optional secret (`docs/phase-18f-deployment.md`; acceptance checklist `docs/acceptance-phase18f.md`), none of
 them reported as run or deployed. It revises two rules (a temporary address, `media-src`); on 25 December 2026 the
-project owner approved both and instructed merging Phase 18F into `main`. Both switches stay off. A build of Phase 18F loads the study without 0018.
+project owner approved both and instructed merging Phase 18F into `main`, and reported that the lab gave its approval (its terms were
+not reported). Both switches stay off until the team turns them on. A build of Phase 18F loads the study without 0018.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
