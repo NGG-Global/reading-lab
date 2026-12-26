@@ -91,7 +91,10 @@ their hash check (`services/sceneGaze.ts`).
 
 ## To decide before real use
 
-1. Whether the ethics approval and parental consent cover a second copy of the video.
-2. Who may watch, how long a copy is kept, and what happens when a family withdraws.
+1. Whether the ethics approval and parental consent cover a second copy of the video. On
+   25 December 2026 the project owner reported that the lab gave its approval; the repository holds
+   no copy of it.
+2. Who may watch, how long a copy is kept, and what happens when a family withdraws (not reported
+   yet).
 3. Which Supabase plan, after measuring the size and length of one recording. No subscription
    is upgraded by the application.

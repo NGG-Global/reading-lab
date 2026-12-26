@@ -2084,7 +2084,8 @@ the study without 0015 and shows storage as not set up; an older build keeps
 working after it. Phase 18D added three Edge Functions,
 an optional secret and migration 0016 (`docs/phase-18d-deployment.md`; acceptance
 checklist `docs/acceptance-phase18d.md`); the project owner reported on 25 December 2026
-that 0016 was run on the Supabase project. Deployment of the three functions was not reported, and
+that 0016 was run on the Supabase project. On 26 December 2026 they reported
+that the three functions were deployed; the acceptance results were not reported, and
 no address was reported as tried on a live account. A build of Phase 18D loads the study without 0016; an older
 build cannot read the file registry once a file of a new kind is stored. The current
 `rls-tests.sql` assumes all eighteen migrations. Phase 18E was built on the Phase 18D branch,
@@ -2096,9 +2097,12 @@ project were not reported, and the manual acceptance checklists have not been re
 A build of Phase 18E
 loads the study without 0017 and can not record an observation export before it; an older build
 can not load a study once such an export was recorded. Phase 18F added migration 0018, one Edge Function and one
-optional secret (`docs/phase-18f-deployment.md`; acceptance checklist `docs/acceptance-phase18f.md`), none of
-them reported as run or deployed. It revises two rules (a temporary address, `media-src`); on 25 December 2026 the
-project owner approved both and instructed merging Phase 18F into `main`. Both switches stay off. A build of Phase 18F loads the study without 0018.
+optional secret (`docs/phase-18f-deployment.md`; acceptance checklist `docs/acceptance-phase18f.md`), of
+which the project owner reported on 26 December 2026 that 0018 was run on the Supabase project (verification results not
+reported); deployment of the function was not reported. The project owner decided to stay on the Free Supabase plan, whose limits
+(50 MB per file, 1 GB in total) probably do not fit scene videos, so video copying stays unused. It revises two rules (a temporary address, `media-src`); on 25 December 2026 the
+project owner approved both and instructed merging Phase 18F into `main`, and reported that the lab gave its approval (its terms were
+not reported). Both switches stay off until the team turns them on. A build of Phase 18F loads the study without 0018.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
