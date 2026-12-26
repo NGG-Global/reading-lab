@@ -18,8 +18,10 @@ import {
 const DIAGNOSTIC_FUNCTION = 'pupil-data-diagnostics';
 const ACQUISITION_FUNCTIONS = ['pupil-recording-assets', 'pupil-import-research-data', 'pupil-enrichment-import'];
 const VIDEO_FUNCTION = 'pupil-copy-scene-video';
+/** Watching without a copy (Phase 19B), also at the project owner's request. */
+const VIEW_FUNCTION = 'pupil-view-recording';
 const FUNCTIONS_WITHOUT_FILES = EDGE_FUNCTIONS.filter(
-  (name) => ![DIAGNOSTIC_FUNCTION, VIDEO_FUNCTION, ...ACQUISITION_FUNCTIONS].includes(name),
+  (name) => ![DIAGNOSTIC_FUNCTION, VIDEO_FUNCTION, VIEW_FUNCTION, ...ACQUISITION_FUNCTIONS].includes(name),
 );
 
 describe('Edge Function dashboard bundles', () => {
@@ -163,6 +165,19 @@ describe('Edge Function dashboard bundles', () => {
     expect(bundle).toContain('requireResearchData: true');
     expect(bundle).toContain("deps.env(VIDEO_COPY_SWITCH_NAME) !== 'true'");
     expect(bundle).toContain('video_storage_enabled !== true');
+  });
+
+  it('pupil-view-recording: passes on one address of Pupil Cloud and writes nowhere', () => {
+    const bundle = buildBundle(VIEW_FUNCTION);
+    expect(bundle.match(/raw-data-export[^`]*/g)).toEqual(['raw-data-export?ids=${recordingId.toLowerCase()}']);
+    expect(bundle.match(/method: '[A-Z]+'/g)?.every((value) => value === "method: 'GET'")).toBe(true);
+    expect(bundle.match(/redirect: '[a-z]+'/g)?.every((value) => value === "redirect: 'manual'")).toBe(true);
+    expect(bundle).not.toMatch(/save_study_changes|postJson\(|\/storage\/v1|service_role/i);
+    expect(bundle).not.toMatch(/\b(download_url|transcoded_url|thumbnail_url|upload_url)\b/);
+    expect(bundle).not.toMatch(/\/files\b|\/enrichments\//);
+    expect(bundle).not.toMatch(/get\('location'\)/i);
+    expect(bundle).toContain('requireResearchData: true');
+    expect(bundle).toContain("deps.env(VIDEO_VIEW_SWITCH_NAME) !== 'true'");
   });
 
   it('pupil-connection-test: contains neither discovery nor synchronisation', () => {

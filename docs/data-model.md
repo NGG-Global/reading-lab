@@ -1912,6 +1912,10 @@ These points were decided provisionally and should be confirmed:
     (copyright); whether originals are needed when the space is short; whether viewers should see
     the books; who may download a book; how long archived packages are kept; and the limits of 200 MB in
     memory, 512 MB per book and four archives (provisional).
+46. **Watching without a copy (Phase 19B).** Whether the first frame is time zero, the real size and
+    preparation time of an export, who may watch, and whether mapping gaze to the book should also be
+    possible without a Pupil Cloud enrichment. That would be a second mapping engine, which the current
+    rules exclude: it needs an explicit decision and a comparison with Pupil Cloud's mapping.
 
 ## מילון נתונים
 

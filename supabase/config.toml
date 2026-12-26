@@ -27,3 +27,6 @@ verify_jwt = true
 
 [functions.pupil-copy-scene-video]
 verify_jwt = true
+
+[functions.pupil-view-recording]
+verify_jwt = true

@@ -8,6 +8,7 @@ import {
   type EdgeFunctionInvoker,
 } from './EdgeFunctionPupilCloudGateway';
 import type { EdgeFunctionResponse } from './pupilConnectionResponse';
+import { createRecordingViewer } from './recordingView';
 import { createSceneVideoCopier } from './sceneVideoCopy';
 import { SupabaseAuthRepository } from './SupabaseAuthRepository';
 import { createObjectUploader } from './storageUpload';
@@ -99,6 +100,11 @@ export function createSupabaseServices(config: SupabaseConfig): DatabaseServices
         createObjectUploader(config, getAccessToken),
       ),
     createSceneVideoGateway: (scope) =>
-      new SupabaseSceneVideoGateway(client, scope, createSceneVideoCopier(config, getAccessToken)),
+      new SupabaseSceneVideoGateway(
+        client,
+        scope,
+        createSceneVideoCopier(config, getAccessToken),
+        createRecordingViewer(config, getAccessToken),
+      ),
   };
 }

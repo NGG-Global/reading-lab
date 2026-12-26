@@ -48,6 +48,17 @@ const AOI_METRICS_HEADERS = [
   'time to first fixation [ms]',
   'total fixation duration [ms]',
 ];
+const GAZE_HEADERS = [
+  'section id',
+  'recording id',
+  'timestamp [ns]',
+  'gaze detected in reference image',
+  'gaze position in reference image x [px]',
+  'gaze position in reference image y [px]',
+  'fixation id',
+];
+/** דגימה סינתטית כל 20 ms. */
+const GAZE_STEP_MS = 20;
 /** משוער: המבנה אינו מתועד. */
 const SECTIONS_HEADERS = ['section id', 'recording id', 'section start time [ns]', 'section end time [ns]'];
 
@@ -96,7 +107,7 @@ function entryOf(path: string, bytes: Uint8Array): PupilSourceEntry {
 
 /**
  * תיקיות העשרה סינתטיות: אחת לכל מהדורה (ספר ושפת הדפסה) של הקלטות ההדגמה, עם
- * `fixations.csv`, `aoi_fixations.csv`, `aoi_metrics.csv`, `sections.csv`, ותמונת הייחוס
+ * `fixations.csv`, `gaze.csv`, `aoi_fixations.csv`, `aoi_metrics.csv`, `sections.csv`, ותמונת הייחוס
  * של הכפולה הראשונה (תמונה סינתטית מספריית ההדגמה, לבדיקת ההתאמה לפי גיבוב).
  */
 export function buildDemoPupilExport(
@@ -123,6 +134,7 @@ export function buildDemoPupilExport(
     // קוד המהדורה חוזר בין ספרים, ולכן שם התיקייה כולל גם את הסיפור.
     const folder = `demo_reference_image_mapper_${edition.storyId ?? 'story'}_${edition.editionCode}`;
     const fixations: CsvCell[][] = [];
+    const gaze: CsvCell[][] = [];
     const aoi: CsvCell[][] = [];
     const sections: CsvCell[][] = [];
     const metrics = new Map<string, { recording: string; label: (typeof LABELS)[keyof typeof LABELS]; ms: number; count: number }>();
@@ -157,6 +169,20 @@ export function buildDemoPupilExport(
           onImage ? 'True' : 'False',
           ...coordinates,
         ]);
+        // תנועה קטנה סביב הקיבוע, כדי שנקודת המבט תיבדל ממנו על המסך.
+        for (let ms = 0; ms < Number(duration); ms += GAZE_STEP_MS) {
+          const [x = '', y = ''] = coordinates;
+          const drift = ((ms / GAZE_STEP_MS) % 3) - 1;
+          gaze.push([
+            sectionId,
+            recording,
+            (start + BigInt(ms) * MS).toString(),
+            onImage ? 'True' : 'False',
+            x === '' ? '' : String(Number(x) + drift),
+            y === '' ? '' : String(Number(y) + drift / 2),
+            fixationId,
+          ]);
+        }
         const inAoi = (label: (typeof LABELS)[keyof typeof LABELS]) => {
           aoi.push([label.id, label.name, sectionId, recording, fixationId, Number(duration)]);
           addMetric(recording, label, Number(duration));
@@ -187,6 +213,7 @@ export function buildDemoPupilExport(
 
     entries.push(
       entryOf(`${folder}/fixations.csv`, encoder.encode(toCsv(FIXATION_HEADERS, fixations))),
+      entryOf(`${folder}/gaze.csv`, encoder.encode(toCsv(GAZE_HEADERS, gaze))),
       ...(withAoi
         ? [
             entryOf(`${folder}/aoi_fixations.csv`, encoder.encode(toCsv(AOI_FIXATION_HEADERS, aoi))),

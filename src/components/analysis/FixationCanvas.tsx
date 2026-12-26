@@ -42,6 +42,8 @@ interface FixationCanvasProps {
   onSelect: (key: string | null) => void;
   /** שכבה בקואורדינטות התמונה, מתחת לאזורים ולקיבועים (מפת חום). */
   overlayUrl?: string | null;
+  /** דגימת המבט ברגע המוצג, בפיקסלים של התמונה (שלב 19B). */
+  gazePoint?: ScreenPoint | null;
   /** שם כל אזור על התמונה. */
   regionLabels?: boolean;
 }
@@ -74,6 +76,7 @@ export function FixationCanvas({
   onSelect,
   overlayUrl = null,
   regionLabels = false,
+  gazePoint = null,
 }: FixationCanvasProps) {
   const instructionsId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -237,6 +240,7 @@ export function FixationCanvas({
 
   const { scale, offsetX, offsetY } = transform;
   const screenPoints = points.map((point) => ({ point, at: imageToScreen(transform, point) }));
+  const gazeAt = gazePoint === null ? null : imageToScreen(transform, gazePoint);
   const paths = showPath ? scanpathSegments(points) : [];
   // העיגולים הגדולים מצוירים ראשונים, כדי שקטנים לא ייעלמו מתחתיהם; הנבחר – אחרון.
   const drawn = [...screenPoints].sort((a, b) => {
@@ -408,6 +412,13 @@ export function FixationCanvas({
             </g>
           );
         })}
+        {gazeAt === null ? null : (
+          <g data-gaze-point fill="none">
+            <circle cx={gazeAt.x} cy={gazeAt.y} r={10} stroke="var(--dt-surface)" strokeWidth={5} />
+            <circle cx={gazeAt.x} cy={gazeAt.y} r={10} stroke="var(--dt-ink)" strokeWidth={2.5} />
+            <circle cx={gazeAt.x} cy={gazeAt.y} r={2} fill="var(--dt-ink)" />
+          </g>
+        )}
       </svg>
       <div
         dir="rtl"

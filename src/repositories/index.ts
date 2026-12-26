@@ -69,7 +69,15 @@ export {
   type ResearchFileGateway,
   type TransferOptions,
 } from './ResearchFileGateway';
-export { SceneVideoError, toSceneVideoFailure, type CopyOptions, type SceneVideoGateway } from './SceneVideoGateway';
+export {
+  SceneVideoError,
+  toSceneVideoFailure,
+  type CopyOptions,
+  type RecordingView,
+  type SceneVideoGateway,
+  type ViewDataKind,
+  type ViewOptions,
+} from './SceneVideoGateway';
 export { isLocalRepository } from './StudyRepository';
 export type {
   LocalStudyRepository,

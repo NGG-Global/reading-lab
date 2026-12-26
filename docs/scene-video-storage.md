@@ -1,3 +1,50 @@
+# Watching scene videos in the application
+
+Two independent routes. **Watching without a copy (Phase 19B)** needs no storage and fits the Free
+plan. **Private copies (Phase 18F)** keep a video in Supabase Storage and stay unused.
+
+## Watching without a copy (Phase 19B)
+
+```
+Pupil Cloud ──GET──► pupil-view-recording ──the same bytes──► browser memory
+                     scope checks, nothing kept               video, gaze.csv, fixations.csv,
+                                                              world_timestamps.csv, info.json
+```
+
+- One recording per explicit, confirmed action of a researcher or administrator. The server checks
+  the user, the study, the project, that the recording is registered and not archived, and that the
+  child has not withdrawn, then relays one documented export (`recordings:raw-data-export?ids=…`).
+  `GET` only, no redirect, at most 1 GB and 140 seconds.
+- Off until the Edge Function secret `PUPIL_VIDEO_VIEW_ENABLED` is exactly `true`. It does not depend
+  on `studies.video_storage_enabled`, `PUPIL_VIDEO_COPY_ENABLED` or migration 0018.
+- The browser reads the ZIP while it arrives (`repositories/recordingView.ts`). Nothing is shown before
+  the whole archive was read and is intact: one `info.json` with the identifier of the recording, one
+  scene video in the same folder, matching CRC-32 values. Eye video and every other file are skipped.
+- The view stays in memory for the visit (`RecordingViewsProvider`, about 1.5 GB in all, the oldest
+  dropped first), so the drawer, the classification queue and the explorer share it without another
+  transfer. It is gone on closing, sign-out, study switch and reload. Nothing is written to storage,
+  the database or the browser's storage. No Content-Security-Policy change was needed (`blob:`).
+- The gaze and fixations over the video come from the same export and need **no enrichment**. The rules
+  of the gaze layer below apply.
+- Every viewing sends the whole export again and counts towards the egress quota of the Supabase
+  project: 5 GB a month on Free (Supabase documentation, 26 December 2026). The wall clock on Free is
+  150 seconds. **The size of a real recording and the time Pupil Cloud needs to prepare it were not
+  measured**; a long recording may not fit.
+
+### Next to the book
+
+The tab "וידאו וספר" (`#/eye-tracking`) shows the video beside the reference image, with the fixation of
+the moment, the few before it and, on request, the gaze sample (`services/spreadReplay.ts`).
+
+- Positions on the book image are only those Pupil Cloud mapped to the reference image, in an opened
+  export with verified coordinates. Scene-camera positions are never converted to the book image.
+- The two clocks are joined through `world_timestamps.csv`, assuming the first frame is time zero
+  (**unverified**). Without that file, without a video whose association is verified or confirmed, or when
+  the lengths differ by more than 500 ms, the book runs on a clock of its own.
+- The image shown is the one the last fixation was mapped to; a moment mapped in two exports is marked and
+  the reader may choose. This marks no spread and saves nothing. A moment without a mapped fixation is
+  stated as such, never as looking away. Gaze samples farther than 25 ms are not shown.
+
 # Private copies of scene videos (Phase 18F)
 
 The team wants to watch a recording, with its gaze and fixations, in the application and

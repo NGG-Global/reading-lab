@@ -4,6 +4,8 @@ import type { FixationColumnId, RecordingStarts } from '../services/fixationColu
 import type { FixationFilters, FixationSort } from '../services/fixationQuery';
 import type { RawReadFailure, RawSamples } from '../services/rawEyeTracking';
 
+export type ExplorerTab = 'fixations' | 'replay' | 'raw' | 'regions' | 'quality' | 'export';
+
 /** קריאה של קובץ גולמי: בתהליך, נכשלה, או אין. `share` – החלק שנקרא, 0 עד 1. */
 export type RawLoadState =
   | { status: 'idle' }
@@ -15,6 +17,11 @@ export type RawLoadState =
  * בהחלפת מחקר ובטעינה מחדש. דבר ממנו אינו מופיע בכתובת ואינו נשמר בדפדפן.
  */
 export interface EyeTrackingValue {
+  tab: ExplorerTab;
+  setTab: (tab: ExplorerTab) => void;
+  /** ההקלטה שבלשונית "וידאו וספר". `null` – הראשונה שיש בה קיבועים עם מיקום מאומת. */
+  replayRecordingId: string | null;
+  setReplayRecordingId: (recordingId: string) => void;
   filters: FixationFilters;
   setFilters: (filters: FixationFilters) => void;
   sort: FixationSort | null;

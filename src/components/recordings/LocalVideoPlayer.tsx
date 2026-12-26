@@ -18,10 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { useRecordingViews } from '../../hooks/useRecordingViews';
 import { useSceneGaze } from '../../hooks/useSceneGaze';
 import { useSceneVideos } from '../../hooks/useSceneVideos';
 import type { Recording, SceneVideo, SceneVideoFailure } from '../../models';
-import { toSceneVideoFailure } from '../../repositories';
+import { toSceneVideoFailure, type RecordingView } from '../../repositories';
 import { sceneGazeMismatch } from '../../services/sceneGaze';
 import { VIDEO_DURATION_TOLERANCE_SECONDS, type SceneVideoMatch } from '../../services/sceneVideoBatch';
 import { cn } from '../../utils/cn';
@@ -102,7 +103,23 @@ type ChosenVideo =
       video: SceneVideo;
       url: string;
       issuedAt: number;
+    }
+  | {
+      /** ההקלטה כפי שנפתחה מ-Pupil Cloud, בזיכרון בלבד (שלב 19B). */
+      origin: 'cloud';
+      file: Blob;
+      view: RecordingView;
     };
+
+/** המצב של הנגן ברגע זה, למי שמציג נתונים לצדו. */
+export interface PlayerClock {
+  seconds: number;
+  isPlaying: boolean;
+  /** `null` – אורך הווידאו טרם ידוע. */
+  duration: number | null;
+  /** הזמן המדויק בזמן ניגון, בין עדכון לעדכון. */
+  read: () => number;
+}
 
 /** כתובת שהונפקה לפני פחות מכך ואינה מתנגנת היא תקלה, ולא כתובת שפגה. */
 const URL_RENEWAL_AGE_MS = 60_000;
@@ -115,8 +132,10 @@ interface LocalVideoPlayerProps {
   batchMatch?: SceneVideoMatch<File> | null;
   /** נבחרה תיקייה ואין בה וידאו לקטע זה. */
   batchHint?: BatchHint | null;
-  /** צפייה בעותק הפרטי בלבד: בלי בחירת קובץ, והעותק נטען מיד. */
-  storedOnly?: boolean;
+  /** מקור אחד בלבד, בלי בחירת קובץ: העותק הפרטי, או ההקלטה שנפתחה מ-Pupil Cloud. */
+  only?: 'stored' | 'cloud';
+  /** שעון הנגן. `null` – אין וידאו ששיוכו להקלטה אושר או אומת. */
+  onClockChange?: (clock: PlayerClock | null) => void;
   onAssociationChange?: (association: VideoAssociation, recordingId: string) => void;
   /**
    * זמן הנגן בשניות כשהווידאו מושהה, לקליטה בתצפית ובציר הכפולות. `null` – אין וידאו,
@@ -137,7 +156,8 @@ function stopAtRangeEnd(player: HTMLVideoElement, stopAtRef: { current: number |
   return true;
 }
 
-function initialChoice(match: SceneVideoMatch<File> | null | undefined): ChosenVideo | null {
+function initialChoice(match: SceneVideoMatch<File> | null | undefined, view: RecordingView | null): ChosenVideo | null {
+  if (view !== null) return { origin: 'cloud', file: view.video, view };
   const only = match?.videos.length === 1 ? match.videos[0] : undefined;
   return only ? { file: only.handle, name: only.name, origin: 'batch' } : null;
 }
@@ -165,7 +185,8 @@ export function LocalVideoPlayer({
   recordingLabel,
   batchMatch = null,
   batchHint = null,
-  storedOnly = false,
+  only,
+  onClockChange,
   onAssociationChange,
   onPausedTimeChange,
   onControllerChange,
@@ -177,7 +198,10 @@ export function LocalVideoPlayer({
   const shortcutsId = useId();
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const [chosen, setChosen] = useState<ChosenVideo | null>(() => initialChoice(batchMatch));
+  const recordingId = recording.id;
+  const { viewOf } = useRecordingViews();
+  const cloudView = only === 'stored' ? null : viewOf(recordingId);
+  const [chosen, setChosen] = useState<ChosenVideo | null>(() => (only === 'stored' ? null : initialChoice(batchMatch, cloudView)));
   const [fileError, setFileError] = useState<'not_video' | 'unplayable' | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -190,7 +214,6 @@ export function LocalVideoPlayer({
   const canFullscreen = fullscreenAvailable();
   // סוף ההפעלה החוזרת של מקטע, בשניות. כל פעולה ידנית בנגן מבטלת אותו.
   const stopAtRef = useRef<number | null>(null);
-  const recordingId = recording.id;
   const { videoOf, playbackUrl, enabled: storageEnabled } = useSceneVideos();
   const ownCopy = videoOf(recordingId);
   const storedVideo = storageEnabled && ownCopy?.status === 'stored' ? ownCopy : null;
@@ -204,8 +227,15 @@ export function LocalVideoPlayer({
       mountedRef.current = false;
     };
   }, []);
-  const gaze = useSceneGaze(recording);
-  const [showGaze, setShowGaze] = useState(false);
+  const gaze = useSceneGaze(recording, chosen?.origin === 'cloud' ? chosen.view : null);
+  // בהקלטה שנפתחה מ-Pupil Cloud המבט הגיע עם הווידאו, ולכן הוא מוצג מיד.
+  const [showGaze, setShowGaze] = useState(chosen?.origin === 'cloud' && gaze.available);
+  const loadGaze = gaze.load;
+  const showsAtOnce = useRef(showGaze);
+  useEffect(() => {
+    if (showsAtOnce.current) loadGaze();
+    showsAtOnce.current = false;
+  }, [loadGaze]);
   const [frameSize, setFrameSize] = useState<{ widthPx: number; heightPx: number } | null>(null);
 
   // timeupdate מגיע בערך כל רבע שנייה; בזמן ניגון סוף המקטע נבדק בכל פריים, כדי שההפעלה
@@ -265,12 +295,16 @@ export function LocalVideoPlayer({
   const durationMismatch = durationGap !== null && durationGap > VIDEO_DURATION_TOLERANCE_SECONDS;
   const fromBatch = chosen?.origin === 'batch';
   const fromStorage = chosen?.origin === 'stored';
-  const infoMismatch = fromBatch && batchMatch?.durationMismatch === true;
+  const fromCloud = chosen?.origin === 'cloud';
+  const infoDuration = fromCloud ? chosen.view.infoDurationSeconds : null;
+  const infoMismatch =
+    (fromBatch && batchMatch?.durationMismatch === true) ||
+    (infoDuration !== null && recorded !== null && Math.abs(infoDuration - recorded) > VIDEO_DURATION_TOLERANCE_SECONDS);
 
   const association: VideoAssociation =
     chosen === null
       ? 'none'
-      : (fromBatch || fromStorage) && !infoMismatch && !durationMismatch
+      : (fromBatch || fromStorage || fromCloud) && !infoMismatch && !durationMismatch
         ? 'verified'
         : confirmed
           ? 'confirmed'
@@ -323,6 +357,18 @@ export function LocalVideoPlayer({
     [onControllerChange, recordingId],
   );
 
+  useEffect(() => {
+    onClockChange?.(
+      controllable ? { seconds: elapsed, isPlaying, duration, read: () => videoRef.current?.currentTime ?? elapsed } : null,
+    );
+  }, [controllable, duration, elapsed, isPlaying, onClockChange]);
+  useEffect(
+    () => () => {
+      onClockChange?.(null);
+    },
+    [onClockChange],
+  );
+
   const resetPlayback = () => {
     stopAtRef.current = null;
     setDuration(null);
@@ -363,7 +409,7 @@ export function LocalVideoPlayer({
   useEffect(() => {
     openStoredRef.current = openStored;
   });
-  const autoOpen = storedOnly ? storedVideo : null;
+  const autoOpen = only === 'stored' ? storedVideo : null;
   const autoOpenId = autoOpen?.id ?? null;
   useEffect(() => {
     if (autoOpen !== null) openStoredRef.current(autoOpen, null);
@@ -486,7 +532,7 @@ export function LocalVideoPlayer({
       )}
     >
       {/* בנגן מוצמד רק הנגן ופקדיו גלויים; כדי להחליף קובץ מבטלים את ההצמדה. */}
-      <div className={cn('flex flex-wrap items-center gap-3', (isPinned || storedOnly) && 'hidden')}>
+      <div className={cn('flex flex-wrap items-center gap-3', (isPinned || only !== undefined) && 'hidden')}>
         {storedVideo !== null && !fromStorage ? (
           <Button
             variant="primary"
@@ -504,14 +550,24 @@ export function LocalVideoPlayer({
           className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-xs transition-colors hover:bg-surface-hover has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
         >
           <FilePlay size={16} aria-hidden="true" />
-          {chosen === null || fromStorage ? 'בחירת קובץ וידאו מהמכשיר' : 'החלפת קובץ הווידאו'}
+          {chosen === null || fromStorage || fromCloud ? 'בחירת קובץ וידאו מהמכשיר' : 'החלפת קובץ הווידאו'}
           <input id={inputId} type="file" accept="video/*" className="sr-only" onChange={handleFile} />
         </label>
+        {cloudView !== null && !fromCloud ? (
+          <Button
+            icon={<CloudDownload size={16} aria-hidden="true" />}
+            onClick={() => {
+              choose(initialChoice(null, cloudView));
+            }}
+          >
+            חזרה לווידאו מ-Pupil Cloud
+          </Button>
+        ) : null}
         {batchVideos.length === 1 && chosen?.origin !== 'batch' ? (
           <Button
             icon={<FolderCheck size={16} aria-hidden="true" />}
             onClick={() => {
-              choose(initialChoice(batchMatch));
+              choose(initialChoice(batchMatch, null));
             }}
           >
             טעינת הווידאו מתיקיית הייצוא
@@ -540,7 +596,13 @@ export function LocalVideoPlayer({
           הווידאו מוזרם מהאחסון הפרטי של המחקר ואינו נשמר במחשב. ההקלטה המקורית נשארת ב-Pupil Cloud.
         </p>
       ) : null}
-      {isPinned || storedOnly || fromStorage ? null : (
+      {fromCloud && !isPinned ? (
+        <p className="text-xs leading-relaxed text-ink-2">
+          הווידאו הועבר מ-Pupil Cloud לצפייה בביקור זה בלבד. לא נשמר ממנו עותק במערכת, והוא מוסר ביציאה או
+          בטעינה מחדש.
+        </p>
+      ) : null}
+      {isPinned || only !== undefined || fromStorage || fromCloud ? null : (
         <p className="text-xs leading-relaxed text-ink-2">
           הקובץ נפתח בדפדפן זה בלבד. הוא אינו מועלה ואינו נשמר, ושם הקובץ אינו נשמר עם הסיווג.
           במעבר לקטע אחר או ביציאה מהמערכת הווידאו מוסר.
@@ -812,7 +874,9 @@ export function LocalVideoPlayer({
           ) : null}
           {fileError === 'unplayable' ? (
             <p role="alert" className="text-sm text-danger-ink">
-              הדפדפן אינו מצליח לנגן את הקובץ שנבחר. אפשר לבחור קובץ אחר.
+              {fromCloud
+                ? 'הדפדפן אינו מצליח לנגן את הווידאו של ההקלטה.'
+                : 'הדפדפן אינו מצליח לנגן את הקובץ שנבחר. אפשר לבחור קובץ אחר.'}
             </p>
           ) : null}
           <p className={cn('text-xs leading-relaxed text-ink-3', isPinned && 'sr-only')}>
@@ -825,6 +889,8 @@ export function LocalVideoPlayer({
             <p className={cn('text-ink-2', isPinned && 'sr-only')}>
               {chosen.origin === 'stored' ? (
                 'מקור: העותק הפרטי של המחקר'
+              ) : chosen.origin === 'cloud' ? (
+                'מקור: Pupil Cloud, בלי עותק שמור'
               ) : (
                 <>
                   קובץ: <LtrText className="break-all whitespace-normal text-ink">{chosen.name}</LtrText>

@@ -15,6 +15,7 @@ import { ObservationInspectionDialog } from './ObservationInspectionDialog';
 import { QualityTab } from './QualityTab';
 import { ReconciliationNotice } from './ReconciliationNotice';
 import { RegionsTab } from './RegionsTab';
+import { ReplayTab } from './ReplayTab';
 
 /** הלשוניות שנשענות על התצפיות הממופות. כולן מציגות את אותו מערך ואת אותו ניתוח. */
 export function ObservationTabs({ dataset, tab, onTabChange }: { dataset: StudyDataset; tab: ExplorerTab; onTabChange: (tab: ExplorerTab) => void }) {
@@ -57,6 +58,8 @@ export function ObservationTabs({ dataset, tab, onTabChange }: { dataset: StudyD
         />
       ) : tab === 'fixations' ? (
         <FixationsTab total={observations.length} rows={rows} options={options} stories={dataset.stories} isStale={appliedFilters !== filters || appliedSort !== sort} onOpen={setOpenKey} />
+      ) : tab === 'replay' ? (
+        <ReplayTab dataset={dataset} reports={analysis.pupilGroups} observations={observations} />
       ) : tab === 'regions' ? (
         <RegionsTab dataset={dataset} reports={analysis.pupilGroups} observations={observations} rows={filtered} onOpen={setOpenKey} />
       ) : tab === 'quality' ? (

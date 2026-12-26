@@ -104,6 +104,9 @@ children with Pupil Labs eye tracking.
   fixation map, scanpath and heatmap, quality counts, and controlled CSV exports at fixation
   level. No statistical tests. See
   [`docs/phase-18e-deployment.md`](./docs/phase-18e-deployment.md) (Hebrew).
+- Watching recordings from Pupil Cloud without storing them, with gaze and fixations over the video and,
+  for mapped exports, next to the book image (Phase 19B; off by default, see
+  [`docs/scene-video-storage.md`](docs/scene-video-storage.md)).
 - Persistent book library (Phase 19A, `#/stimuli`): a book is uploaded once to the study's private
   storage and opens on any device without selecting files; approved AOIs stay with their image
   revision, and the original ZIP can be downloaded unchanged. Built on synthetic books only. See

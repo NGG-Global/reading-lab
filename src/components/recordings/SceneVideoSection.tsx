@@ -1,5 +1,9 @@
-import { CircleAlert, CloudUpload, Play, X } from 'lucide-react';
+import { BookOpen, CircleAlert, CloudUpload, Play, X } from 'lucide-react';
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useCanSeeRawFiles } from '../../hooks/useCanSeeRawFiles';
+import { useEyeTracking } from '../../hooks/useEyeTracking';
+import { useRecordingViews } from '../../hooks/useRecordingViews';
 import { useSceneVideos } from '../../hooks/useSceneVideos';
 import { useCapabilities } from '../../hooks/useWorkspace';
 import type { Recording, SceneVideoFailure } from '../../models';
@@ -9,6 +13,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
+import { CloudVideoControl } from './CloudVideoControl';
 import { LocalVideoPlayer } from './LocalVideoPlayer';
 
 const STATUS_TEXTS = {
@@ -20,10 +25,74 @@ const STATUS_TEXTS = {
 } as const;
 
 /**
- * עותק פרטי של וידאו הסצנה (שלב 18F): השרת מעתיק אותו מ-Pupil Cloud לאחסון הפרטי של
- * המחקר, בלי שהווידאו יעבור במחשב, והצפייה מתבצעת כאן.
+ * וידאו הסצנה של ההקלטה: צפייה ישירה מ-Pupil Cloud בלי לשמור עותק (שלב 19B), ומתחתיה
+ * העותק הפרטי (שלב 18F), שאותו השרת מעתיק לאחסון הפרטי של המחקר כשהצוות הפעיל זאת.
  */
-export function SceneVideoSection({ recording, recordingLabel }: { recording: Recording; recordingLabel: string }) {
+export function SceneVideoSection(props: SceneVideoSectionProps) {
+  const { isOffered, viewOf, close } = useRecordingViews();
+  const canSeeRaw = useCanSeeRawFiles();
+  if (!isOffered) {
+    return (
+      <div className="space-y-3">
+        <StoredCopy {...props} />
+        {canSeeRaw ? <OnBookLink recording={props.recording} /> : null}
+      </div>
+    );
+  }
+  const { recording, recordingLabel } = props;
+  return (
+    <div className="space-y-4">
+      <CloudVideoControl recording={recording} />
+      <OnBookLink recording={recording} />
+      {viewOf(recording.id) === null ? null : (
+        <div className="space-y-2">
+          <LocalVideoPlayer recording={recording} recordingLabel={recordingLabel} only="cloud" />
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<X size={15} aria-hidden="true" />}
+            onClick={() => {
+              close(recording.id);
+            }}
+          >
+            סגירה והסרה מהזיכרון
+          </Button>
+        </div>
+      )}
+      <div className="space-y-2 border-t border-line pt-3">
+        <h4 className="text-sm font-semibold text-ink">עותק פרטי באחסון המחקר</h4>
+        <StoredCopy {...props} />
+      </div>
+    </div>
+  );
+}
+
+/** מעבר לתצוגת הווידאו לצד הספר. ההקלטה נשמרת בזיכרון ואינה מופיעה בכתובת. */
+function OnBookLink({ recording }: { recording: Recording }) {
+  const { setTab, setReplayRecordingId } = useEyeTracking();
+  const navigate = useNavigate();
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={<BookOpen size={15} aria-hidden="true" />}
+      onClick={() => {
+        setReplayRecordingId(recording.id);
+        setTab('replay');
+        void navigate('/eye-tracking');
+      }}
+    >
+      קיבועים ומבט על הספר
+    </Button>
+  );
+}
+
+interface SceneVideoSectionProps {
+  recording: Recording;
+  recordingLabel: string;
+}
+
+function StoredCopy({ recording, recordingLabel }: SceneVideoSectionProps) {
   const { status, enabled, canCopy, job, videoOf, copy, cancelCopy, archive, refresh } = useSceneVideos();
   const { canArchive } = useCapabilities();
   const [isOpen, setIsOpen] = useState(false);
@@ -134,7 +203,7 @@ export function SceneVideoSection({ recording, recordingLabel }: { recording: Re
       {canCopy && recording.pupilCloudId === null ? <p className="text-xs text-ink-2">להקלטה אין מזהה Pupil Cloud, ולכן אין מה להעתיק.</p> : null}
 
       {isOpen && isStored && enabled ? (
-        <LocalVideoPlayer key={video.id} recording={recording} recordingLabel={recordingLabel} storedOnly />
+        <LocalVideoPlayer key={video.id} recording={recording} recordingLabel={recordingLabel} only="stored" />
       ) : null}
 
       {confirm === 'copy' ? (

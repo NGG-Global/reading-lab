@@ -11,6 +11,7 @@ import { EyeTrackingProvider } from './components/EyeTrackingProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
 import { ResearchFilesProvider } from './components/ResearchFilesProvider';
+import { RecordingViewsProvider } from './components/RecordingViewsProvider';
 import { SceneVideoBatchProvider } from './components/SceneVideoBatchProvider';
 import { SceneVideosProvider } from './components/SceneVideosProvider';
 import { StudyDataProvider } from './components/StudyDataProvider';
@@ -76,85 +77,87 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles, 
           <RecordingFiltersProvider>
             <ResearchFilesProvider gateway={researchFiles}>
             <SceneVideosProvider gateway={sceneVideos}>
-            <DataAcquisitionProvider>
-            <BookUploadsProvider>
-            <FileCenterFiltersProvider>
-            <ReferenceImageStoreProvider>
-              <SceneVideoBatchProvider>
-              <GazeImportProvider>
-              <EyeTrackingProvider>
-                <Routes>
-                  <Route element={<AppShell />}>
-                    <Route index element={<DashboardPage />} />
-                    <Route path="participants" element={<ParticipantsPage />} />
-                    <Route
-                      path="recordings"
-                      element={
-                        <Suspense fallback={<PageFallback />}>
-                          <RecordingsPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="stimuli"
-                      element={
-                        <Suspense fallback={<PageFallback />}>
-                          <StimuliPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route path="tasks" element={<TasksPage />} />
-                    <Route
-                      path="analysis"
-                      element={
-                        <Suspense fallback={<PageFallback />}>
-                          <AnalysisPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="eye-tracking"
-                      element={
-                        <Suspense fallback={<PageFallback />}>
-                          <EyeTrackingPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="files"
-                      element={
-                        <Suspense fallback={<PageFallback />}>
-                          <FilesPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="import-export"
-                      element={
-                        <Suspense fallback={<PageFallback />}>
-                          <ImportExportPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="integrations"
-                      element={
-                        <Suspense fallback={<PageFallback />}>
-                          <IntegrationsPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route path="settings" element={<SettingsPage />} />
-                    <Route path="*" element={<NotFoundPage />} />
-                  </Route>
-                </Routes>
-              </EyeTrackingProvider>
-              </GazeImportProvider>
-              </SceneVideoBatchProvider>
-            </ReferenceImageStoreProvider>
-            </FileCenterFiltersProvider>
-            </BookUploadsProvider>
-            </DataAcquisitionProvider>
+            <RecordingViewsProvider gateway={sceneVideos}>
+              <DataAcquisitionProvider>
+              <BookUploadsProvider>
+              <FileCenterFiltersProvider>
+              <ReferenceImageStoreProvider>
+                <SceneVideoBatchProvider>
+                <GazeImportProvider>
+                <EyeTrackingProvider>
+                  <Routes>
+                    <Route element={<AppShell />}>
+                      <Route index element={<DashboardPage />} />
+                      <Route path="participants" element={<ParticipantsPage />} />
+                      <Route
+                        path="recordings"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <RecordingsPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="stimuli"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <StimuliPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route path="tasks" element={<TasksPage />} />
+                      <Route
+                        path="analysis"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <AnalysisPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="eye-tracking"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <EyeTrackingPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="files"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <FilesPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="import-export"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <ImportExportPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="integrations"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <IntegrationsPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route path="settings" element={<SettingsPage />} />
+                      <Route path="*" element={<NotFoundPage />} />
+                    </Route>
+                  </Routes>
+                </EyeTrackingProvider>
+                </GazeImportProvider>
+                </SceneVideoBatchProvider>
+              </ReferenceImageStoreProvider>
+              </FileCenterFiltersProvider>
+              </BookUploadsProvider>
+              </DataAcquisitionProvider>
+            </RecordingViewsProvider>
             </SceneVideosProvider>
             </ResearchFilesProvider>
           </RecordingFiltersProvider>

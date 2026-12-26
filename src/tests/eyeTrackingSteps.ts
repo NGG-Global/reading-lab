@@ -4,6 +4,7 @@ import type { StudyDataset, StudyRole } from '../models';
 import { InMemoryResearchFileGateway, ResearchFileMemory } from '../repositories';
 import type { PupilExportGroup, PupilSourceEntry } from '../services/pupilExport';
 import {
+  inspectMappedGaze,
   matchStorage,
   newEnrichmentRecord,
   readRawRecordingExport,
@@ -12,6 +13,7 @@ import {
   type StorableFile,
 } from '../services/pupilStorage';
 import { storeResearchFile } from '../services/researchFileStore';
+import type { FakeSceneVideoGateway } from './fakeSceneVideos';
 import { localExportFiles, localFixture, localGroups, localInput } from './localFixtures';
 import { createSavedRun } from './localRuns';
 import { BASE_NS, csvText, NS_PER_MS } from './pupilFixtures';
@@ -41,7 +43,7 @@ export function rawEntries(ref: string): PupilSourceEntry[] {
   ];
 }
 
-async function store(memory: ResearchFileMemory, dataset: StudyDataset, groups: readonly PupilExportGroup[]): Promise<void> {
+async function store(memory: ResearchFileMemory, dataset: StudyDataset, groups: readonly PupilExportGroup[], gaze: readonly PupilSourceEntry[]): Promise<void> {
   const gateway = new InMemoryResearchFileGateway(memory, () => ({ role: 'researcher', memberCode: 'RA-01' }));
   const save = async (file: StorableFile) => {
     const { recordingIds, blocker } = matchStorage(dataset, file);
@@ -53,23 +55,27 @@ async function store(memory: ResearchFileMemory, dataset: StudyDataset, groups: 
   for (const group of groups) {
     const files = storableFilesOf(group);
     for (const file of files) await save(file);
-    await gateway.createEnrichment(newEnrichmentRecord(group, files.map((file) => file.sha256), null));
+    const entry = gaze.find((candidate) => group.folder === candidate.path.split('/')[0]);
+    const mapped = entry === undefined ? null : await inspectMappedGaze(entry);
+    if (mapped !== null) await save(mapped);
+    await gateway.createEnrichment(newEnrichmentRecord(group, [...files, ...(mapped === null ? [] : [mapped])].map((file) => file.sha256), null));
   }
   const raw = await readRawRecordingExport(rawEntries(fixture.child.hebrewRef));
   for (const file of raw.files) await save(file);
 }
 
-export async function storedStudy() {
+/** `gaze` – קובצי `gaze.csv` ממופים, לפי תיקיית ההעשרה. */
+export async function storedStudy(gaze: readonly PupilSourceEntry[] = []) {
   const loaded = await localGroups(localExportFiles(fixture));
   const run = createSavedRun(fixture.dataset, loaded.groups, localInput(fixture.dataset, fixture.child, loaded));
   const memory = new ResearchFileMemory({ stimuli: true, enrichments: true, eye_tracking: true });
-  await store(memory, run.dataset, loaded.groups);
+  await store(memory, run.dataset, loaded.groups, gaze);
   return { dataset: run.dataset, memory, runId: run.runId };
 }
 
 export async function openExplorer(
   study: { dataset: StudyDataset; memory: ResearchFileMemory },
-  options: { role?: StudyRole; databases?: Map<string, FakeDatabase>; exportsEnabled?: boolean } = {},
+  options: { role?: StudyRole; databases?: Map<string, FakeDatabase>; exportsEnabled?: boolean; sceneVideos?: FakeSceneVideoGateway } = {},
 ) {
   const record = { ...STUDY_A, analysisExportsEnabled: options.exportsEnabled === true };
   const auth = new FakeAuthRepository();
@@ -80,6 +86,7 @@ export async function openExplorer(
     route: '/eye-tracking',
     dataset: () => study.dataset,
     researchFiles: new Map([[STUDY_A.id, study.memory]]),
+    ...(options.sceneVideos ? { sceneVideos: options.sceneVideos } : {}),
     ...(options.databases ? { databases: options.databases } : {}),
   });
   if (options.exportsEnabled === true) view.databaseOf(STUDY_A.id).analysisExportsEnabled = true;

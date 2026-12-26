@@ -1055,6 +1055,7 @@ describe('the synthetic demo export', () => {
         ['aoi_fixations', null],
         ['aoi_metrics', null],
         ['fixations', null],
+        ['gaze', null],
         ['sections', null],
       ]);
       expect(group.referenceImage === null ? [] : findReferenceMatches(demo, group.referenceImage.sha256)).toHaveLength(1);

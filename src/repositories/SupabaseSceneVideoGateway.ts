@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { Recording, SceneVideo, SceneVideoFailure, SceneVideoSnapshot, SceneVideoStatus } from '../models';
 import { AccessError, type DataApiErrorLike } from './AccessError';
 import type { SceneVideoCopier } from './sceneVideoCopy';
-import { SceneVideoError, type CopyOptions, type SceneVideoGateway } from './SceneVideoGateway';
+import type { RecordingViewer } from './recordingView';
+import { SceneVideoError, type CopyOptions, type RecordingView, type SceneVideoGateway, type ViewOptions } from './SceneVideoGateway';
 import { classifyRegistryError } from './SupabaseResearchFileGateway';
 import { fetchAllRows, SAVE_FUNCTION, type StudyAccessScope } from './SupabaseStudyRepository';
 import { COLUMNS, parseRows, studyMemberRow, vocabulary } from './supabaseRows';
@@ -48,11 +49,13 @@ export class SupabaseSceneVideoGateway implements SceneVideoGateway {
   private readonly client: SupabaseClient;
   private readonly scope: StudyAccessScope;
   private readonly copier: SceneVideoCopier;
+  private readonly viewer: RecordingViewer;
 
-  constructor(client: SupabaseClient, scope: StudyAccessScope, copier: SceneVideoCopier) {
+  constructor(client: SupabaseClient, scope: StudyAccessScope, copier: SceneVideoCopier, viewer: RecordingViewer) {
     this.client = client;
     this.scope = scope;
     this.copier = copier;
+    this.viewer = viewer;
   }
 
   async load(): Promise<SceneVideoSnapshot> {
@@ -104,6 +107,11 @@ export class SupabaseSceneVideoGateway implements SceneVideoGateway {
   async copy(recording: Recording, options: CopyOptions): Promise<void> {
     if (recording.pupilCloudId === null) throw new SceneVideoError('recording_not_in_study');
     await this.copier({ studyId: this.scope.studyId, recordingId: recording.pupilCloudId }, options);
+  }
+
+  async view(recording: Recording, options: ViewOptions): Promise<RecordingView> {
+    if (recording.pupilCloudId === null) throw new SceneVideoError('recording_not_in_study');
+    return this.viewer({ studyId: this.scope.studyId, recordingId: recording.pupilCloudId }, options);
   }
 
   async playbackUrl(video: SceneVideo): Promise<string> {

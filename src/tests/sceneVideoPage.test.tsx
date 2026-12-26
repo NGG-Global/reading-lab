@@ -107,7 +107,7 @@ describe('copying a scene video', () => {
     const view = await openAs('admin', new FakeSceneVideoGateway({ videos: [storedVideo('R-1')] }));
     const section = await openSection(view);
     expect(await within(section).findByText(/כבויות במחקר/)).toBeInTheDocument();
-    expect(within(section).queryByRole('button', { name: /העתקת|צפייה בווידאו/ })).not.toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: /העתקת|צפייה בווידאו$/ })).not.toBeInTheDocument();
   });
 
   it('needs a Pupil Cloud identifier', async () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSceneVideoCopier, readCopyReport } from '../repositories/sceneVideoCopy';
+import type { RecordingViewer } from '../repositories/recordingView';
 import { SceneVideoError } from '../repositories/SceneVideoGateway';
 import { PLAYBACK_URL_SECONDS, SupabaseSceneVideoGateway } from '../repositories/SupabaseSceneVideoGateway';
 import { createFakeSupabase, failure, tableResponder, type Responder } from './fakeSupabase';
@@ -31,7 +32,8 @@ const TABLES = {
 
 const gatewayOf = (respond: Responder = tableResponder(TABLES), copier = vi.fn(() => Promise.resolve())) => {
   const fake = createFakeSupabase(respond);
-  return { fake, copier, gateway: new SupabaseSceneVideoGateway(fake.client, SCOPE, copier) };
+  const viewer = vi.fn<RecordingViewer>(() => Promise.reject(new SceneVideoError('failed')));
+  return { fake, copier, gateway: new SupabaseSceneVideoGateway(fake.client, SCOPE, copier, viewer), viewer };
 };
 const report = (text: string, type = 'application/x-ndjson; charset=utf-8', status = 200) =>
   new Response(text, { status, headers: { 'content-type': type } });

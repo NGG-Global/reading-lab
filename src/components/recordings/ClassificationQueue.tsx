@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, CircleCheck, Flag, SkipForward, Video } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useRecordingViews } from '../../hooks/useRecordingViews';
 import { useSceneVideoBatch } from '../../hooks/useSceneVideoBatch';
 import { useStudyData } from '../../hooks/useStudyData';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
@@ -31,6 +32,7 @@ import { LtrText } from '../ui/LtrText';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { PageTurnObservationPanel } from '../h3/PageTurnObservationPanel';
 import { SpreadTimelinePanel } from '../stimuli/SpreadTimelinePanel';
+import { CloudVideoControl } from './CloudVideoControl';
 import {
   isAssociated,
   LocalVideoPlayer,
@@ -275,6 +277,7 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
     controller: VideoPlayerController | null;
   } | null>(null);
   const sceneBatch = useSceneVideoBatch();
+  const { viewOf } = useRecordingViews();
   /**
    * קטע שסווג לתנאי הכתב המומצא נשאר מוצג אחרי השמירה, לרישום תצפית הדפדוף. נשמר סדר
    * התצוגה מרגע השמירה, כדי שהמעבר לקטע הבא יהיה לפי אותו סדר.
@@ -533,8 +536,10 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
 
                 <PupilCloudWatchLink recording={recording} participantCode={group?.participantCode ?? null} />
 
+                <CloudVideoControl key={`cloud-${recording.id}`} recording={recording} />
+
                 <LocalVideoPlayer
-                  key={`video-${recording.id}-${String(sceneBatch.version)}`}
+                  key={`video-${recording.id}-${String(sceneBatch.version)}-${viewOf(recording.id) === null ? 'local' : 'cloud'}`}
                   recording={recording}
                   recordingLabel={recordingLabel}
                   batchMatch={batchMatch}

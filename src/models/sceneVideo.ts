@@ -31,6 +31,7 @@ export interface SceneVideoSnapshot {
 export type SceneVideoFailure =
   | PupilServiceReason
   | 'video_copy_disabled'
+  | 'video_view_disabled'
   | 'already_stored'
   | 'copy_in_progress'
   | 'participant_withdrawn'

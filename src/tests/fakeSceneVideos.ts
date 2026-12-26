@@ -1,6 +1,6 @@
 import type { Recording, SceneVideo, SceneVideoSnapshot } from '../models';
-import type { SceneVideoError} from '../repositories';
-import { type CopyOptions, type SceneVideoGateway } from '../repositories';
+import { SceneVideoError } from '../repositories';
+import type { CopyOptions, RecordingView, SceneVideoGateway, ViewOptions } from '../repositories';
 
 export function storedVideo(recordingId: string, overrides: Partial<SceneVideo> = {}): SceneVideo {
   return {
@@ -26,6 +26,9 @@ export class FakeSceneVideoGateway implements SceneVideoGateway {
   copyError: SceneVideoError | null = null;
   loads = 0;
   readonly copied: string[] = [];
+  /** ההקלטה שנפתחת לצפייה בלי עותק. `null` – הפונקציה לא הותקנה. */
+  viewResult: ((recording: Recording, options: ViewOptions) => Promise<RecordingView>) | null = null;
+  readonly viewed: string[] = [];
   readonly urls: string[] = [];
   /** מחזיק את ההעתקה עד שהבדיקה משחררת אותה. */
   hold: ((options: CopyOptions) => Promise<void>) | null = null;
@@ -45,6 +48,13 @@ export class FakeSceneVideoGateway implements SceneVideoGateway {
     if (this.hold) await this.hold(options);
     if (this.copyError) throw this.copyError;
     this.videos.push(storedVideo(recording.id));
+  }
+
+  view(recording: Recording, options: ViewOptions): Promise<RecordingView> {
+    this.viewed.push(recording.id);
+    return this.viewResult === null
+      ? Promise.reject(new SceneVideoError('function_not_deployed'))
+      : this.viewResult(recording, options);
   }
 
   playbackUrl(video: SceneVideo): Promise<string> {

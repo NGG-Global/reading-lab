@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { handleRecordingView, RECORDING_VIEW_REASONS } from '../../supabase/functions/_shared/recordingView.ts';
+import { readViewResponse, VIEW_REASONS } from '../repositories/recordingView';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DIAGNOSTIC_CAPABILITIES as SERVER_CAPABILITIES,
@@ -530,6 +532,26 @@ describe('synchronisation through the functions', () => {
     expect(
       upstream.requests.slice(before).some((entry) => entry.url.includes('pupil-labs')),
     ).toBe(false);
+  });
+});
+
+describe('watching a recording without a copy (Phase 19B)', () => {
+  it('knows every reason the server can answer', () => {
+    const server = [...SCOPE_FAILURE_REASONS, ...ACQUISITION_REASONS, ...SCENE_VIDEO_REASONS, ...RECORDING_VIEW_REASONS];
+    expect(server.filter((reason) => !VIEW_REASONS.some((known) => known === reason))).toEqual([]);
+  });
+
+  it('reads the refusal of the real handler', async () => {
+    const recordingId = '00000000-0000-4000-8000-0000000000a1';
+    const request = functionRequest('pupil-view-recording', { jwt: USERS.researcher.jwt, body: { studyId: STUDY_ID, recordingId } });
+    const upstream = new FakeUpstream();
+    const response = await handleRecordingView(request, {
+      env: settingsEnv({}),
+      fetchFn: upstream.fetch,
+      now: () => new Date('2026-12-26T10:00:00Z'),
+    });
+    await expect(readViewResponse(response, recordingId, () => undefined)).rejects.toMatchObject({ reason: 'video_view_disabled' });
+    expect(upstream.pupilRequests.some((entry) => entry.url.includes('raw-data-export'))).toBe(false);
   });
 });
 

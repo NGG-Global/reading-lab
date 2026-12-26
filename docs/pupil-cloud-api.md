@@ -495,7 +495,7 @@ acceptance checklist.
 | Mapping sections | E | `sections.csv` in the export | Yes | Columns are not itemised in the documentation. **It may hold recording or wearer names** (Pupil Labs staff, October 2023). |
 | AOI fixation assignments, AOI metrics | E | `aoi_fixations.csv`, `aoi_metrics.csv` in the export | Yes, when present | Only if AOIs were drawn in Pupil Cloud. The specification offers `POST` exports only, which are never called. |
 | AOI statistics | S | `GET …/enrichments/{eid}/aois:stats` | Diagnostic only (18A) | The answer has no documented schema. |
-| Scene video | S | `…/recordings/{rid}.zip`, `…/files/{filename}` (may answer 302) | **No** | Phase 18F reads it from the documented export without `exclude` (section 9), when switched on. |
+| Scene video | S | `…/recordings/{rid}.zip`, `…/files/{filename}` (may answer 302) | **No** | Phases 18F and 19B read it from the documented export without `exclude` (sections 9 and 10), when switched on. |
 | Creating or running an enrichment | N | – | No | Read-only by rule; Pupil Labs staff stated in October 2023 that it is not possible through the API. |
 
 ### 8.3 The functions
@@ -547,3 +547,9 @@ recording that the verified project lists. No redirect is followed, and no other
 Not tried on a live account. Unknown: the order and compression of the files in the archive, its
 size, and whether a long recording is ready within the time limit. Design:
 [`scene-video-storage.md`](scene-video-storage.md).
+
+## 10. Watching without a copy (Phase 19B)
+
+`pupil-view-recording` sends the same requests as section 9 and relays the archive to the browser
+unchanged (at most 1 GB, 140 seconds). It returns no upstream header, address or error text.
+Not tried on a live account.

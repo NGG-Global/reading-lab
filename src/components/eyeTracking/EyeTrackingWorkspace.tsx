@@ -1,10 +1,11 @@
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue } from 'react';
+import { useEyeTracking } from '../../hooks/useEyeTracking';
 import type { StudyDataset } from '../../models';
 import { Tabs, getTabId, getTabPanelId } from '../ui/Tabs';
 import { EyeTrackingSourcesCard } from './EyeTrackingSourcesCard';
 import { ObservationTabs } from './ObservationTabs';
 import { RawDataTab } from './RawDataTab';
-import { EXPLORER_TABS, type ExplorerTab } from './explorerTabs';
+import { EXPLORER_TABS } from './explorerTabs';
 
 const PREFIX = 'eye-tracking';
 
@@ -13,7 +14,7 @@ const PREFIX = 'eye-tracking';
  * אלפי קיבועים, ולכן הוא נדחה עד שהעמוד כבר מוצג.
  */
 export function EyeTrackingWorkspace({ dataset }: { dataset: StudyDataset }) {
-  const [tab, setTab] = useState<ExplorerTab>('fixations');
+  const { tab, setTab } = useEyeTracking();
   const ready = useDeferredValue<StudyDataset | null>(dataset, null);
   return (
     <div className="space-y-5 md:space-y-6">

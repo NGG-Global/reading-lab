@@ -4,12 +4,8 @@ import { buildZip, concatBytes, deflateRaw, writeU16, writeU32, type ZipFixtureE
 import { crc32 } from '../../../src/utils/crc32.ts';
 import type { FetchLike } from '../_shared/boundedFetch.ts';
 import { crc32Hex, crc32Of } from '../_shared/crc32.ts';
-import {
-  handleSceneVideoCopy,
-  parseSceneVideoRequest,
-  sceneVideoExportUrl,
-  type SceneVideoMessage,
-} from '../_shared/sceneVideoCopy.ts';
+import { handleSceneVideoCopy, type SceneVideoMessage } from '../_shared/sceneVideoCopy.ts';
+import { parseSceneVideoRequest, sceneVideoExportUrl } from '../_shared/sceneVideoSource.ts';
 import { ZipStreamReader } from '../_shared/zipStream.ts';
 import {
   ALL_JWTS,

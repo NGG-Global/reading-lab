@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { EyeTrackingContext, type RawLoadState } from '../hooks/eyeTrackingContext';
+import { EyeTrackingContext, type ExplorerTab, type RawLoadState } from '../hooks/eyeTrackingContext';
 import { useResearchFiles } from '../hooks/useResearchFiles';
 import { useStudyData } from '../hooks/useStudyData';
 import type { ResearchFile } from '../models';
@@ -14,6 +14,8 @@ const IDLE: RawLoadState = { status: 'idle' };
 export function EyeTrackingProvider({ children }: { children: ReactNode }) {
   const { dataset } = useStudyData();
   const { download } = useResearchFiles();
+  const [tab, setTab] = useState<ExplorerTab>('fixations');
+  const [replayRecordingId, setReplayRecordingId] = useState<string | null>(null);
   const [filters, setFilters] = useState<FixationFilters>(NO_FIXATION_FILTERS);
   const [sort, setSort] = useState<FixationSort | null>(null);
   const [columns, setColumns] = useState<readonly FixationColumnId[]>(DEFAULT_FIXATION_COLUMNS);
@@ -97,10 +99,11 @@ export function EyeTrackingProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
+      tab, setTab, replayRecordingId, setReplayRecordingId,
       filters, setFilters, sort, setSort, columns, setColumns,
       raw, rawLoad, openRaw, cancelRaw, closeRaw, starts, loadStarts,
     }),
-    [filters, sort, columns, raw, rawLoad, openRaw, cancelRaw, closeRaw, starts, loadStarts],
+    [tab, replayRecordingId, filters, sort, columns, raw, rawLoad, openRaw, cancelRaw, closeRaw, starts, loadStarts],
   );
   return <EyeTrackingContext value={value}>{children}</EyeTrackingContext>;
 }

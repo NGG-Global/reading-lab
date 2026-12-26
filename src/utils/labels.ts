@@ -843,6 +843,7 @@ export const SCENE_VIDEO_FAILURE_LABELS: Record<SceneVideoFailure, string> = {
   unexpected_answer: 'Pupil Cloud השיב במבנה שאינו מוכר, ולכן דבר לא נשמר.',
   transfer_interrupted: 'ההעתקה נקטעה לפני שהסתיימה. אפשר לנסות שוב.',
   video_copy_disabled: 'העתקת וידאו כבויה בשרת.',
+  video_view_disabled: 'הצפייה בווידאו מ-Pupil Cloud כבויה בשרת.',
   already_stored: 'להקלטה זו כבר יש עותק שמור.',
   copy_in_progress: 'ההקלטה כבר בהעתקה. אם ההעתקה נקטעה, אפשר לנסות שוב אחרי 15 דקות.',
   participant_withdrawn: 'הילד/ה פרש/ה מהמחקר, ולכן הווידאו אינו מועתק.',
@@ -864,6 +865,31 @@ export const SCENE_VIDEO_FAILURE_LABELS: Record<SceneVideoFailure, string> = {
   not_ready: 'האחסון של עותקי הווידאו טרם הוגדר במסד (מיגרציה 0018).',
   network: 'אין חיבור לשרת. אפשר לנסות שוב.',
   failed: 'הפעולה נכשלה. אפשר לנסות שוב.',
+};
+
+/** צפייה בלי עותק (שלב 19B): אותם קודים, במילים של צפייה. */
+export const RECORDING_VIEW_FAILURE_LABELS: Record<SceneVideoFailure, string> = {
+  ...SCENE_VIDEO_FAILURE_LABELS,
+  function_not_deployed: 'שירות הצפייה (pupil-view-recording) טרם הותקן בפרויקט Supabase.',
+  video_view_disabled:
+    'הצפייה בווידאו כבויה בשרת. ההפעלה נעשית על ידי הצוות: הסוד PUPIL_VIDEO_VIEW_ENABLED בהגדרות של Supabase.',
+  synthetic_study: 'המחקר מסווג כנתונים סינתטיים, ולכן צפייה בהקלטות אמיתיות חסומה.',
+  study_not_authorized: 'סיווג המחקר אינו "נתוני מחקר", ולכן הצפייה בהקלטות חסומה.',
+  recording_not_in_project: 'ההקלטה אינה שייכת לפרויקט המחקר שאומת, ולכן לא נפתחה.',
+  recording_not_in_study: 'ההקלטה אינה רשומה במחקר, או שהועברה לארכיון, ולכן לא נפתחה.',
+  participant_withdrawn: 'הילד/ה פרש/ה מהמחקר, ולכן הווידאו אינו מוצג.',
+  file_too_large: 'ההקלטה גדולה מ-1GB, ולכן אינה נפתחת כאן. אפשר לצפות בה ב-Pupil Cloud.',
+  redirected: 'Pupil Cloud הפנה לכתובת אחרת. מטעמי אבטחה ההפניה לא נפתחה.',
+  unexpected_answer: 'Pupil Cloud השיב במבנה שאינו מוכר, ולכן הווידאו לא נפתח.',
+  upstream_timeout:
+    'Pupil Cloud לא הכין את ההקלטה במסגרת הזמן של השרת. ניסיון חוזר עשוי להצליח; אם לא, אפשר לצפות בה ב-Pupil Cloud.',
+  transfer_interrupted:
+    'ההעברה נקטעה לפני שהסתיימה. הסיבה עשויה להיות החיבור, או הקלטה ארוכה מדי למגבלת הזמן של השרת. אפשר לנסות שוב.',
+  several_videos: 'בייצוא יש כמה קובצי וידאו סצנה, ואין דרך לקבוע מי מהם מתאים.',
+  recording_mismatch: 'מזהה ההקלטה בייצוא אינו זהה למזהה שנשמר במחקר, ולכן הווידאו אינו מוצג.',
+  archive_damaged: 'הייצוא הגיע פגום או קטוע. אפשר לנסות שוב.',
+  archive_unsupported: 'מבנה הארכיון אינו נתמך.',
+  cancelled: 'ההעברה בוטלה.',
 };
 
 export const SCENE_GAZE_PROBLEM_LABELS: Record<SceneGazeProblem, string> = {
