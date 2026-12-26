@@ -155,6 +155,22 @@ describe('validateDist', () => {
     expect(problems()).toEqual([`assets/index.js: contains a ${name}`]);
   });
 
+  it('permits the Pupil Cloud web address as the target of a link only', () => {
+    write('assets/index.js', 'x("a",{href:"https://cloud.pupil-labs.com/",target:"_blank"});y({href:`https://cloud.pupil-labs.com/`})');
+    expect(problems()).toEqual([]);
+    for (const content of [
+      'fetch("https://cloud.pupil-labs.com/")',
+      'const base="https://cloud.pupil-labs.com/"',
+      'x({href:"https://cloud.pupil-labs.com/workspaces/1"})',
+      'x({href:"https://api.cloud.pupil-labs.com/"})',
+      'x({href:`https://cloud.pupil-labs.com/${id}`})',
+      'x({href:"https://cloud.pupil-labs.com/"});fetch("https://api.cloud.pupil-labs.com/v2")',
+    ]) {
+      write('assets/index.js', content);
+      expect(problems()).toEqual(['assets/index.js: contains a reference to the Pupil Labs cloud service']);
+    }
+  });
+
   it('names a legacy Supabase service_role key', () => {
     write('assets/index.js', `const key = "${fakeJwt({ iss: 'supabase', role: 'service_role' })}"`);
     expect(problems()).toEqual([
