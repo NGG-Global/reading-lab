@@ -22,6 +22,10 @@ export interface ReferenceImageStoreValue {
   register: (images: readonly { sha256: string; bytes: Uint8Array }[]) => void;
   /** מוריד מהמאגר תמונות שמורות שאינן בזיכרון. תמונה שנכשלה נטענת שוב רק עם `retry`. */
   loadStored: (images: readonly Pick<ReferenceImage, 'sha256'>[], options?: { retry?: boolean }) => void;
+  /**
+   * מסמן שהתמונות מוצגות כעת, כדי שלא יפונו מהזיכרון. מחזיר פונקציה לביטול הסימון.
+   */
+  hold: (images: readonly Pick<ReferenceImage, 'sha256'>[]) => () => void;
   stateOf: (sha256: string) => ReferenceImageState;
   /** מסיר את כל התמונות מהזיכרון. */
   clear: () => void;

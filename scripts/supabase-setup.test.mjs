@@ -56,6 +56,8 @@ const TABLES = [
   'research_enrichments',
   'research_acquisitions',
   'scene_videos',
+  'book_packages',
+  'book_package_parts',
 ];
 
 const allCodeOf = (list) => list.map(({ sql }) => code(sql)).join('\n');
@@ -65,7 +67,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the eighteen migrations in order, in a single transaction', () => {
+  it('contains the nineteen migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -85,6 +87,7 @@ describe('supabase/setup.sql', () => {
       '0016_research_data_acquisition.sql',
       '0017_observation_exports.sql',
       '0018_scene_video_copies.sql',
+      '0019_book_packages.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -385,6 +388,41 @@ describe('scene video copies (0018)', () => {
     };
     expect(save('0016_').filter((line) => !save('0018_').includes(line))).toEqual([]);
     expect(save('0018_').filter((line) => !save('0016_').includes(line)).join('\n')).not.toMatch(/delete from/);
+  });
+});
+
+describe('book packages (0019)', () => {
+  const sql = code(migrations.find((entry) => entry.name.startsWith('0019_'))?.sql ?? '');
+
+  it('adds one private bucket for parts and policies that only read and insert', () => {
+    const buckets = [...sql.matchAll(/^\s+\('(study-[a-z-]+)', '\1', (true|false), (\d+), array\[([^\]]+)\]/gm)];
+    expect(buckets.map((match) => match.slice(1))).toEqual([['study-book-packages', 'false', '20000000', "'application/octet-stream'"]]);
+    const policies = [...sql.matchAll(/create policy (\w+) on storage\.objects\s+for (\w+)/g)].map((match) => match[2]);
+    expect(policies.sort()).toEqual(['insert', 'select']);
+    expect(sql).not.toMatch(/(delete from|update|insert into) storage\.objects/);
+  });
+
+  it('adds no switch and turns none on', () => {
+    expect(sql).not.toMatch(/alter table public\.studies|update public\.studies/);
+    expect(allCodeOf(migrations)).not.toMatch(/stimulus_storage_enabled\s*(=|:=)\s*true/);
+  });
+
+  it('keeps no file name, address or label, and no viewer reads the packages', () => {
+    const tables = sql.slice(sql.indexOf('create table public.book_packages'), sql.indexOf('create function private.can_upload_book_part'));
+    const columns = [...tables.matchAll(/^\s{2}(\w+) (uuid|text|bigint|integer|smallint|timestamptz)/gm)].map((match) => match[1]);
+    expect(columns).toContain('archive_sha256');
+    expect(columns.filter((column) => /(^|_)(name|url|uri|folder|note|comment|title|label)(_|$)/.test(column))).toEqual([]);
+    expect([...sql.matchAll(/_select_reader on public\.\w+\s+for select to authenticated\s+using \(study_id = any \(\(select private\.research_reader_study_ids/g)]).toHaveLength(2);
+    expect(sql).not.toMatch(/create policy \w+ on public\.\w+\s+for (delete|all)/);
+  });
+
+  it('only adds to the save function', () => {
+    const save = (name) => {
+      const text = code(migrations.find((entry) => entry.name.startsWith(name))?.sql ?? '');
+      return text.slice(text.indexOf('function public.save_study_changes'), text.indexOf('comment on function public.save_study_changes')).split('\n');
+    };
+    expect(save('0018_').filter((line) => !save('0019_').includes(line))).toEqual([]);
+    expect(save('0019_').filter((line) => !save('0018_').includes(line)).join('\n')).not.toMatch(/delete from/);
   });
 });
 

@@ -314,6 +314,14 @@ recording drawer and the classification queue. Everything is off by default (the
 mocks only and **never tried on a live account or project**. Read `docs/scene-video-storage.md` and
 `docs/phase-18f-deployment.md` before changing it.
 
+Phase 19A adds the **persistent book library**: "העלאת ספר לענן" on the stimuli page uploads whole books
+(one or several ZIP files, declared complementary parts, or a folder) after a review and an explicit
+confirmation; the images are stored through the 18C path and the original ZIP, split into parts, in the
+private bucket `study-book-packages` (migration 0019, `book_packages`, `book_package_parts`). Stored images
+load by themselves wherever a book is shown. No Edge Function, switch or backup version was added. It was
+built on synthetic books, mocks and a local PostgreSQL only and **never tried on the live project**. Read
+`docs/research-file-storage.md` ("The book library") and `docs/phase-19a-deployment.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -437,6 +445,8 @@ src/
                     samples, inspection, visual views, quality and observation exports.
     EyeTrackingProvider.tsx  Filters, columns, sorting, recording starts and raw samples of the
                     explorer, in memory only (Phase 18E).
+    BookUploadsProvider.tsx  Upload queue of whole books: one at a time, with retry and
+                    cancel (Phase 19A).
     FileCenterFiltersProvider.tsx  File center filters and the open file, in memory only.
     tasks/          Task form dialog.
   pages/          One component per route.
@@ -473,6 +483,7 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `phase-18e-deployment.md`, `acceptance-phase18e.md`,
                   `scene-video-storage.md`, `phase-18f-deployment.md`,
                   `acceptance-phase18f.md`,
+                  `phase-19a-deployment.md`, `acceptance-phase19a.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -776,6 +787,16 @@ The rules below are binding.
   part of `StudyDataset` or the backup, and a failure to read it never blocks
   the study. Availability has ten separate items and six statuses; what a role may
   not see is `unknown` and "–", never missing or 0.
+- **Persistent book library (Phase 19A)** (`models/bookPackage.ts`, `services/bookPackageReader.ts`,
+  `archivePurity.ts`, `bookPackageStore.ts`, `bookArchive.ts`, `bookLibrary.ts`,
+  `components/BookUploadsProvider.tsx`). Selecting a file uploads nothing. Separate packages are never merged
+  unless the user declares them parts of one book. A book is matched to an edition by image hashes: identical
+  images attach files and change no record; changed images need an explicit choice and create the next
+  revision, and **no AOI version, segment or decision moves to it**. An original ZIP is stored only when
+  `inspectBookPackage` finds nothing in it but the index, the listed images and a valid preview. Parts and the
+  whole archive are hashed on every download. A partial book is never shown as saved. PNG bytes are never changed, and
+  Hebrew images are never mirrored. Images in memory are bounded (`MAX_IMAGE_MEMORY_BYTES`); one on screen
+  is held (`hold`) and one without a stored copy is never dropped.
 - **Data acquisition (Phase 18D)** (`models/acquisition.ts`, `services/dataAcquisition.ts`,
   `recordingAcquisition.ts`, `enrichmentImport.ts`). Source and storage are two
   states of every asset; an unverified, refused or unread capability is never
@@ -1005,8 +1026,11 @@ The rules below are binding.
   the spread timeline opens; stored exports are opened on request and go through
   the same readers as a file from the device. Files are uploaded only through
   `useResearchFiles()`. Archiving is for administrators and deletes nothing;
-  the application has no delete and no download of a stored file to the device.
-  Videos, `info.json`, ZIP archives and unselected files are never stored.
+  the application has no delete. Revised for Phase 19A at the project owner's request: a stored book may be
+  downloaded to the device as a ZIP by administrators and researchers; no other stored file may.
+  Videos, `info.json`, ZIP archives and unselected files are never stored, except the original ZIP of a
+  **validated book package** (authorised by the project owner on 26 December 2026). This does not extend to any
+  other archive or research material.
 - **Reference images in memory only (Phase 12).** The image-set picker reads
   a folder or a ZIP file in the browser (`readImageSet`, `stimulusImport.ts`):
   `index.csv` is validated, `Preview.jpg` and unlisted files are never read,
@@ -1917,6 +1941,12 @@ or analysis exports.
   a result file; migration 0017 in `rls-tests.sql` (2100–2117). Fixtures in `localRuns.ts`,
   `eyeTrackingLoad.ts` and `eyeTrackingSteps.ts`. `setup.ts` and `vite.config.ts` allow longer
   waits for the page tests.
+- Book library (Phase 19A): packages, complementary parts, purity, hostile archives, a package above 100 MB,
+  interruption, resume, concurrent uploads, exact reconstruction and derived status in `bookPackage.test.ts`
+  (books built in `bookFixtures.ts`); the page, roles, isolation, revisions, a second account, downloads, session
+  expiry, the storage section and the demo without requests in `bookLibraryPage.test.tsx`; the memory bound in
+  `referenceImageMemory.test.tsx`; the recorded requests in `supabaseResearchFiles.test.ts`; migration 0019 in
+  `rls-tests.sql` (2300–2353).
 - Private scene videos (Phase 18F): the function in
   `supabase/functions/_tests/sceneVideoCopy.test.ts`; the reasons and a real refusal in
   `pupilServiceContract.test.ts`; the recorded requests in `sceneVideoGateway.test.ts`; time, positions and
@@ -1995,6 +2025,7 @@ branch for review. Nothing is merged automatically.
 | 18D   | Research data acquisition: server relay of recording and enrichment exports, recording UI, batch pulls, multi-export import, migration 0016 | In review |
 | 18E   | Eye tracking explorer: fixation observations reconciled with the approved totals, inspection, heatmap, quality, observation exports, migration 0017 | In review |
 | 18F   | Private copies of scene videos with gaze and fixations over them, off by default, migration 0018 | In review |
+| 19A   | Persistent book library: whole-book uploads, original ZIP in parts, automatic image loading, migration 0019 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -2095,7 +2126,7 @@ that 0016 was run on the Supabase project. On 26 December 2026 they reported
 that the three functions were deployed; the acceptance results were not reported, and
 no address was reported as tried on a live account. A build of Phase 18D loads the study without 0016; an older
 build cannot read the file registry once a file of a new kind is stored. The current
-`rls-tests.sql` assumes all eighteen migrations. Phase 18E was built on the Phase 18D branch,
+`rls-tests.sql` assumes all nineteen migrations. Phase 18E was built on the Phase 18D branch,
 and added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
 checklist `docs/acceptance-phase18e.md`), which the project owner reported on 25 December 2026 as run
 on the Supabase project. On the project owner's instruction both phases were merged into `main` and
@@ -2110,6 +2141,9 @@ reported); deployment of the function was not reported. The project owner decide
 (50 MB per file, 1 GB in total) probably do not fit scene videos, so video copying stays unused. It revises two rules (a temporary address, `media-src`); on 25 December 2026 the
 project owner approved both and instructed merging Phase 18F into `main`, and reported that the lab gave its approval (its terms were
 not reported). Both switches stay off until the team turns them on. A build of Phase 18F loads the study without 0018.
+Phase 19A added migration 0019 and one private bucket (`docs/phase-19a-deployment.md`; acceptance checklist
+`docs/acceptance-phase19a.md`); it has not been run on the Supabase project, merged or published. A build of
+Phase 19A loads the study without 0019, storing the images but no original ZIP; an older build keeps working after it.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -2148,7 +2182,8 @@ nothing is deleted from Pupil Cloud. The storage switches stay off until the tea
 turns them on by hand after the live access checks. Upgrading a subscription and
 storing scene videos need separate decisions. On 25 December 2026 the project owner asked to build
 Phase 18F on synthetic data, switched off; copying real videos still needs the decisions listed in
-`docs/scene-video-storage.md`.
+`docs/scene-video-storage.md`. On 26 December 2026 the project owner authorised storing book reference images and the
+original ZIP packages of validated books; no other archive is covered.
 
 Merging a phase into `main` still requires an explicit instruction. A
 configured build of Phase 10A may be published only after migration 0007 has
@@ -2289,6 +2324,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `docs/data-model.md`, open question 43).
 - Private scene videos (Phase 18F): consent, retention and withdrawal, who may watch, the plan, the
   temporary address and time zero of the gaze layer (see `docs/data-model.md`, open question 44).
+- Book library (Phase 19A): copyright of full scans, keeping originals when space is short, viewers, retention of
+  archived packages and the limits (see `docs/data-model.md`, open question 45).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).

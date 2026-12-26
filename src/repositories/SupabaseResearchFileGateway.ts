@@ -1,5 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
+  BookPackage,
+  BookPackagePart,
+  NewBookPackage,
   NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
@@ -18,12 +21,19 @@ import type { ObjectUploader } from './storageUpload';
 import { fetchAllRows, SAVE_FUNCTION, type StudyAccessScope } from './SupabaseStudyRepository';
 import { COLUMNS } from './supabaseRows';
 
+const PACKAGE_BUCKET = 'study-book-packages';
+
 /** הטבלה, העמודה או הסכמה אינן קיימות: מיגרציה 0015 לא הורצה. */
 const NOT_READY_CODES = new Set(['42P01', '42703', 'PGRST204', 'PGRST205', 'PGRST202']);
 
 function bucketOf(kind: ResearchFileKind): string {
   if (kind === 'stimulus_image') return 'study-stimuli';
   return isRecordingDataKind(kind) ? 'study-eye-tracking' : 'study-enrichments';
+}
+
+function nullWhenNotReady(error: unknown): null {
+  if (error instanceof ResearchFileError && error.reason === 'not_ready') return null;
+  throw error;
 }
 
 /** מסווג שגיאה של המרשם לפי הקוד בלבד. */
@@ -33,6 +43,7 @@ export function classifyRegistryError(error: DataApiErrorLike, status: number): 
   if (NOT_READY_CODES.has(code)) return 'not_ready';
   if (code === 'RLF01') return 'object_missing';
   if (code === 'RLF02') return 'size_mismatch';
+  if (code === 'RLB01') return 'incomplete';
   if (code === 'RLC01') return 'conflict';
   if (code === '23505') return 'duplicate';
   if (code === '42501' || status === 403) return 'forbidden';
@@ -104,18 +115,18 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
         .maybeSingle();
       if (switches.error) throw new ResearchFileError(classifyRegistryError(switches.error, switches.status));
       if (switches.data === null) throw new ResearchFileError('forbidden');
-      const [members, files, recordings, enrichments, acquisitions] = await Promise.all([
+      const [members, files, recordings, enrichments, acquisitions, packages, parts] = await Promise.all([
         table('study_members', COLUMNS.studyMembers),
         table('research_files', RESEARCH_FILE_COLUMNS.files),
         table('research_file_recordings', RESEARCH_FILE_COLUMNS.recordings),
         table('research_enrichments', RESEARCH_FILE_COLUMNS.enrichments),
         // הטבלה נוספה במיגרציה 0016. בלעדיה שאר המאגר פועל כרגיל.
-        table('research_acquisitions', RESEARCH_FILE_COLUMNS.acquisitions).catch((error: unknown) => {
-          if (error instanceof ResearchFileError && error.reason === 'not_ready') return null;
-          throw error;
-        }),
+        table('research_acquisitions', RESEARCH_FILE_COLUMNS.acquisitions).catch(nullWhenNotReady),
+        // שתי הטבלאות נוספו במיגרציה 0019. בלעדיהן התמונות נשמרות כרגיל.
+        table('book_packages', RESEARCH_FILE_COLUMNS.packages).catch(nullWhenNotReady),
+        table('book_package_parts', RESEARCH_FILE_COLUMNS.packageParts).catch(nullWhenNotReady),
       ]);
-      return mapResearchFileRows({ switches: switches.data, members, files, recordings, enrichments, acquisitions });
+      return mapResearchFileRows({ switches: switches.data, members, files, recordings, enrichments, acquisitions, packages, parts });
     } catch (error) {
       if (error instanceof AccessError) {
         throw new ResearchFileError(error.code === 'session_expired' ? 'session_expired' : error.code === 'network' ? 'network' : 'failed');
@@ -168,8 +179,16 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
     file: Pick<ResearchFile, 'id' | 'kind'>,
     options: { signal?: AbortSignal | undefined } = {},
   ): Promise<Uint8Array> {
+    return this.downloadObject(bucketOf(file.kind), file, options);
+  }
+
+  private async downloadObject(
+    bucket: string,
+    file: { id: string },
+    options: { signal?: AbortSignal | undefined },
+  ): Promise<Uint8Array> {
     const { data, error } = await this.client.storage
-      .from(bucketOf(file.kind))
+      .from(bucket)
       .download(this.pathOf(file), {}, options.signal === undefined ? {} : { signal: options.signal });
     if (error) {
       if (options.signal?.aborted === true) throw new ResearchFileError('cancelled');
@@ -250,8 +269,76 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
     });
   }
 
+  async reservePackage(input: NewBookPackage): Promise<string> {
+    const id = this.newId();
+    await this.write({
+      entity: 'book_package',
+      kind: 'create',
+      id,
+      values: {
+        edition_id: input.editionId,
+        source_type: input.source,
+        content_sha256: input.contentSha256,
+        reference_image_ids: [...input.referenceImageIds],
+        archive_count: input.archives.length,
+        parts: input.archives.flatMap((archive, archiveIndex) =>
+          archive.parts.map((part, partIndex) => ({
+            id: this.newId(),
+            archive_number: archiveIndex + 1,
+            archive_sha256: archive.sha256,
+            archive_byte_size: archive.byteSize,
+            part_number: partIndex + 1,
+            part_count: archive.parts.length,
+            sha256: part.sha256,
+            byte_size: part.byteSize,
+          })),
+        ),
+      },
+    });
+    return id;
+  }
+
+  async uploadPart(part: Pick<BookPackagePart, 'id'>, bytes: Uint8Array, options: TransferOptions = {}): Promise<void> {
+    const { status, code } = await this.uploader(
+      { bucket: PACKAGE_BUCKET, path: this.pathOf(part), mimeType: 'application/octet-stream' },
+      bytes,
+      options,
+    );
+    if (status < 200 || status > 299) throw new ResearchFileError(classifyStorageError(status, code));
+  }
+
+  downloadPart(
+    part: Pick<BookPackagePart, 'id'>,
+    options: { signal?: AbortSignal | undefined } = {},
+  ): Promise<Uint8Array> {
+    return this.downloadObject(PACKAGE_BUCKET, part, options);
+  }
+
+  async updatePart(part: BookPackagePart, status: 'stored' | 'missing'): Promise<void> {
+    await this.write({
+      entity: 'book_package_part',
+      kind: 'update',
+      id: part.id,
+      version: part.version,
+      values: { upload_status: status },
+    });
+  }
+
+  async updatePackage(entry: BookPackage, patch: { complete?: true; archived?: boolean }): Promise<void> {
+    await this.write({
+      entity: 'book_package',
+      kind: 'update',
+      id: entry.id,
+      version: entry.version,
+      values: {
+        package_status: patch.complete === true ? 'complete' : entry.status,
+        archived: patch.archived ?? entry.archivedAt !== null,
+      },
+    });
+  }
+
   /** הנתיב שהמסד קובע (`research_files_path_valid`): מזהה המחקר ומזהה הקובץ בלבד. */
-  private pathOf(file: Pick<ResearchFile, 'id'>): string {
+  private pathOf(file: { id: string }): string {
     return `${this.scope.studyId}/${file.id}`;
   }
 

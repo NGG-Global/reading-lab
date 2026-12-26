@@ -9,6 +9,7 @@ import { RESEARCH_FILE_CATEGORY_LABELS } from '../../utils/labels';
 import { FixationLoader } from '../brand/FixationLoader';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { BookStorageCard } from './BookStorageCard';
 import { EnrichmentsCard } from './EnrichmentsCard';
 import { EnrichmentImportCard } from './EnrichmentImportCard';
 import { FileCenterSummaryCards } from './FileCenterSummaryCards';
@@ -97,6 +98,7 @@ export function FileCenter({ dataset }: { dataset: StudyDataset }) {
           setFilters(EMPTY_FILE_FILTERS);
         }}
       />
+      <BookStorageCard dataset={dataset} snapshot={snapshot} />
       <EnrichmentImportCard dataset={dataset} snapshot={snapshot} />
       {canSeeRaw ? <EnrichmentsCard dataset={dataset} snapshot={snapshot} rows={rows} /> : null}
       <RawExportCard dataset={dataset} snapshot={snapshot} />

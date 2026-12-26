@@ -186,7 +186,7 @@ describe('recognising what may be stored', () => {
       ['raw_gaze', [ref]],
     ]);
     expect(readPaths.filter((path) => /info|scene/.test(path))).toEqual([]);
-    expect(JSON.stringify(storageRequest(at(result.files, 0), ['R'], { snapshot: { enabled: { stimuli: true, enrichments: true, eye_tracking: true }, files: [], enrichments: [], acquisitions: [] }, replaces: null }))).not.toContain('SYNTHETIC-NAME');
+    expect(JSON.stringify(storageRequest(at(result.files, 0), ['R'], { snapshot: { enabled: { stimuli: true, enrichments: true, eye_tracking: true }, files: [], enrichments: [], acquisitions: [], packages: [] }, replaces: null }))).not.toContain('SYNTHETIC-NAME');
   });
 
   it('rejects a corrupted archive before any file is offered', async () => {

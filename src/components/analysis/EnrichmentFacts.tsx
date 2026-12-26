@@ -3,6 +3,7 @@ import type { PupilGroupReport } from '../../services/gazeImport';
 import type { LocalAoiSetup } from '../../services/localMeasurement';
 import { formatNumber, MISSING_VALUE } from '../../utils/format';
 import { LOCAL_AOI_BLOCKER_LABELS, PUPIL_MAPPER_VARIANT_LABELS } from '../../utils/labels';
+import { LibraryImagePreview } from '../stimuli/LibraryImagePreview';
 import { Badge } from '../ui/Badge';
 import { LtrText } from '../ui/LtrText';
 
@@ -59,6 +60,7 @@ export function EnrichmentFacts({
           </div>
         ))}
       </dl>
+      {image === null ? null : <LibraryImagePreview image={image} />}
       {setup.blockers.length === 0 ? null : (
         <ul className="space-y-1 text-sm text-warning-ink">
           {setup.blockers.map((blocker) => (

@@ -1252,6 +1252,21 @@ action may also keep a copy in private Storage, when the study's switch is on.
   is derived on screen, never saved, and decides nothing. "Ready for export" means that
   the recording's counted data can enter an analysis file of its hypothesis.
 
+### Persistent book library (Phase 19A)
+
+Design, limits and access: [`research-file-storage.md`](research-file-storage.md), "The book library".
+`BookPackage` (`src/models/bookPackage.ts`) belongs to the file registry, not to `StudyDataset` or the
+JSON backup. It records that a set of `ReferenceImage` revisions was uploaded together, and the
+manifest of the original archive when one is kept. It never replaces the library's own rules:
+
+- An edition, its positions and its revisions are created only through the study dataset, with the
+  versions the form started from. A package points to them.
+- The reading order comes from `index.csv` for every language. No image is mirrored or changed.
+- **Cloud status** (`services/bookLibrary.ts`) is derived from the registry and never saved: a book is
+  "saved" only when every current image has a valid stored file and its package, if any, is complete.
+- **AOI progress** counts the spreads whose current revision has an approved version. A new
+  revision therefore starts without one, by design.
+
 ### Data acquisition from Pupil Cloud (Phase 18D)
 
 Flow and rules: [`pupil-cloud-integration.md`](pupil-cloud-integration.md), section 7a. A pull
@@ -1893,6 +1908,10 @@ These points were decided provisionally and should be confirmed:
     25 December 2026, without its terms. Still open: who may watch; how long a copy is kept and what happens after a withdrawal; the
     Supabase plan; the 30-minute address that can not be revoked; the video's first frame as time zero
     of the gaze data (not verified), and the tolerances of 500 ms and 25 ms (provisional).
+45. **Book library (Phase 19A).** Whether keeping full scans in the cloud is permitted for each book
+    (copyright); whether originals are needed when the space is short; whether viewers should see
+    the books; who may download a book; how long archived packages are kept; and the limits of 200 MB in
+    memory, 512 MB per book and four archives (provisional).
 
 ## מילון נתונים
 
@@ -2257,3 +2276,15 @@ These points were decided provisionally and should be confirmed:
 | `status` | קוד | כן | `reserved`, `stored`, `failed` או `missing`. רק `stored` ניתן לצפייה. |
 | `byteSize`, `crc32` | מספר, קוד, או `null` | לעותק שמור | גודל ובדיקת שלמות. |
 | `copiedBy`, `reservedAt`, `storedAt`, `archivedAt` | קוד חוקר/ת, מועדים | כן | נקבעים במסד. עותק בארכיון אינו ניתן לצפייה; הקובץ אינו נמחק. |
+
+### חבילת ספר – `BookPackage` (שלב 19A)
+
+| שדה | סוג | חובה | משמעות |
+| --- | --- | ---- | ------ |
+| `editionId`, `versionNumber` | מזהה, מספר | כן | המהדורה ומספר החבילה בה. המספר נקבע במסד. |
+| `source` | קוד | כן | `single_zip`, `complementary_zips` או `folder`. |
+| `contentSha256` | גיבוב | כן | גיבוב של המקומות, הסוגים, תוויות העמוד וגיבובי התמונות, לפי הסדר. |
+| `referenceImageIds` | רשימת מזהים | כן | גרסה אחת לכל מקום במהדורה. |
+| `archiveCount`, `parts` | מספר, רשימה | כן | קובצי ה-ZIP המקוריים וחלקיהם. 0 – לא נשמר מקור. |
+| `status` | קוד | כן | `incomplete` או `complete`. המסד בלבד קובע `complete`. |
+| `createdBy`, `createdAt`, `completedAt`, `archivedAt` | קוד חוקר/ת, מועדים | כן | נקבעים במסד. ארכוב אינו מוחק קבצים. |

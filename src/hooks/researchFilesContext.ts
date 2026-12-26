@@ -1,5 +1,6 @@
 import { createContext } from 'react';
 import type {
+  BookPackage,
   NewResearchAcquisition,
   NewResearchEnrichment,
   ResearchEnrichment,
@@ -9,6 +10,7 @@ import type {
   ResearchFileKind,
   ResearchFileSnapshot,
 } from '../models';
+import type { BookUploadOptions, BookUploadOutcome, BookUploadRequest } from '../services/bookPackageStore';
 import type { ReconcileOutcome, StoreFileRequest } from '../services/researchFileStore';
 
 /** `not_ready` – מיגרציה 0015 לא הורצה; שאר המערכת פועלת כרגיל. */
@@ -78,6 +80,14 @@ export interface ResearchFilesValue {
   addEnrichmentFiles: (enrichmentId: string, fileSha256s: readonly string[]) => Promise<void>;
   archiveFile: (file: ResearchFile, archived: boolean) => Promise<FileActionOutcome>;
   archiveEnrichment: (enrichment: ResearchEnrichment, archived: boolean) => Promise<FileActionOutcome>;
+  /** העלאת ספר שלם, עבור מהדורה שכבר רשומה. אינה זורקת. מנוהלת ב-`BookUploadsProvider`. */
+  storeBook: (request: BookUploadRequest, options?: BookUploadOptions) => Promise<BookUploadOutcome>;
+  /** הארכיונים המקוריים של חבילה, אחרי בדיקת הגיבוב. זורק `ResearchFileError`. */
+  downloadOriginals: (
+    entry: BookPackage,
+    options?: { signal?: AbortSignal; onProgress?: (receivedBytes: number, totalBytes: number) => void },
+  ) => Promise<Uint8Array<ArrayBuffer>[]>;
+  archivePackage: (entry: BookPackage, archived: boolean) => Promise<FileActionOutcome>;
   /** יישוב של העלאה שלא הושלמה, בלי הקובץ המקורי. */
   reconcile: (file: ResearchFile) => Promise<{ ok: true; outcome: ReconcileOutcome } | { ok: false; reason: ResearchFileFailure }>;
 }

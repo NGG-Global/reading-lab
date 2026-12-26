@@ -24,7 +24,9 @@ administrator turns it on in the SQL Editor.
 
 Scene videos are kept apart, in `study-recordings` (see "Scene videos" below).
 
-Never stored: the ZIP archive itself, files that were not chosen, `info.json`,
+The original ZIP packages of books are kept in `study-book-packages` (see "The book library" below).
+
+Never stored: any other ZIP archive, files that were not chosen, `info.json`,
 video, audio, eye images, and the original file, folder, recording or
 enrichment names.
 
@@ -186,6 +188,45 @@ A build older than 18D cannot read the registry once a file of a new kind is sto
 Private copies of scene videos have a bucket, table, switch and function of their own, and are
 off by default: [`scene-video-storage.md`](scene-video-storage.md). They are not part of this
 registry or of the file center.
+
+## The book library (Phase 19A)
+
+On 26 December 2026 the project owner authorised storing book reference images **and the original
+ZIP packages of validated books** in private Storage. No other archive is covered. The deployment
+guide (Hebrew) is [`phase-19a-deployment.md`](phase-19a-deployment.md).
+
+- **Images** follow the path above: one `stimulus_image` per PNG, unchanged bytes. An image with the
+  same hash is stored once.
+- **A package** (`book_packages`) records which image revisions were uploaded together, with a
+  checksum over the ordered positions, kinds, labels and image hashes.
+- **The original archive** is split into parts of 6 MiB, the size up to which Supabase
+  recommends standard uploads, because a Free project limits a file to 50 MB. The manifest
+  (`book_package_parts`) states the size and SHA-256 of every part and of the whole. A download is
+  assembled and checked against both; a difference is refused.
+- **Resumable (TUS) uploads are not used.** They continue a transfer; the documentation does not
+  say that they exceed the file limit. An interrupted upload continues here at the first missing
+  image or part, after the same package is chosen again.
+- **Only checked content is kept** (`services/archivePurity.ts`). An archive with any file outside
+  the index, hidden data between or after the entries, unknown extra fields or a comment is not
+  stored. The images still are, and a clean ZIP is built from them on request. `Preview.jpg` is
+  accepted only as a complete JPEG with nothing after its end.
+- **A folder has no original.** Its ZIP is built from the stored PNG bytes and the index metadata:
+  the images are identical, the file as a whole is not.
+- **Several archives of one book** are read as one virtual folder only when the user declares them
+  parts of one book.
+- **Matching an edition** is by image hash. Identical images: the files are attached and no record
+  changes. Changed images: a new revision only after an explicit choice; AOI versions, segments and
+  saved decisions stay on the revision they were made on.
+- **Access:** administrators and researchers upload and download; viewers see the images only;
+  archiving is for administrators. A book may be downloaded to the device, unlike other stored files.
+- **In the browser** images are loaded when shown, at most 200 MB are kept, and all are dropped on
+  sign-out, session expiry, study switch and reload.
+- **What is measured:** the sizes in the file center are the registered sizes of confirmed files.
+  Reserved uploads are not included, and the total and free space of the project are not known here.
+
+Keeping the original roughly doubles the space of a book, since PNG images barely compress. Five
+books of 120 MB with their originals would pass the 1 GB of the Free plan (a calculation, not a
+measurement); the original can be left out for each book.
 
 ## Design notes
 

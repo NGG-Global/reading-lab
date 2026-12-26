@@ -7,6 +7,7 @@ import { limitPoints, toDrawnPoint, viewableImages } from '../../services/observ
 import { imageDataUrl } from '../../utils/dataUrl';
 import { formatNumber } from '../../utils/format';
 import { FixationCanvas } from '../analysis/FixationCanvas';
+import { LibraryImagePreview } from '../stimuli/LibraryImagePreview';
 import { CheckboxField } from '../ui/CheckboxField';
 import { LtrText } from '../ui/LtrText';
 import { Modal } from '../ui/Modal';
@@ -93,6 +94,7 @@ export function ObservationInspectionDialog({ dataset, reports, observations, in
               <p className="text-sm text-ink-2">
                 תמונה <LtrText mono>{view.code}</LtrText>
               </p>
+              <LibraryImagePreview key={view.image.id} image={view.image} />
               <CheckboxField checked={showAoi} disabled={view.aoiSet === null} onChange={setShowAoi}>
                 אזורי AOI מאושרים
               </CheckboxField>

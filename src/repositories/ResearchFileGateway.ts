@@ -1,4 +1,7 @@
 import type {
+  BookPackage,
+  BookPackagePart,
+  NewBookPackage,
   NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
@@ -58,4 +61,11 @@ export interface ResearchFileGateway {
     enrichment: ResearchEnrichment,
     patch: { fileSha256s?: readonly string[]; archived?: boolean },
   ): Promise<void>;
+  /** רושם חבילת ספר עם המניפסט של כל חלקיה, בפעולה אחת. בלי מיגרציה 0019 – `not_ready`. */
+  reservePackage(input: NewBookPackage): Promise<string>;
+  uploadPart(part: Pick<BookPackagePart, 'id'>, bytes: Uint8Array, options?: TransferOptions): Promise<void>;
+  downloadPart(part: Pick<BookPackagePart, 'id'>, options?: { signal?: AbortSignal | undefined }): Promise<Uint8Array>;
+  updatePart(part: BookPackagePart, status: 'stored' | 'missing'): Promise<void>;
+  /** `complete` מתקבל רק כשהמסד מוצא את כל התמונות והחלקים; אחרת `incomplete`. */
+  updatePackage(entry: BookPackage, patch: { complete?: true; archived?: boolean }): Promise<void>;
 }

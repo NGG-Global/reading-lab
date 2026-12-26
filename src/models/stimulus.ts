@@ -90,6 +90,10 @@ export type StimulusIndexColumn = 'order' | 'kind' | 'file' | 'page_label';
 export type ImageSetIssueCode =
   /** ארכיון ZIP שנדחה (נתיב לא בטוח, הצפנה, קישור, ZIP64, כפילות, פגם או חריגה מהמגבלות). */
   | 'archive_rejected'
+  /** שני חלקים של ספר שיש בשניהם אותו קובץ. */
+  | 'parts_overlap'
+  /** חלק שאין בו תיקיית References. */
+  | 'part_without_images'
   /** הדפדפן אינו תומך בפריסת ZIP; אפשר לבחור את התיקייה עצמה. */
   | 'archive_unsupported_browser'
   | 'too_many_files'

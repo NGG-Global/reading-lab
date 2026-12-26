@@ -1,6 +1,9 @@
 import { crc32 } from '../utils/crc32';
 
-/** כותב ארכיון ZIP ללא דחיסה, בזיכרון. משמש את ארכיוני ההדגמה הסינתטיים בלבד. */
+/**
+ * כותב ארכיון ZIP ללא דחיסה, בזיכרון. משמש להורדת ספר שנבנה מהתמונות
+ * השמורות (שלב 19A) ולארכיוני ההדגמה הסינתטיים.
+ */
 export function buildStoredZip(entries: readonly { path: string; data: Uint8Array }[]): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const files = entries.map((entry) => ({ name: encoder.encode(entry.path), data: entry.data, crc: crc32(entry.data) }));

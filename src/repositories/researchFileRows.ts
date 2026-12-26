@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type {
   AcquisitionEvidence,
   AcquisitionOutcome,
+  BookPackage,
+  BookPackagePart,
   PupilMapperVariant,
   ResearchAcquisition,
   ResearchEnrichment,
@@ -27,6 +29,10 @@ export const RESEARCH_FILE_COLUMNS = {
     'id, group_sha256, member_sha256s, file_sha256s, mapper_variant, version_number, replaces_enrichment_id, stored_by_member_id, created_at, archived_at, version',
   acquisitions:
     'id, source_kind, evidence, recording_id, pupil_enrichment_id, archive_sha256, archive_bytes, found_count, stored_count, already_stored_count, failed_count, outcome, reason_code, acquired_by_member_id, created_at',
+  packages:
+    'id, edition_id, version_number, source_type, content_sha256, reference_image_ids, archive_count, package_status, created_by_member_id, created_at, completed_at, archived_at, version',
+  packageParts:
+    'id, package_id, archive_number, archive_sha256, archive_byte_size, part_number, part_count, sha256, byte_size, upload_status, version',
 } as const;
 
 const text = z.string().min(1);
@@ -122,6 +128,72 @@ const acquisitionRow = z.object({
   created_at: text,
 });
 
+const packageRow = z.object({
+  id: text,
+  edition_id: text,
+  version_number: count,
+  source_type: vocabulary<BookPackage['source']>({ single_zip: true, complementary_zips: true, folder: true }),
+  content_sha256: text,
+  reference_image_ids: z.array(text),
+  archive_count: count,
+  package_status: vocabulary<BookPackage['status']>({ incomplete: true, complete: true }),
+  created_by_member_id: text,
+  created_at: text,
+  completed_at: text.nullable(),
+  archived_at: text.nullable(),
+  version: count,
+});
+
+const packagePartRow = z.object({
+  id: text,
+  package_id: text,
+  archive_number: count,
+  archive_sha256: text,
+  archive_byte_size: z.number(),
+  part_number: count,
+  part_count: count,
+  sha256: text,
+  byte_size: z.number(),
+  upload_status: vocabulary<BookPackagePart['uploadStatus']>({ reserved: true, stored: true, missing: true }),
+  version: count,
+});
+
+function mapPackages(packages: unknown, parts: unknown, codes: ReadonlyMap<string, string | null>): BookPackage[] {
+  const partsOf = new Map<string, BookPackagePart[]>();
+  for (const row of parseRows(packagePartRow, parts, 'book_package_parts')) {
+    const list = partsOf.get(row.package_id) ?? [];
+    list.push({
+      id: row.id,
+      archiveNumber: row.archive_number,
+      archiveSha256: row.archive_sha256,
+      archiveByteSize: row.archive_byte_size,
+      partNumber: row.part_number,
+      partCount: row.part_count,
+      sha256: row.sha256,
+      byteSize: row.byte_size,
+      uploadStatus: row.upload_status,
+      version: row.version,
+    });
+    partsOf.set(row.package_id, list);
+  }
+  return parseRows(packageRow, packages, 'book_packages').map((row) => ({
+    id: row.id,
+    editionId: row.edition_id,
+    versionNumber: row.version_number,
+    source: row.source_type,
+    contentSha256: row.content_sha256,
+    referenceImageIds: row.reference_image_ids,
+    archiveCount: row.archive_count,
+    status: row.package_status,
+    createdBy: codes.get(row.created_by_member_id) ?? null,
+    createdAt: row.created_at,
+    completedAt: row.completed_at,
+    archivedAt: row.archived_at,
+    version: row.version,
+    parts: (partsOf.get(row.id) ?? []).sort((a, b) => a.archiveNumber - b.archiveNumber || a.partNumber - b.partNumber),
+  }));
+}
+
 export function mapResearchFileRows(rows: {
   switches: unknown;
   members: unknown;
@@ -130,6 +202,9 @@ export function mapResearchFileRows(rows: {
   enrichments: unknown;
   /** `null` – הטבלה אינה קיימת (מיגרציה 0016 לא הורצה). */
   acquisitions: unknown;
+  /** `null` – מיגרציה 0019 לא הורצה. */
+  packages: unknown;
+  parts: unknown;
 }): ResearchFileSnapshot {
   const [switches] = parseRows(switchRow, [rows.switches], 'studies');
   const codes = new Map(
@@ -208,5 +283,6 @@ export function mapResearchFileRows(rows: {
               acquiredAt: row.created_at,
             }),
           ),
+    packages: rows.packages === null || rows.parts === null ? null : mapPackages(rows.packages, rows.parts, codes),
   };
 }
