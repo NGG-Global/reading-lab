@@ -452,7 +452,8 @@ describe('persistent reference images', () => {
     memoryOf(files).objects.set(damaged.id, encoder.encode('damaged'));
 
     await openAs('researcher', files, { databases });
-    await within(editionCard()).findByText('שמורות במאגר: 3 מתוך 3');
+    // התמונות נטענות מעצמן, ולכן ייתכן שהקובץ הפגום כבר נדחה ברגע זה.
+    await within(editionCard()).findByText(/שמורות במאגר: [23] מתוך 3/);
     openImages();
     expect(await within(editionCard()).findByText('נטענו בביקור זה: 2 מתוך 3')).toBeInTheDocument();
     // הכריכה מוצגת בראש הכרטיס וגם ברשימה, ושתיהן מדווחות על הכישלון.
