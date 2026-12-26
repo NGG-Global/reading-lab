@@ -67,11 +67,11 @@ const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
 const MAX_COMMENT = 0xffff;
 
-function u16(bytes: Uint8Array, offset: number): number {
+export function u16(bytes: Uint8Array, offset: number): number {
   return (bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8);
 }
 
-function u32(bytes: Uint8Array, offset: number): number {
+export function u32(bytes: Uint8Array, offset: number): number {
   return (
     ((bytes[offset] ?? 0) |
       ((bytes[offset + 1] ?? 0) << 8) |
@@ -108,7 +108,7 @@ function decodeName(bytes: Uint8Array, utf8: boolean): string | null {
 }
 
 /** מאתר את רשומת הסיום של הארכיון. הערת הארכיון חייבת להסתיים בדיוק בסוף הקובץ. */
-function findEndOfCentralDirectory(bytes: Uint8Array): number | null {
+export function findEndOfCentralDirectory(bytes: Uint8Array): number | null {
   const earliest = Math.max(0, bytes.length - 22 - MAX_COMMENT);
   for (let offset = bytes.length - 22; offset >= earliest; offset -= 1) {
     if (u32(bytes, offset) === EOCD_SIGNATURE && offset + 22 + u16(bytes, offset + 20) === bytes.length) {

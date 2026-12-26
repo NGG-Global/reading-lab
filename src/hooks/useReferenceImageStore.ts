@@ -15,9 +15,12 @@ export function useReferenceImageStore(): ReferenceImageStoreValue {
 /**
  * טוען מהמאגר את התמונות השמורות שהמסך צריך, כל עוד `enabled`. תמונה שכבר בזיכרון אינה
  * יורדת שוב, ולכן מפעילים אותו רק כשהתמונות מוצגות (פתיחת ספר, עורך ה-AOI, ציר הכפולות).
+ * כל עוד המסך פתוח התמונות אינן מפונות מהזיכרון.
  */
 export function useStoredReferenceImages(images: readonly ReferenceImage[], enabled = true): void {
-  const { loadStored } = useReferenceImageStore();
+  const { loadStored, hold } = useReferenceImageStore();
+  // הסימון קודם להורדה, כדי שתמונה שהמסך צריך לא תפונה מיד כשהיא מגיעה.
+  useEffect(() => (enabled && images.length > 0 ? hold(images) : undefined), [enabled, images, hold]);
   useEffect(() => {
     if (enabled && images.length > 0) loadStored(images);
   }, [enabled, images, loadStored]);

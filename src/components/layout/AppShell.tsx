@@ -4,6 +4,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { AcquisitionQueuePanel } from '../files/AcquisitionQueuePanel';
 import { UploadQueuePanel } from '../files/UploadQueuePanel';
+import { BookUploadPanel } from '../stimuli/BookUploadPanel';
 import { Header } from './Header';
 import { MobileDrawer } from './MobileDrawer';
 import { getNavigationItem, getPageTitle, NAVIGATION_GROUP_LABELS } from './navigation';
@@ -95,6 +96,7 @@ export function AppShell() {
         >
           <div className="mx-auto w-full max-w-[90rem]">
             <AcquisitionQueuePanel />
+            <BookUploadPanel />
             <UploadQueuePanel />
           </div>
           <div key={pathname} className="animate-enter mx-auto w-full max-w-[90rem]">

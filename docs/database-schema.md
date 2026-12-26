@@ -118,7 +118,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0016_research_data_acquisition.sql` | Four further file kinds; the append-only `research_acquisitions`; `save_study_changes` with its entity |
 | `supabase/migrations/0017_observation_exports.sql` | The file names allowed in `analysis_exports` (one check constraint) |
 | `supabase/migrations/0018_scene_video_copies.sql` | `studies.video_storage_enabled`; the private bucket `study-recordings`; `scene_videos` with its RLS policies, grants, guard and audit; `save_study_changes` with the `scene_video` entity |
-| `supabase/setup.sql` | The eighteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0019_book_packages.sql` | The private bucket `study-book-packages`; `book_packages` and `book_package_parts` with their RLS policies, grants, guards and audit; `save_study_changes` with the two entities |
+| `supabase/setup.sql` | The nineteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -133,7 +134,7 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
 needs 0013 to 0015; one that ran 0001–0013 needs 0014 and 0015, and one that ran
-0001–0014 needs 0015; in every case 0016, 0017 and 0018 follow, in order.
+0001–0014 needs 0015; in every case 0016 to 0019 follow, in order.
 
 ## Entity-relationship diagram
 
@@ -395,6 +396,16 @@ of the archive, counts, outcome and reason code, member and time. Append only.
 One row per private copy of a scene video: recording, object path set by the database, size and
 CRC-32, state (`reserved`, `stored`, `failed`, `missing`), member and times. One active copy per
 recording. Readable by administrators and researchers only.
+
+### 32–33. Book packages (migration 0019)
+
+| Table | Contents |
+| ----- | -------- |
+| `book_packages` | One row per uploaded image set of an edition: version, source, checksum of the ordered content, the reference image revisions, number of kept archives, state, member and times. One active row per edition and checksum |
+| `book_package_parts` | Manifest of the original archives: archive and part number, size and SHA-256 of the part and of the whole archive, object path set by the database, state |
+
+Readable by administrators and researchers only. The images themselves are rows of
+`research_files`. No file or folder name is kept.
 
 ## Cross-study integrity
 
@@ -1045,6 +1056,25 @@ object is checked when a copy is confirmed. Tests from 2200. Design: `scene-vide
 - **Deployment:** not run on the Supabase project (`phase-18f-deployment.md`). No preflight query. A
   frontend of 18F loads the study without it.
 
+## Persistent book library (migration 0019)
+
+- **Bucket** `study-book-packages`: private, 20 MB per object, `application/octet-stream`. The
+  existing switch `studies.stimulus_storage_enabled` applies.
+- **Storage policies:** `select` of a stored part of an active package for administrators and
+  researchers; `insert` for a registered part that has not arrived, while the switch is on and
+  the study is open. No update or delete.
+- **A package is one revision of every position of its edition** (`23514` otherwise); its state
+  becomes `complete` only when every image has a valid stored file and every archive has all
+  its parts with the stated total size (`RLB01` otherwise). The database checks sizes, not
+  hashes; the application checks hashes on every download.
+- **Concurrency:** a unique index on the active package of an edition and checksum. The second
+  researcher gets `23505` and continues the first one's package.
+- Package and parts are created by one `book_package` operation; the member comes from the
+  session, never from the request. Archiving is for administrators.
+- **Deployment:** reported as run on the Supabase project on 26 December 2026; verification results not
+  reported (`phase-19a-deployment.md`). No preflight query.
+  A frontend of 19A loads the study without it. Tests 2300–2353.
+
 ## Mapping to the TypeScript model
 
 <a id="mapping-to-the-application-model"></a>
@@ -1116,7 +1146,7 @@ needed before designing the database.
 
 ## Tests
 
-`supabase/tests/rls-tests.sql` holds 455 tests in eighteen groups: installation
+`supabase/tests/rls-tests.sql` holds 748 tests in twenty-three groups: installation
 checks, anonymous access, authenticated non-members, viewers, researchers,
 cross-study access, role escalation, audit log protection, invalid
 relationships, data integrity and saving changes through
@@ -1127,7 +1157,8 @@ flag vocabulary, unique Pupil Cloud identifiers, the recording start time and
 manual classification), page-turn coding, the classification review of
 recordings, H3 observations and decisions, and the stimulus library and spread
 timeline, persistent analysis runs with controlled exports, and versioned
-AOI geometry (1700–1743). Each test runs with the database role and JWT
+AOI geometry (1700–1743), local measurement, stored research files, data acquisition,
+observation exports, scene videos and book packages (1800–2353). Each test runs with the database role and JWT
 claims of an API request and is rolled back afterwards; the fixtures are
 synthetic and are rolled back at the end.
 

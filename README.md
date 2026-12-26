@@ -104,6 +104,10 @@ children with Pupil Labs eye tracking.
   fixation map, scanpath and heatmap, quality counts, and controlled CSV exports at fixation
   level. No statistical tests. See
   [`docs/phase-18e-deployment.md`](./docs/phase-18e-deployment.md) (Hebrew).
+- Persistent book library (Phase 19A, `#/stimuli`): a book is uploaded once to the study's private
+  storage and opens on any device without selecting files; approved AOIs stay with their image
+  revision, and the original ZIP can be downloaded unchanged. Built on synthetic books only. See
+  [`docs/phase-19a-deployment.md`](./docs/phase-19a-deployment.md) (Hebrew).
 
 ## Research data model
 

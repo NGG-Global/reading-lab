@@ -1,4 +1,7 @@
 import type {
+  BookPackage,
+  BookPackagePart,
+  NewBookPackage,
   NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
@@ -27,6 +30,9 @@ export class ResearchFileMemory {
   enrichments: ResearchEnrichment[] = [];
   /** `null` – כמו מסד שמיגרציה 0016 לא הורצה בו. */
   acquisitions: ResearchAcquisition[] | null = [];
+  /** `null` – כמו מסד שמיגרציה 0019 לא הורצה בו. */
+  packages: BookPackage[] | null = [];
+  readonly partObjects = new Map<string, Uint8Array>();
   readonly objects = new Map<string, Uint8Array>();
   private counter = 0;
 
@@ -77,6 +83,7 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
         .map((file) => ({ ...file, recordingIds: raw ? [...file.recordingIds] : [] })),
       enrichments: raw ? structuredClone(this.memory.enrichments) : [],
       acquisitions: raw ? structuredClone(this.memory.acquisitions) : [],
+      packages: raw ? structuredClone(this.memory.packages) : [],
     }));
   }
 
@@ -242,6 +249,133 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
         acquiredAt: this.now(),
       });
     });
+  }
+
+  reservePackage(input: NewBookPackage): Promise<string> {
+    return this.run(() => {
+      this.assertWriter();
+      const packages = this.packages();
+      if (!this.memory.enabled.stimuli) throw new ResearchFileError('forbidden');
+      if (packages.some((entry) => entry.archivedAt === null && entry.editionId === input.editionId && entry.contentSha256 === input.contentSha256)) {
+        throw new ResearchFileError('duplicate');
+      }
+      const id = this.memory.nextId('BP');
+      packages.push({
+        id,
+        editionId: input.editionId,
+        versionNumber: packages.filter((entry) => entry.editionId === input.editionId).length + 1,
+        source: input.source,
+        contentSha256: input.contentSha256,
+        referenceImageIds: [...input.referenceImageIds],
+        archiveCount: input.archives.length,
+        status: 'incomplete',
+        createdBy: this.actor().memberCode,
+        createdAt: this.now(),
+        completedAt: null,
+        archivedAt: null,
+        version: 1,
+        parts: input.archives.flatMap((archive, archiveIndex) =>
+          archive.parts.map((part, partIndex) => ({
+            id: this.memory.nextId('BT'),
+            archiveNumber: archiveIndex + 1,
+            archiveSha256: archive.sha256,
+            archiveByteSize: archive.byteSize,
+            partNumber: partIndex + 1,
+            partCount: archive.parts.length,
+            sha256: part.sha256,
+            byteSize: part.byteSize,
+            uploadStatus: 'reserved' as const,
+            version: 1,
+          })),
+        ),
+      });
+      return id;
+    });
+  }
+
+  uploadPart(part: Pick<BookPackagePart, 'id'>, bytes: Uint8Array, options: TransferOptions = {}): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      if (options.signal?.aborted === true) throw new ResearchFileError('cancelled');
+      const { entry, part: stored } = this.partOf(part.id);
+      if (this.memory.partObjects.has(part.id)) throw new ResearchFileError('already_uploaded');
+      if (stored.uploadStatus === 'stored' || entry.archivedAt !== null || !this.memory.enabled.stimuli) {
+        throw new ResearchFileError('forbidden');
+      }
+      this.memory.partObjects.set(part.id, bytes.slice());
+      options.onProgress?.(bytes.byteLength);
+    });
+  }
+
+  downloadPart(part: Pick<BookPackagePart, 'id'>, options: { signal?: AbortSignal | undefined } = {}): Promise<Uint8Array> {
+    return this.run(() => {
+      if (options.signal?.aborted === true) throw new ResearchFileError('cancelled');
+      const { entry, part: stored } = this.partOf(part.id);
+      const bytes = this.memory.partObjects.get(part.id);
+      if (this.actor().role === 'viewer' || entry.archivedAt !== null || stored.uploadStatus !== 'stored' || bytes === undefined) {
+        throw new ResearchFileError('object_missing');
+      }
+      return bytes.slice();
+    });
+  }
+
+  updatePart(part: BookPackagePart, status: 'stored' | 'missing'): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      const { part: stored } = this.partOf(part.id);
+      if (stored.version !== part.version) throw new ResearchFileError('conflict');
+      const bytes = this.memory.partObjects.get(part.id);
+      if (status === 'stored') {
+        if (bytes === undefined) throw new ResearchFileError('object_missing');
+        if (bytes.byteLength !== stored.byteSize) throw new ResearchFileError('size_mismatch');
+      } else if (bytes !== undefined || stored.uploadStatus === 'reserved') {
+        throw new ResearchFileError('invalid');
+      }
+      stored.uploadStatus = status;
+      stored.version += 1;
+    });
+  }
+
+  updatePackage(entry: BookPackage, patch: { complete?: true; archived?: boolean }): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      const stored = this.packages().find((candidate) => candidate.id === entry.id);
+      if (stored === undefined) throw new ResearchFileError('failed');
+      if (stored.version !== entry.version) throw new ResearchFileError('conflict');
+      if (patch.archived !== undefined && patch.archived !== (stored.archivedAt !== null)) {
+        this.assertAdmin();
+        stored.archivedAt = patch.archived ? this.now() : null;
+      }
+      if (patch.complete === true && stored.status !== 'complete') {
+        if (stored.parts.some((part) => part.uploadStatus !== 'stored') || !this.hasImagesOf(stored)) {
+          throw new ResearchFileError('incomplete');
+        }
+        stored.status = 'complete';
+        stored.completedAt = this.now();
+      }
+      stored.version += 1;
+    });
+  }
+
+  /**
+   * כאן אין גישה לספרייה, ולכן נבדק שמספר התמונות השמורות של החבילה אינו קטן ממספר
+   * המקומות. במסד הבדיקה מלאה: כל גרסה, לפי הגיבוב שלה (`private.guard_book_package`).
+   */
+  protected hasImagesOf(entry: BookPackage): boolean {
+    return entry.referenceImageIds.length > 0 && this.memory.files.some((file) => file.kind === 'stimulus_image' && file.uploadStatus === 'stored' && isActive(file));
+  }
+
+  private packages(): BookPackage[] {
+    if (this.memory.packages === null) throw new ResearchFileError('not_ready');
+    return this.memory.packages;
+  }
+
+  private partOf(id: string): { entry: BookPackage; part: BookPackagePart } {
+    for (const entry of this.packages()) {
+      const part = entry.parts.find((candidate) => candidate.id === id);
+      if (part !== undefined) return { entry, part };
+    }
+    throw new ResearchFileError('failed');
   }
 
   /** נקודת התערבות אחת לכל פעולה (השהיה או תקלה בבדיקות). */

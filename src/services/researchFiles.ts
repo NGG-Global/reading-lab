@@ -34,7 +34,7 @@ export function categoryOfKind(kind: ResearchFileKind): ResearchFileCategory {
 }
 
 export function emptyResearchFileSnapshot(): ResearchFileSnapshot {
-  return { enabled: { stimuli: false, enrichments: false, eye_tracking: false }, files: [], enrichments: [], acquisitions: null };
+  return { enabled: { stimuli: false, enrichments: false, eye_tracking: false }, files: [], enrichments: [], acquisitions: null, packages: null };
 }
 
 /** הסוגים של ייצוא הקלטה שהמסד מקבל: לפני מיגרציה 0016 – קיבועים ומבט בלבד. */
@@ -167,4 +167,11 @@ export function filesOfRecording(files: readonly ResearchFile[], recordingId: Re
 /** נפח הקבצים שבמאגר, כולל קבצים בארכיון ובגרסאות קודמות (הם עדיין תופסים מקום). */
 export function storedBytes(files: readonly ResearchFile[]): number {
   return files.reduce((sum, file) => sum + (file.uploadStatus === 'stored' ? file.byteSize : 0), 0);
+}
+
+/** נפח חלקי ה-ZIP המקוריים של ספרים (שלב 19A), כולל חבילות בארכיון. */
+export function storedPackageBytes(packages: ResearchFileSnapshot['packages']): number {
+  return (packages ?? [])
+    .flatMap((entry) => entry.parts)
+    .reduce((sum, part) => sum + (part.uploadStatus === 'stored' ? part.byteSize : 0), 0);
 }

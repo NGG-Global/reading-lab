@@ -1,17 +1,18 @@
-import { Archive, CircleCheck, CloudUpload, ImagePlus, Shapes, TriangleAlert } from 'lucide-react';
+import { Archive, BookOpen, CircleCheck, CloudUpload, Download, Images, Shapes, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useReferenceImageStore, useStoredReferenceImages } from '../../hooks/useReferenceImageStore';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useStoreStimulusImages } from '../../hooks/useStoreStimulusImages';
 import { useStudyData } from '../../hooks/useStudyData';
+import { useCanSeeRawFiles } from '../../hooks/useCanSeeRawFiles';
 import { useCapabilities } from '../../hooks/useWorkspace';
-import type { ReferenceImage, StimulusEdition, StudyDataset } from '../../models';
+import type { ReferenceImage, StudyDataset } from '../../models';
 import { aoiSummaryOfImage } from '../../services/aoiSets';
+import type { BookSummary } from '../../services/bookLibrary';
 import type { ImageSetReadResult } from '../../services/stimulusImport';
 import {
   buildEditionArchiveChanges,
   buildNewRevisionChanges,
-  listEditionSlots,
   matchSlot,
   planReselection,
   type EditionSlot,
@@ -19,7 +20,7 @@ import {
 } from '../../services/stimulusLibrary';
 import { pickVersions, withExpectedVersions } from '../../services/writePlan';
 import { toIsoDate } from '../../utils/dates';
-import { formatCount, formatNumber } from '../../utils/format';
+import { formatCount, formatDateTime, formatFileSize, formatNumber, MISSING_VALUE } from '../../utils/format';
 import { AOI_SET_STATUS_LABELS, formatSlotLabel, SLOT_MATCH_LABELS, STRUCTURE_DIFFERENCE_LABELS } from '../../utils/labels';
 import { AoiEditorDialog } from '../aoi/AoiEditorDialog';
 import { SaveFeedback } from '../sync/SaveFeedback';
@@ -29,23 +30,33 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LtrText } from '../ui/LtrText';
+import { Meter } from '../ui/Meter';
+import { BookAoiDialog } from './BookAoiDialog';
+import { BookDownloadDialog } from './BookDownloadDialog';
+import { BOOK_CLOUD_STATUS_LABELS, BOOK_CLOUD_STATUS_TONES } from './bookText';
+import { BookUploadDialog, type BookUploadMode } from './BookUploadDialog';
+import { BookViewerDialog } from './BookViewerDialog';
 import { ImageSetIssues, ImageSetPicker } from './ImageSetPicker';
+import { LazyReferenceImage } from './LazyReferenceImage';
 import { ReferenceImageView } from './ReferenceImageView';
 import { SingleImageButton } from './SingleImageButton';
 import { editionTitle } from './stimulusText';
 
 interface EditionCardProps {
   dataset: StudyDataset;
-  edition: StimulusEdition;
+  book: BookSummary;
 }
 
+type OpenDialog = 'book' | 'spreads' | 'aoi' | 'download' | BookUploadMode | null;
+
 /**
- * מהדורה אחת בספרייה: המקומות ברצף, הגרסאות, מצב הטעינה של התמונות בביקור זה ומצב השמירה
- * שלהן במאגר המחקר (שלב 18C). תמונות שמורות נטענות אוטומטית כשפותחים את רשימת התמונות.
+ * ספר אחד בספרייה (שלב 19A): הכריכה, מצב הענן, הנפח והתקדמות אזורי העניין, והפעולות עליו.
+ * תמונות שמורות נטענות אוטומטית כשפותחים אותן; בכרטיס עצמו נטענת הכריכה בלבד.
  * בחירה מחדש של התמונות במכשיר מותאמת לכל מקום לפי גיבוב התוכן בלבד; תמונה שהשתנתה נשמרת
  * כגרסה חדשה רק לאחר אישור מפורש, והמקטעים שסומנו על הגרסה הקודמת נשארים עליה.
  */
-export function EditionCard({ dataset, edition }: EditionCardProps) {
+export function EditionCard({ dataset, book }: EditionCardProps) {
+  const { edition, slots } = book;
   const headingId = useId();
   const { canEdit, canArchive } = useCapabilities();
   const { versions } = useStudyData();
@@ -62,7 +73,11 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
   const [source, setSource] = useState<'stimulus_set' | 'single_image'>('stimulus_set');
   const [aoiImage, setAoiImage] = useState<{ image: ReferenceImage; label: string } | null>(null);
 
-  const slots = useMemo(() => listEditionSlots(dataset, edition.id), [dataset, edition.id]);
+  const canDownload = useCanSeeRawFiles();
+  const [opened, setOpened] = useState<OpenDialog>(null);
+  const closeDialog = () => {
+    setOpened(null);
+  };
   const imageIds = useMemo(
     () => new Set(slots.flatMap((slot) => slot.revisions.map((image) => image.id))),
     [slots],
@@ -80,8 +95,9 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
   useStoredReferenceImages(currentImages, isOpen);
   const savedCount = currentImages.filter((image) => files.isStored(image)).length;
   const loaded = slots.filter((slot) => store.get(slot.current.sha256) !== null).length;
-  const revisedSlots = slots.filter((slot) => slot.revisions.length > 1).length;
+  const latestRevision = Math.max(1, ...slots.map((slot) => slot.current.revision));
   const archived = edition.archivedOn !== null;
+  const canUpload = files.canStore && canEdit && !archived && book.status !== 'uploading';
   const changed = plan?.ok ? plan.matches.filter((match) => match.status === 'changed') : [];
 
   // תמונות שזהות לרשומה שמורה ואין להן עותק במאגר: אפשר לצרף להן את הקובץ, בלי לשנות את
@@ -163,40 +179,88 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
 
   return (
     <article aria-labelledby={headingId} className="space-y-4 rounded-xl border border-line bg-surface p-4 shadow-xs md:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 id={headingId} className="text-base font-semibold text-ink">
-            {editionTitle(edition, dataset.stories)}
-          </h3>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-2">
-            <span>{formatCount(slots.length, 'תמונה אחת ברצף', 'תמונות ברצף')}</span>
-            {revisedSlots > 0 ? <span>{`· ${formatNumber(revisedSlots)} עם יותר מגרסה אחת`}</span> : null}
-            <Badge tone={loaded === slots.length && slots.length > 0 ? 'success' : 'neutral'} dot>
-              {`נטענו בביקור זה: ${formatNumber(loaded)} מתוך ${formatNumber(slots.length)}`}
-            </Badge>
-            {files.isKnown ? (
-              <Badge tone={savedCount === slots.length && slots.length > 0 ? 'success' : 'neutral'} dot>
-                {`${files.isMemory ? 'במאגר ההדגמה' : 'שמורות במאגר'}: ${formatNumber(savedCount)} מתוך ${formatNumber(slots.length)}`}
+      <div className="flex flex-col gap-4 sm:flex-row">
+        {book.cover === null ? null : (
+          <div className="w-full shrink-0 sm:w-48">
+            <LazyReferenceImage image={book.cover} label="כריכת הספר" className="max-h-44" />
+          </div>
+        )}
+        <div className="min-w-0 flex-1 space-y-3">
+          <div>
+            <h3 id={headingId} className="text-base font-semibold text-ink">
+              {editionTitle(edition, dataset.stories)}
+            </h3>
+            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-ink-2">
+              <Badge tone={BOOK_CLOUD_STATUS_TONES[book.status]} dot>
+                {BOOK_CLOUD_STATUS_LABELS[book.status]}
               </Badge>
-            ) : null}
-            {archived ? <Badge tone="neutral">בארכיון</Badge> : null}
-          </p>
+              {files.isKnown ? (
+                <Badge tone={savedCount === slots.length && slots.length > 0 ? 'success' : 'neutral'} dot>
+                  {`${files.isMemory ? 'במאגר ההדגמה' : 'שמורות במאגר'}: ${formatNumber(savedCount)} מתוך ${formatNumber(slots.length)}`}
+                </Badge>
+              ) : null}
+              {archived ? <Badge tone="neutral">בארכיון</Badge> : null}
+            </p>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm lg:grid-cols-4">
+            <Fact label="כפולות">{formatNumber(book.spreadCount)}</Fact>
+            <Fact label="גרסה">{formatNumber(book.currentPackage?.versionNumber ?? latestRevision)}</Fact>
+            <Fact label="נפח בענן">
+              {book.storedImageBytes === null
+                ? MISSING_VALUE
+                : formatFileSize(book.storedImageBytes + (book.storedArchiveBytes ?? 0))}
+            </Fact>
+            <Fact label="עדכון אחרון">{book.lastUpdatedAt === null ? MISSING_VALUE : formatDateTime(book.lastUpdatedAt)}</Fact>
+          </dl>
+          <div className="space-y-1">
+            <p className="text-sm text-ink-2">
+              {`AOI מאושר ב-${formatNumber(book.spreadsWithApprovedAoi)} מתוך ${formatNumber(book.spreadCount)} כפולות · ${formatCount(book.approvedAoiCount, 'הגדרה מאושרת אחת', 'הגדרות מאושרות')} בסך הכול`}
+            </p>
+            <Meter
+              percent={book.spreadCount === 0 ? 0 : (book.spreadsWithApprovedAoi / book.spreadCount) * 100}
+              label="התקדמות אזורי העניין"
+            />
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button icon={<BookOpen size={16} aria-hidden="true" />} onClick={() => { setOpened('book'); }}>
+          פתיחת הספר
+        </Button>
+        <Button icon={<Images size={16} aria-hidden="true" />} onClick={() => { setOpened('spreads'); }}>
+          צפייה בכפולות
+        </Button>
+        <Button icon={<Shapes size={16} aria-hidden="true" />} onClick={() => { setOpened('aoi'); }}>
+          {canEdit && !archived ? 'עריכת אזורי עניין' : 'צפייה באזורי עניין'}
+        </Button>
+        {canDownload && savedCount > 0 ? (
+          <Button icon={<Download size={16} aria-hidden="true" />} onClick={() => { setOpened('download'); }}>
+            הורדת הספר כ-ZIP
+          </Button>
+        ) : null}
+        {canUpload && savedCount === 0 ? (
+          <Button variant="primary" icon={<CloudUpload size={16} aria-hidden="true" />} onClick={() => { setOpened('attach'); }}>
+            שמירת תמונות הספר בענן
+          </Button>
+        ) : null}
+        {canUpload && savedCount > 0 && book.status !== 'stored' ? (
+          <Button variant="primary" icon={<CloudUpload size={16} aria-hidden="true" />} onClick={() => { setOpened('repair'); }}>
+            השלמת קבצים חסרים
+          </Button>
+        ) : null}
+        {canUpload ? (
+          <Button icon={<CloudUpload size={16} aria-hidden="true" />} onClick={() => { setOpened('new_version'); }}>
+            העלאת גרסה חדשה
+          </Button>
+        ) : null}
         {savedCount > 0 ? (
-          <OpenFilesButton
-            filters={{
-              type: 'stimuli',
-              book: bookKey(edition),
-              printedLanguage: edition.printedLanguage,
-            }}
-          >
+          <OpenFilesButton filters={{ type: 'stimuli', book: bookKey(edition), printedLanguage: edition.printedLanguage }}>
             קבצים במרכז הקבצים
           </OpenFilesButton>
         ) : null}
         {canArchive && !archived ? (
           <Button
-            size="sm"
             variant="ghost"
             icon={<Archive size={15} aria-hidden="true" />}
             disabled={archiveAction.isBusy}
@@ -207,15 +271,17 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
             העברה לארכיון
           </Button>
         ) : null}
-        </div>
       </div>
       <SaveFeedback failure={archiveAction.failure} />
 
-      <div className="space-y-2">
-        <p className="flex items-center gap-2 text-sm font-medium text-ink">
-          <ImagePlus size={16} className="text-ink-3" aria-hidden="true" />
-          בחירת התמונות מהמכשיר
-        </p>
+      <details className="rounded-md border border-line">
+        <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm font-medium text-ink">
+          בחירת תמונות מהמכשיר, ללא העלאת הספר
+          <Badge tone={loaded === slots.length && slots.length > 0 ? 'success' : 'neutral'} dot>
+            {`נטענו בביקור זה: ${formatNumber(loaded)} מתוך ${formatNumber(slots.length)}`}
+          </Badge>
+        </summary>
+        <div className="space-y-2 border-t border-line p-3">
         <ImageSetPicker onLoaded={handleLoaded} />
         {result && result.issues.length > 0 ? <ImageSetIssues issues={result.issues} /> : null}
         {plan && !plan.ok ? (
@@ -313,7 +379,8 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
             {notice}
           </p>
         ) : null}
-      </div>
+        </div>
+      </details>
 
       <details
         className="rounded-md border border-line"
@@ -385,6 +452,14 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
         </ol>
       </details>
 
+      {opened === 'book' || opened === 'spreads' ? (
+        <BookViewerDialog dataset={dataset} book={book} spreadsOnly={opened === 'spreads'} onClose={closeDialog} />
+      ) : null}
+      {opened === 'aoi' ? <BookAoiDialog dataset={dataset} book={book} onClose={closeDialog} /> : null}
+      {opened === 'download' ? <BookDownloadDialog dataset={dataset} book={book} onClose={closeDialog} /> : null}
+      {opened === 'attach' || opened === 'repair' || opened === 'new_version' ? (
+        <BookUploadDialog dataset={dataset} edition={edition} mode={opened} onClose={closeDialog} />
+      ) : null}
       {aoiImage ? (
         <AoiEditorDialog
           dataset={dataset}
@@ -421,5 +496,14 @@ export function EditionCard({ dataset, edition }: EditionCardProps) {
         </ConfirmDialog>
       ) : null}
     </article>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-ink-2">{label}</dt>
+      <dd className="font-medium text-ink tabular-nums">{children}</dd>
+    </div>
   );
 }

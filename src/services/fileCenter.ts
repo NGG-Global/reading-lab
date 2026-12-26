@@ -20,6 +20,7 @@ import {
   replacedFileIds,
   storedBytes,
   storedFileOfImage,
+  storedPackageBytes,
 } from './researchFiles';
 import { listActiveEditions, listEditionSlots, recordingBook } from './stimulusLibrary';
 
@@ -192,7 +193,7 @@ export function summarizeFiles(
   for (const row of rows) for (const condition of row.conditions) conditions[condition] += 1;
   return {
     storedFiles: available.length,
-    usedBytes: storedBytes(snapshot.files),
+    usedBytes: storedBytes(snapshot.files) + storedPackageBytes(snapshot.packages),
     referenceImages: available.filter((row) => row.file.kind === 'stimulus_image').length,
     imagesWithoutFile: listActiveEditions(dataset)
       .flatMap((edition) => listEditionSlots(dataset, edition.id))

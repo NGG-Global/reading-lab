@@ -10,6 +10,7 @@ import { formatNumber } from '../../utils/format';
 import { LOCAL_GAZE_CATEGORY_LABELS } from '../../utils/labels';
 import { CategoryMark } from '../analysis/CategoryMark';
 import { FixationCanvas } from '../analysis/FixationCanvas';
+import { LibraryImagePreview } from '../stimuli/LibraryImagePreview';
 import { CheckboxField } from '../ui/CheckboxField';
 import { ChoiceGroup } from '../ui/ChoiceGroup';
 import { Field } from '../ui/Field';
@@ -152,6 +153,7 @@ export function VisualExplorer({ images, rows, onOpen }: VisualExplorerProps) {
           </p>
         </div>
         <div className="space-y-4">
+          <LibraryImagePreview key={view.image.id} image={view.image} />
           {mode === 'heatmap' ? (
             <section className="space-y-3">
               <ChoiceGroup legend="שקלול הקיבועים" name="heatmap-weighting" options={WEIGHTING_OPTIONS} value={effectiveWeighting ?? ''} onChange={setWeighting} />

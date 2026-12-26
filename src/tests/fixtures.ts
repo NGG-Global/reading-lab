@@ -383,6 +383,12 @@ export function aoiSet(
   };
 }
 
+/** הערך עצמו, או כישלון בבדיקה כשהוא חסר. */
+export function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('value expected');
+  return value;
+}
+
 /** מחזיר את הרשומה שבמקום הנתון, או נכשל בבדיקה כאשר היא חסרה. */
 export function at<T>(items: readonly T[], index: number): T {
   const item = items[index];

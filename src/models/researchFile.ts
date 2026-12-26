@@ -1,4 +1,5 @@
 import type { ResearchAcquisition } from './acquisition';
+import type { BookPackage } from './bookPackage';
 import type { PupilMapperVariant } from './gaze';
 
 /**
@@ -105,6 +106,8 @@ export interface ResearchFileSnapshot {
    * מוסיפה (אירועים, מצמוצים, סקאדות וזמני המצלמה) אינם מוצעים לשמירה.
    */
   acquisitions: ResearchAcquisition[] | null;
+  /** חבילות הספרים. `null` – מיגרציה 0019 לא הורצה: התמונות נשמרות, בלי תיעוד החבילה ובלי ה-ZIP. */
+  packages: BookPackage[] | null;
 }
 
 /** רישום של קובץ לפני ההעלאה. המיקום, הגרסה והמצב נקבעים במסד. */
@@ -158,6 +161,7 @@ export type ResearchFileFailure =
   | 'size_mismatch'
   | 'hash_mismatch'
   | 'read_failed'
+  | 'incomplete'
   | 'quota'
   | 'rate_limited'
   | 'network'

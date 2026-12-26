@@ -1215,6 +1215,8 @@ export function formatSlotLabel(slot: { kind: ReferenceImageKind; ordinal: numbe
 
 export const IMAGE_SET_ISSUE_LABELS: Record<ImageSetIssueCode, string> = {
   archive_rejected: 'קובץ ה-ZIP נדחה ולא נקרא.',
+  parts_overlap: 'אותו קובץ נמצא בשני חלקי הספר',
+  part_without_images: 'באחד הקבצים אין תיקיית References ואין אינדקס',
   archive_unsupported_browser:
     'הדפדפן אינו תומך בפריסה של קובץ ZIP דחוס. אפשר לפרוס אותו במחשב ולבחור את התיקייה עצמה.',
   too_many_files: 'בתיקייה שנבחרה יש יותר מדי קבצים (המגבלה: 1,000).',
@@ -1836,6 +1838,7 @@ export const RESEARCH_FILE_FAILURE_LABELS: Record<ResearchFileFailure, string> =
   size_mismatch: 'הגודל של הקובץ במאגר שונה מהרישום.',
   hash_mismatch: 'התוכן אינו תואם את הגיבוב הרשום, ולכן לא נעשה בו שימוש.',
   read_failed: 'לא ניתן לקרוא את הקובץ מהמכשיר. יש לבחור אותו שוב.',
+  incomplete: 'החבילה אינה שלמה: חסרים במאגר תמונות או חלקים של הקובץ המקורי.',
   quota: 'מכסת האחסון או התעבורה של הפרויקט מוצתה. יש לפנות למנהל/ת הפרויקט ב-Supabase.',
   rate_limited: 'השירות עמוס. אפשר לנסות שוב בעוד זמן קצר.',
   network: 'אין חיבור לשרת. אפשר לנסות שוב כשהחיבור יחזור.',

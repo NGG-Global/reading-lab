@@ -107,7 +107,7 @@ describe('gaze over the scene video', () => {
       storedRawFile('f-3', 'raw_gaze', 'R-1', { storedAt: '2026-12-26T08:00:00Z', archivedAt: '2026-12-26T09:00:00Z' }),
       storedRawFile('f-4', 'raw_fixations', 'R-2'),
     ];
-    const snapshot: ResearchFileSnapshot = { enabled: { stimuli: false, enrichments: false, eye_tracking: true }, files, enrichments: [], acquisitions: [] };
+    const snapshot: ResearchFileSnapshot = { enabled: { stimuli: false, enrichments: false, eye_tracking: true }, files, enrichments: [], acquisitions: [], packages: [] };
     const found = sceneGazeFiles(snapshot, clip);
     expect([found.raw_gaze?.id, found.raw_fixations, found.scene_timestamps]).toEqual(['f-2', null, null]);
     expect(sceneGazeFiles(null, clip).raw_gaze).toBeNull();

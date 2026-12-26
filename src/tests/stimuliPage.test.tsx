@@ -381,7 +381,8 @@ describe('persistent reference images', () => {
 
     first.unmount();
     await openAs('viewer', files, { databases });
-    expect(await within(editionCard()).findByText('נטענו בביקור זה: 0 מתוך 3')).toBeInTheDocument();
+    // בלי לבחור דבר: תחילה הכריכה בלבד, ושאר התמונות רק כשפותחים את הרשימה.
+    expect(await within(editionCard()).findByText('נטענו בביקור זה: 1 מתוך 3')).toBeInTheDocument();
     openImages();
     expect(await within(editionCard()).findByText('נטענו בביקור זה: 3 מתוך 3')).toBeInTheDocument();
     expect(within(editionCard()).queryByText('התמונה לא נטענה בביקור זה')).not.toBeInTheDocument();
@@ -454,7 +455,8 @@ describe('persistent reference images', () => {
     await within(editionCard()).findByText('שמורות במאגר: 3 מתוך 3');
     openImages();
     expect(await within(editionCard()).findByText('נטענו בביקור זה: 2 מתוך 3')).toBeInTheDocument();
-    expect(await within(editionCard()).findByRole('button', { name: 'ניסיון חוזר' })).toBeInTheDocument();
+    // הכריכה מוצגת בראש הכרטיס וגם ברשימה, ושתיהן מדווחות על הכישלון.
+    expect(await within(editionCard()).findAllByRole('button', { name: 'ניסיון חוזר' })).toHaveLength(2);
     expect(await within(editionCard()).findByText('שמורות במאגר: 2 מתוך 3')).toBeInTheDocument();
     expect(memoryOf(files).files[0]?.validation).toBe('invalid');
   });

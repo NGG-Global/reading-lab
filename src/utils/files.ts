@@ -44,10 +44,18 @@ export async function readFileBytes(file: File, maxBytes: number): Promise<ReadB
  * בודק שהדפדפן מצליח לפענח תמונת PNG, בלי להציג אותה ובלי כתובת `blob:`. בסביבה
  * שאין בה `createImageBitmap` נשארת הבדיקה המבנית של הקובץ בלבד.
  */
-export async function browserDecodesPng(bytes: Uint8Array): Promise<boolean> {
+export function browserDecodesPng(bytes: Uint8Array): Promise<boolean> {
+  return browserDecodes(bytes, 'image/png');
+}
+
+export function browserDecodesJpeg(bytes: Uint8Array): Promise<boolean> {
+  return browserDecodes(bytes, 'image/jpeg');
+}
+
+async function browserDecodes(bytes: Uint8Array, type: string): Promise<boolean> {
   if (typeof createImageBitmap !== 'function') return true;
   try {
-    const bitmap = await createImageBitmap(new Blob([bytes.slice()], { type: 'image/png' }));
+    const bitmap = await createImageBitmap(new Blob([bytes.slice()], { type }));
     bitmap.close();
     return true;
   } catch {

@@ -260,6 +260,91 @@ describe('writing', () => {
   });
 });
 
+describe('book packages (migration 0019)', () => {
+  const PACKAGE_ROW = {
+    id: 'package-1',
+    study_id: 'study-a',
+    edition_id: 'edition-1',
+    version_number: 1,
+    source_type: 'single_zip',
+    content_sha256: 'd'.repeat(64),
+    reference_image_ids: ['image-1', 'image-2'],
+    archive_count: 1,
+    package_status: 'incomplete',
+    created_by_member_id: 'member-1',
+    created_at: '2026-12-26T10:00:00Z',
+    completed_at: null,
+    archived_at: null,
+    version: 1,
+  };
+  const partRow = (number: number) => ({
+    id: `part-${String(number)}`,
+    study_id: 'study-a',
+    package_id: 'package-1',
+    archive_number: 1,
+    archive_sha256: 'e'.repeat(64),
+    archive_byte_size: 9,
+    part_number: number,
+    part_count: 2,
+    sha256: String(number).repeat(64),
+    byte_size: number === 1 ? 6 : 3,
+    upload_status: number === 1 ? 'stored' : 'reserved',
+    version: number === 1 ? 2 : 1,
+  });
+  const WITH_PACKAGES = { ...TABLES, book_packages: [PACKAGE_ROW], book_package_parts: [partRow(2), partRow(1)] };
+
+  it('reads the packages with their parts, and works without the migration', async () => {
+    const { packages } = await gatewayOver(tableResponder(WITH_PACKAGES)).gateway.load();
+    expect(packages).toMatchObject([{ id: 'package-1', editionId: 'edition-1', status: 'incomplete', createdBy: 'RA-01', archivedAt: null }]);
+    expect(packages?.[0]?.parts.map((part) => [part.partNumber, part.uploadStatus])).toEqual([[1, 'stored'], [2, 'reserved']]);
+    const missing = gatewayOver((call) =>
+      call.table?.startsWith('book_package') === true ? failure(404, 'PGRST205') : tableResponder(TABLES)(call),
+    );
+    const snapshot = await missing.gateway.load();
+    expect(snapshot.packages).toBeNull();
+    expect(snapshot.files).toHaveLength(1);
+  });
+
+  it('registers a package with its parts in one save, without a file name or a path', async () => {
+    const { gateway, fake } = gatewayOver();
+    await gateway.reservePackage({
+      editionId: 'edition-1',
+      source: 'single_zip',
+      contentSha256: 'd'.repeat(64),
+      referenceImageIds: ['image-1'],
+      archives: [{ sha256: 'e'.repeat(64), byteSize: 9, parts: [{ sha256: '1'.repeat(64), byteSize: 6 }, { sha256: '2'.repeat(64), byteSize: 3 }] }],
+    });
+    const operations = fake.rpcCalls[0]?.args.p_operations as { entity: string; kind: string; values: { parts: object[] } }[];
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ entity: 'book_package', kind: 'create', values: { edition_id: 'edition-1', archive_count: 1 } });
+    expect(operations[0]?.values.parts).toMatchObject([
+      { archive_number: 1, part_number: 1, part_count: 2, byte_size: 6 },
+      { archive_number: 1, part_number: 2, part_count: 2, byte_size: 3 },
+    ]);
+    expect(JSON.stringify(operations)).not.toMatch(/path|bucket|\.zip|file_name/);
+  });
+
+  it('sends each part to the private package bucket, and confirms with the version it read', async () => {
+    const { gateway, uploader, fake } = gatewayOver(tableResponder(WITH_PACKAGES));
+    const entry = (await gateway.load()).packages?.[0];
+    const part = entry?.parts[1];
+    if (!entry || !part) throw new Error('part expected');
+    await gateway.uploadPart(part, new Uint8Array([1, 2, 3]));
+    expect(uploader).toHaveBeenCalledWith(
+      { bucket: 'study-book-packages', path: 'study-a/part-2', mimeType: 'application/octet-stream' },
+      new Uint8Array([1, 2, 3]),
+      {},
+    );
+    await gateway.updatePart(part, 'stored');
+    await gateway.updatePackage(entry, { complete: true });
+    expect(fake.rpcCalls.map((call) => (call.args.p_operations as object[])[0])).toEqual([
+      { entity: 'book_package_part', kind: 'update', id: 'part-2', version: 1, values: { upload_status: 'stored' } },
+      { entity: 'book_package', kind: 'update', id: 'package-1', version: 1, values: { package_status: 'complete', archived: false } },
+    ]);
+    expect(classifyRegistryError({ code: 'RLB01', message: '' }, 400)).toBe('incomplete');
+  });
+});
+
 describe('error codes', () => {
   it.each([
     [402, '', 'quota'],

@@ -12,6 +12,7 @@ import { useReportUnsaved } from '../hooks/useReportUnsaved';
 import { useCanEdit } from '../hooks/useWorkspace';
 import type { NewResearchAcquisition, NewResearchEnrichment, ResearchFile, ResearchFileFailure, ResearchFileSnapshot } from '../models';
 import { ResearchFileError, toResearchFileFailure, type ResearchFileGateway } from '../repositories';
+import { downloadOriginalArchives, storeBookPackage } from '../services/bookPackageStore';
 import { downloadVerified, reconcileReservedFile, storeResearchFile } from '../services/researchFileStore';
 
 interface Batch {
@@ -298,6 +299,21 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
       addEnrichmentFiles,
       archiveFile: (file, archived) => act(() => gateway.update(file, { archived })),
       archiveEnrichment: (enrichment, archived) => act(() => gateway.updateEnrichment(enrichment, { archived })),
+      storeBook: async (request, options) => {
+        const outcome = await storeBookPackage(gateway, request, options);
+        await refresh();
+        return outcome;
+      },
+      downloadOriginals: async (entry, options) => {
+        try {
+          return await downloadOriginalArchives(gateway, entry, options);
+        } catch (error) {
+          const reason = toResearchFileFailure(error);
+          if (reason === 'object_missing') void refresh();
+          throw new ResearchFileError(reason);
+        }
+      },
+      archivePackage: (entry, archived) => act(() => gateway.updatePackage(entry, { archived })),
       reconcile: async (file) => {
         try {
           return { ok: true, outcome: await reconcileReservedFile(gateway, file) };

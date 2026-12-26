@@ -1,7 +1,7 @@
 interface DownloadableFile {
   filename: string;
   mimeType: string;
-  content: string;
+  content: string | Uint8Array<ArrayBuffer>;
 }
 
 /**
