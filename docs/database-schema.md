@@ -1071,7 +1071,8 @@ object is checked when a copy is confirmed. Tests from 2200. Design: `scene-vide
   researcher gets `23505` and continues the first one's package.
 - Package and parts are created by one `book_package` operation; the member comes from the
   session, never from the request. Archiving is for administrators.
-- **Deployment:** not run on the Supabase project (`phase-19a-deployment.md`). No preflight query.
+- **Deployment:** reported as run on the Supabase project on 26 December 2026; verification results not
+  reported (`phase-19a-deployment.md`). No preflight query.
   A frontend of 19A loads the study without it. Tests 2300–2353.
 
 ## Mapping to the TypeScript model

@@ -2142,7 +2142,9 @@ reported); deployment of the function was not reported. The project owner decide
 project owner approved both and instructed merging Phase 18F into `main`, and reported that the lab gave its approval (its terms were
 not reported). Both switches stay off until the team turns them on. A build of Phase 18F loads the study without 0018.
 Phase 19A added migration 0019 and one private bucket (`docs/phase-19a-deployment.md`; acceptance checklist
-`docs/acceptance-phase19a.md`); it has not been run on the Supabase project, merged or published. A build of
+`docs/acceptance-phase19a.md`). On 26 December 2026 the project owner reported running 0019 on the Supabase project and
+instructed merging Phase 19A into `main`; the results of the verification query and of `rls-tests.sql` on the project were not
+reported, and the live access checks (part 2) have not been reported as completed. A build of
 Phase 19A loads the study without 0019, storing the images but no original ZIP; an older build keeps working after it.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
