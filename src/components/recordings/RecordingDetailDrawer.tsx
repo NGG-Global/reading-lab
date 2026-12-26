@@ -48,6 +48,7 @@ import { LtrText } from '../ui/LtrText';
 import { Modal } from '../ui/Modal';
 import { SelectInput } from '../ui/SelectInput';
 import { toOptions } from '../participants/formHelpers';
+import { PupilCloudWatchLink } from './PupilCloudWatchLink';
 import { RecordingAvailability } from './RecordingAvailability';
 import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
@@ -469,6 +470,9 @@ export function RecordingDetailDrawer({ dataset, recordingId, onClose }: Recordi
         </DrawerSection>
 
         <DrawerSection title="וידאו הסצנה">
+          <div className="mb-4 empty:hidden">
+            <PupilCloudWatchLink recording={recording} participantCode={child?.code ?? null} />
+          </div>
           <SceneVideoSection
             key={recording.id}
             recording={recording}

@@ -502,6 +502,14 @@ describe('scene video from an export folder (demo)', () => {
 });
 
 describe('scene video from an export folder (shared database)', () => {
+  it('offers watching a linked clip in Pupil Cloud, by a plain link and without any request', async () => {
+    await openDatabaseQueue('researcher');
+    const link = screen.getByRole('link', { name: /צפייה ב-Pupil Cloud/ });
+    expect(link).toHaveAttribute('href', 'https://cloud.pupil-labs.com/');
+    expect(screen.getByText(/לאיתור ההקלטה/).textContent).toContain('027');
+    noNetwork();
+  });
+
   it('lets a viewer watch the verified video, without saving anything', async () => {
     const view = await openDatabaseQueue('viewer');
     await chooseExport(view, standardExport());

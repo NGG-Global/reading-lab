@@ -320,6 +320,24 @@ Separate from the acquisition above: one recording per action, copied from serve
 storage without passing through the browser, off by default
 ([`scene-video-storage.md`](scene-video-storage.md)).
 
+## 7c. Watching in Pupil Cloud
+
+The Free Supabase plan does not fit scene videos (section 7b stays unused), so a recording is
+watched in Pupil Cloud's own player. "צפייה ב-Pupil Cloud" (recording drawer and classification
+queue, database workspace, linked recordings only) is a plain link that opens
+`https://cloud.pupil-labs.com/` in a new tab, with no referrer and nothing about the study in the
+address. The interface shows the participant code, start time (Israel) and duration to find the
+recording by.
+
+- The documentation describes no address of a single recording, so the link does not open one.
+  This was not checked on a live account.
+- Watching needs an account invited to the workspace. The Viewer role can play and download
+  recordings and can not edit or delete them (Pupil Labs documentation, read on 25 December 2026).
+- The application sends no request to Pupil Cloud, and the Content-Security-Policy is unchanged.
+  `scripts/validate-dist.mjs` permits this exact address as the target of a link only.
+- A time read in Pupil Cloud's player can be typed into the H3 form. That it equals the time of the
+  local player has not been verified.
+
 ## 8. Tests
 
 | File | Covers |

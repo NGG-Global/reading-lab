@@ -38,6 +38,7 @@ import {
   type VideoAssociation,
   type VideoPlayerController,
 } from './LocalVideoPlayer';
+import { PupilCloudWatchLink } from './PupilCloudWatchLink';
 import { RecordingClassificationForm } from './RecordingClassificationForm';
 import { RecordingHistory } from './RecordingHistory';
 import { SceneVideoBatchCard } from './SceneVideoBatchCard';
@@ -529,6 +530,8 @@ export function ClassificationQueue({ dataset, onDirtyChange }: ClassificationQu
                     הבאה
                   </Button>
                 </div>
+
+                <PupilCloudWatchLink recording={recording} participantCode={group?.participantCode ?? null} />
 
                 <LocalVideoPlayer
                   key={`video-${recording.id}-${String(sceneBatch.version)}`}

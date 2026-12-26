@@ -59,6 +59,13 @@ const FORBIDDEN_REASONS = new Map(
   FORBIDDEN_CATEGORIES.flatMap(({ reason, extensions }) => extensions.map((extension) => [extension, reason])),
 );
 
+/**
+ * The one permitted mention of Pupil Cloud: the fixed address of its web application as the
+ * target of a link the user clicks ("צפייה ב-Pupil Cloud"). Any other use of the address – a
+ * request, the API host, a path or an identifier after it – still fails the build.
+ */
+const PUPIL_CLOUD_LINK = /\bhref:(["'`])https:\/\/cloud\.pupil-labs\.com\/\1/g;
+
 /** Patterns that must not appear in any published text file. */
 const CONTENT_RULES = [
   { name: 'source-map reference', pattern: /sourceMappingURL=/ },
@@ -261,8 +268,9 @@ export function validateDist(distDirectory, options = {}) {
     }
     if (TEXT_EXTENSIONS.has(extension)) {
       const content = readFileSync(file.absolute, 'utf-8');
+      const withoutLink = content.replace(PUPIL_CLOUD_LINK, '');
       for (const rule of CONTENT_RULES) {
-        if (rule.pattern.test(content)) {
+        if (rule.pattern.test(withoutLink)) {
           // The matched text is deliberately not printed: it may be the secret itself.
           problems.push(`${file.path}: contains a ${rule.name}`);
         }

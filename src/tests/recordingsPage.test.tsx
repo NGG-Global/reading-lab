@@ -272,6 +272,8 @@ describe('recordings page (demo)', () => {
     // בהדגמה אין עותקי וידאו, וקובץ מקומי נפתח בתור הסיווג בלבד: ללא נגן או כפתור.
     expect(within(panel).getByText(/לצפות גם בקובץ וידאו מהמכשיר, בלשונית "ממתינות לסיווג"/)).toBeInTheDocument();
     expect(panel.querySelector('video, iframe')).toBeNull();
+    // הקלטות ההדגמה בדויות ואינן קיימות ב-Pupil Cloud.
+    expect(within(panel).queryByRole('link', { name: /Pupil Cloud/ })).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /וידאו|צפייה|הורדה/ })).not.toBeInTheDocument();
     expect(within(panel).getByText('demo-cloud-x')).toBeInTheDocument();
     expect(within(panel).getByText('המערכת אינה מחשבת ואינה מציגה מדדי מבט', { exact: false })).toBeInTheDocument();
@@ -330,16 +332,41 @@ describe('recordings page (demo)', () => {
 });
 
 describe('recordings page (database)', () => {
-  async function openAs(role: 'viewer' | 'researcher' | 'admin') {
+  async function openAs(role: 'viewer' | 'researcher' | 'admin', dataset = recordingsDataset) {
     const auth = new FakeAuthRepository();
     auth.memberships = [membershipIn(STUDY_A, { role })];
-    const view = renderDatabaseApp({ auth, route: '/recordings', dataset: recordingsDataset });
+    const view = renderDatabaseApp({ auth, route: '/recordings', dataset });
     await view.user.type(await screen.findByLabelText('דוא״ל'), TEST_EMAIL);
     await view.user.type(screen.getByLabelText('סיסמה'), TEST_PASSWORD);
     await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
     await screen.findByRole('region', { name: 'טבלת ההקלטות' });
     return view;
   }
+
+  it('links to Pupil Cloud with the details to find the recording by, and nothing in the address', async () => {
+    const dataset = () => {
+      const base = recordingsDataset();
+      return {
+        ...base,
+        recordings: base.recordings.map((entry) =>
+          entry.id === 'R-3' ? { ...entry, recordedAt: '2026-12-01T08:15:30Z' } : entry,
+        ),
+      };
+    };
+    const view = await openAs('viewer', dataset);
+    const panel = await openRecording(view, 'R-3', '007A');
+    const link = within(panel).getByRole('link', { name: /צפייה ב-Pupil Cloud/ });
+    expect(link).toHaveAttribute('href', 'https://cloud.pupil-labs.com/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(within(panel).getByText(/לאיתור ההקלטה/).textContent).toMatch(/007A.*10:15:30.*שעון ישראל.*5:00/);
+  });
+
+  it('offers no Pupil Cloud link for a recording that is not linked to it', async () => {
+    const view = await openAs('researcher');
+    const panel = await openRecording(view, 'R-1', '007A');
+    expect(within(panel).queryByRole('link', { name: /Pupil Cloud/ })).not.toBeInTheDocument();
+  });
 
   it('is read-only for a viewer: no editing, no export, and no audit log', async () => {
     const view = await openAs('viewer');

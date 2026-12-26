@@ -957,6 +957,11 @@ The rules below are binding.
   quality flags, in one versioned update). "שמירה ומעבר לבאה" moves on only
   after the repository confirmed the save; skipping saves nothing. Never show
   eye-tracking measures outside the analysis page (see Phase 13 below).
+- **Watching in Pupil Cloud.** `PupilCloudWatchLink` (recording drawer, classification queue; database
+  workspace, linked recordings only) opens the Pupil Cloud web application in a new tab and shows the
+  participant code, start time (Israel) and duration to find the recording by. No address of a single
+  recording is documented, so the link is fixed: never add an identifier, code or path to it, and never
+  turn it into a request or an embedded player.
 - **H3 observation in the queue (10C).** After a clip is classified to the
   fictional-script condition the queue stays on it and shows
   `PageTurnObservationPanel`: the observations of the whole condition (every
@@ -1383,7 +1388,9 @@ path GitHub Pages reports). Reference public assets with a leading slash in
   file types and scans for secrets, source maps and personal data. Do not weaken
   it to make a build pass: extend the allow-list only after confirming the new
   file type cannot carry research data, and add a test in
-  `scripts/validate-dist.test.mjs` for every rule change.
+  `scripts/validate-dist.test.mjs` for every rule change. One mention of Pupil Cloud is permitted
+  (26 December 2026, for the link the project owner requested): the fixed address
+  `https://cloud.pupil-labs.com/` as the `href` of a link. Any other use still fails the build.
 - The build never loads `.env` files (`envDir: false`), exposes only
   `READING_LAB_PUBLIC_*` variables plus the two validated Supabase constants, and
   produces no source maps.
