@@ -1593,7 +1593,8 @@ The visual system is defined as tokens in `src/index.css`:
   never be mistaken for gaze data. Never draw synthetic gaze visualisations.
   The gaze visualisations are the fixation inspection (Phase 18B, analysis
   page) and the explorer (Phase 18E): imported fixations at their recorded
-  positions only.
+  positions only. The one exception is the experimental mapping tab (Phase 20A), whose
+  computed positions have marks of their own and are labelled as experimental.
 - **Workflow states** use one vocabulary everywhere (`StageState`): done,
   active, todo, issue, none – each with a distinct *shape* (`StageMarker`), not
   only a colour.

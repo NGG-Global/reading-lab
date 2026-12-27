@@ -46,7 +46,7 @@ the accuracy on a real recording.**
 
 | Condition | Error, as a share of the spread width |
 | --------- | ------------------------------------- |
-| Flat page, 12 poses, blur and noise, with lens correction | median 0.05–0.11%, 95% below 0.3% |
+| Flat page, several poses, blur and noise, with lens correction | median 0.05–0.11%, 95% below 0.3% |
 | Without lens correction | 95% below about 1.1% |
 | Slightly curved page | median 0.34%, 95% below 1.05% |
 | Strongly curved page | median 0.86%, 95% below 6%, up to 7%; about half the points get no position |
