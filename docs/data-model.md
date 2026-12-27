@@ -658,7 +658,7 @@ classification queue.
 - **No gaze join.** Joining segments to gaze or fixation data requires a
   verified mapping between the scene-video timebase and the eye tracker's,
   which does not exist; nothing joins them. There is no automatic detection of
-  spreads and no second mapping engine.
+  spreads. The experimental mapping of Phase 20A (`book-mapping.md`) marks nothing.
 - **Roles.** Every member may choose images to view them. Researchers and
   administrators create editions, save new revisions and mark or correct
   segments; administrators archive editions and segments. Archiving an edition
@@ -1913,9 +1913,10 @@ These points were decided provisionally and should be confirmed:
     the books; who may download a book; how long archived packages are kept; and the limits of 200 MB in
     memory, 512 MB per book and four archives (provisional).
 46. **Watching without a copy (Phase 19B).** Whether the first frame is time zero, the real size and
-    preparation time of an export, who may watch, and whether mapping gaze to the book should also be
-    possible without a Pupil Cloud enrichment. That would be a second mapping engine, which the current
-    rules exclude: it needs an explicit decision and a comparison with Pupil Cloud's mapping.
+    preparation time of an export, and who may watch.
+47. **Experimental mapping (Phase 20A).** Its accuracy on real recordings (not tested), the difference from
+    the Pupil Cloud mapping the team would accept, time zero, whether gaze pixels refer to the uncorrected
+    frame, strongly curved pages, and the thresholds (provisional). It is display only (`book-mapping.md`).
 
 ## מילון נתונים
 

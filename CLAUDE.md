@@ -330,6 +330,11 @@ of the moment (`services/spreadReplay.ts`). No migration, switch, backup version
 It was built on synthetic data and mocks only and **never tried on a live account**. Read
 `docs/scene-video-storage.md` and `docs/phase-19b-deployment.md` before changing it.
 
+Phase 20A adds an **experimental mapping of our own** ("מיפוי ניסיוני" tab in the explorer): the browser recognises the
+book image in the scene video and places the gaze on it without a Pupil Cloud enrichment, for display and comparison
+only. No migration, Edge Function, backup version or Content-Security-Policy change. It was built and measured on synthetic
+scenes only and **never tried on a real recording**. Read `docs/book-mapping.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -494,6 +499,7 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase18f.md`,
                   `phase-19a-deployment.md`, `acceptance-phase19a.md`,
                   `phase-19b-deployment.md`, `acceptance-phase19b.md`,
+                  `book-mapping.md`, `acceptance-phase20a.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -635,8 +641,8 @@ The rules below are binding.
   `recordedAt` and video time, never by identifier. Overlap, a time past the
   recording, an edition of another book, mixed editions, a skipped spread and
   uncertain order are flags; invalid times block saving. **Never join segments
-  to gaze or fixation data without a verified timebase mapping, and never add
-  automatic spread detection or a second mapping engine.**
+  to gaze or fixation data without a verified timebase mapping, and never mark
+  spreads automatically.** The second mapping engine of Phase 20A is display only (below).
 - **Gaze import (Phase 13)** (`services/gazeImport.ts`, in memory only). No
   upstream column name is assumed: every field, time unit and AOI label value
   is mapped explicitly; the automatic suggestion matches only a header
@@ -842,6 +848,13 @@ The rules below are binding.
   before the whole archive was read and `info.json` carries the recording's identifier. The "וידאו וספר" tab is display
   only: it draws only positions mapped by Pupil Cloud with verified coordinates, never converts scene-camera
   positions, never fills a gap, marks no spread, and joins the clocks only through `world_timestamps.csv`.
+- **Experimental mapping (Phase 20A)** (`services/bookMapping.ts`, `mappingCheck.ts`, `workers/bookMapping.worker.ts`,
+  `components/eyeTracking/BookMappingTab.tsx`). The project owner authorised a second mapping engine on 27 December 2026
+  **for display and comparison only**. It never enters a category, total, approval, run, spread segment or export, is
+  never saved, and is always marked as experimental; using it for measurement needs a new explicit decision. An
+  image is recognised only from `MIN_PLACES` separate agreeing places, found without guided matching; an unrecognised
+  frame is never looking away, and a point without nearby matches gets no position. The time of the mapped frame is always
+  shown. Raise `BOOK_MAPPING_ALGORITHM` when the rule changes. Own TypeScript only: no WebAssembly and no external service.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -1976,6 +1989,9 @@ or analysis exports.
 - Watching without a copy (Phase 19B): the function in `supabase/functions/_tests/recordingView.test.ts`; its reasons in
   `pupilServiceContract.test.ts`; the archive reader and request in `recordingView.test.ts`; time, images and mapped gaze in
   `spreadReplay.test.ts`; the drawer, queue, roles, sign-out and the tab in `recordingViewPage.test.tsx`.
+- Experimental mapping (Phase 20A): accuracy against a known truth, another, mirrored or missing book, ambiguity, covered pages,
+  the lens model and the plane fit in `bookMapping.test.ts` (scenes rendered in `bookSceneFixtures.ts`); the sample and the
+  comparison in `mappingCheck.test.ts`; the tab with the real engine and mocked frame reading in `bookMappingPage.test.tsx`.
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -2050,6 +2066,7 @@ branch for review. Nothing is merged automatically.
 | 18F   | Private copies of scene videos with gaze and fixations over them, off by default, migration 0018 | In review |
 | 19A   | Persistent book library: whole-book uploads, original ZIP in parts, automatic image loading, migration 0019 | In review |
 | 19B   | Watching recordings from Pupil Cloud without a copy; video next to the book with mapped fixations and gaze (no migration) | In review |
+| 20A   | Experimental mapping of gaze to the book images without an enrichment, display and comparison only (no migration) | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -2172,8 +2189,9 @@ reported, and the live access checks (part 2) have not been reported as complete
 Phase 19A loads the study without 0019, storing the images but no original ZIP; an older build keeps working after it.
 
 Phase 19B added one Edge Function and one secret (`docs/phase-19b-deployment.md`; acceptance checklist
-`docs/acceptance-phase19b.md`); neither was deployed or set. A build of Phase 19B works without them and
-explains that the function is not installed.
+`docs/acceptance-phase19b.md`); neither was reported as deployed or set. A build of Phase 19B works without them and
+explains that the function is not installed. On 27 December 2026 the project owner instructed merging it into `main`, and it was
+published the same day. Phase 20A was started on the same instruction, on a development branch.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -2358,6 +2376,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
   archived packages and the limits (see `docs/data-model.md`, open question 45).
 - Watching without a copy (Phase 19B): time zero, real sizes, and mapping without an enrichment (see
   `docs/data-model.md`, open question 46).
+- Experimental mapping (Phase 20A): accuracy on real recordings, the acceptable difference from Pupil Cloud and time zero (see
+  `docs/data-model.md`, open question 47).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).

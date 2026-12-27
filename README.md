@@ -107,6 +107,8 @@ children with Pupil Labs eye tracking.
 - Watching recordings from Pupil Cloud without storing them, with gaze and fixations over the video and,
   for mapped exports, next to the book image (Phase 19B; off by default, see
   [`docs/scene-video-storage.md`](docs/scene-video-storage.md)).
+- Experimental mapping of gaze to the book images in the browser, without a Pupil Cloud enrichment, for display and
+  comparison only (Phase 20A). Tested on synthetic scenes only. See [`docs/book-mapping.md`](docs/book-mapping.md).
 - Persistent book library (Phase 19A, `#/stimuli`): a book is uploaded once to the study's private
   storage and opens on any device without selecting files; approved AOIs stay with their image
   revision, and the original ZIP can be downloaded unchanged. Built on synthetic books only. See

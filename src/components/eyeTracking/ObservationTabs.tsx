@@ -9,6 +9,7 @@ import { filterObservations, filterOptionsOf, NO_FIXATION_FILTERS, sortObservati
 import { reconcileFixations } from '../../services/fixationReconciliation';
 import { EmptyState } from '../ui/EmptyState';
 import type { ExplorerTab } from './explorerTabs';
+import { BookMappingTab } from './BookMappingTab';
 import { ExportTab } from './ExportTab';
 import { FixationsTab } from './FixationsTab';
 import { ObservationInspectionDialog } from './ObservationInspectionDialog';
@@ -39,6 +40,11 @@ export function ObservationTabs({ dataset, tab, onTabChange }: { dataset: StudyD
   const appliedSort = useDeferredValue(sort);
   const filtered = useMemo(() => filterObservations(observations, appliedFilters), [observations, appliedFilters]);
   const rows = useMemo(() => sortObservations(filtered, appliedSort, starts), [filtered, appliedSort, starts]);
+
+  // המיפוי הניסיוני אינו דורש ייצוא: הייצואים הפתוחים משמשים בו להשוואה בלבד.
+  if (tab === 'mapping') {
+    return <BookMappingTab dataset={dataset} reports={analysis.pupilGroups} observations={observations} />;
+  }
 
   return (
     <div className="space-y-5">

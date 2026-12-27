@@ -20,6 +20,7 @@ const DATA_FILES: Readonly<Record<string, ViewDataKind>> = {
   'gaze.csv': 'raw_gaze',
   'fixations.csv': 'raw_fixations',
   'world_timestamps.csv': 'scene_timestamps',
+  'scene_camera.json': 'scene_camera',
 };
 
 async function readEntry(entry: ZipStreamEntry, onPart: (part: Uint8Array) => void): Promise<void> {

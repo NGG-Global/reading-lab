@@ -4,7 +4,7 @@ import type { FixationColumnId, RecordingStarts } from '../services/fixationColu
 import type { FixationFilters, FixationSort } from '../services/fixationQuery';
 import type { RawReadFailure, RawSamples } from '../services/rawEyeTracking';
 
-export type ExplorerTab = 'fixations' | 'replay' | 'raw' | 'regions' | 'quality' | 'export';
+export type ExplorerTab = 'fixations' | 'replay' | 'mapping' | 'raw' | 'regions' | 'quality' | 'export';
 
 /** קריאה של קובץ גולמי: בתהליך, נכשלה, או אין. `share` – החלק שנקרא, 0 עד 1. */
 export type RawLoadState =

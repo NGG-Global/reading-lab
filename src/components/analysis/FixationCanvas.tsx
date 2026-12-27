@@ -44,6 +44,8 @@ interface FixationCanvasProps {
   overlayUrl?: string | null;
   /** דגימת המבט ברגע המוצג, בפיקסלים של התמונה (שלב 19B). */
   gazePoint?: ScreenPoint | null;
+  /** קיבוע במיקום שחושב במיפוי הניסיוני. אינו רשומה של קיבוע שיובא (שלב 20A). */
+  estimatedFixation?: ScreenPoint | null;
   /** שם כל אזור על התמונה. */
   regionLabels?: boolean;
 }
@@ -77,6 +79,7 @@ export function FixationCanvas({
   overlayUrl = null,
   regionLabels = false,
   gazePoint = null,
+  estimatedFixation = null,
 }: FixationCanvasProps) {
   const instructionsId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -241,6 +244,7 @@ export function FixationCanvas({
   const { scale, offsetX, offsetY } = transform;
   const screenPoints = points.map((point) => ({ point, at: imageToScreen(transform, point) }));
   const gazeAt = gazePoint === null ? null : imageToScreen(transform, gazePoint);
+  const estimatedAt = estimatedFixation === null ? null : imageToScreen(transform, estimatedFixation);
   const paths = showPath ? scanpathSegments(points) : [];
   // העיגולים הגדולים מצוירים ראשונים, כדי שקטנים לא ייעלמו מתחתיהם; הנבחר – אחרון.
   const drawn = [...screenPoints].sort((a, b) => {
@@ -412,6 +416,12 @@ export function FixationCanvas({
             </g>
           );
         })}
+        {estimatedAt === null ? null : (
+          <g data-estimated-fixation>
+            <circle cx={estimatedAt.x} cy={estimatedAt.y} r={18} fill="var(--dt-accent)" fillOpacity={0.25} stroke="var(--dt-surface)" strokeWidth={5} />
+            <circle cx={estimatedAt.x} cy={estimatedAt.y} r={18} fill="none" stroke="var(--dt-accent)" strokeWidth={2.5} strokeDasharray="5 3" />
+          </g>
+        )}
         {gazeAt === null ? null : (
           <g data-gaze-point fill="none">
             <circle cx={gazeAt.x} cy={gazeAt.y} r={10} stroke="var(--dt-surface)" strokeWidth={5} />

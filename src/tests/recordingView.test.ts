@@ -34,6 +34,11 @@ describe('reading the export of one recording', () => {
     expect(Object.keys(view.data).sort()).toEqual(['raw_fixations', 'raw_gaze', 'scene_timestamps']);
   });
 
+  it('takes the camera calibration when the export carries it', async () => {
+    const bytes = await viewArchive((entries) => [...entries, { name: 'rec/scene_camera.json', data: new TextEncoder().encode('{}') }]);
+    expect(new TextDecoder().decode((await readRecordingView(streamOf(bytes), VIEW_REF)).data.scene_camera)).toBe('{}');
+  });
+
   it('refuses a video that is not proven to belong to the recording', async () => {
     const read = async (change: Parameters<typeof viewArchive>[0]) => reasonOf(readRecordingView(streamOf(await viewArchive(change)), VIEW_REF));
     expect(await read((all) => all.map((entry) => (entry.name.endsWith('info.json') ? { ...entry, data: infoJson(other) } : entry)))).toBe('recording_mismatch');

@@ -23,14 +23,14 @@ export interface CopyOptions {
   onProgress: (bytes: number) => void;
 }
 
-export type ViewDataKind = 'raw_gaze' | 'raw_fixations' | 'scene_timestamps';
+export type ViewDataKind = 'raw_gaze' | 'raw_fixations' | 'scene_timestamps' | 'scene_camera';
 
 /** הקלטה שנפתחה לצפייה בלי עותק (שלב 19B), בזיכרון בלבד. */
 export interface RecordingView {
   video: Blob;
   /** המשך שב-`info.json`. `null` – לא נמסר. */
   infoDurationSeconds: number | null;
-  /** קובצי המבט של אותו ייצוא. */
+  /** קובצי המבט של אותו ייצוא, וכיול המצלמה אם צורף. */
   data: Partial<Record<ViewDataKind, Uint8Array>>;
 }
 

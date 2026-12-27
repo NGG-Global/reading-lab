@@ -119,6 +119,8 @@ export interface PlayerClock {
   duration: number | null;
   /** הזמן המדויק בזמן ניגון, בין עדכון לעדכון. */
   read: () => number;
+  /** הווידאו שבזיכרון. `null` – הוא מוזרם מהמאגר, ואי אפשר לקרוא ממנו פריימים. */
+  file: Blob | null;
 }
 
 /** כתובת שהונפקה לפני פחות מכך ואינה מתנגנת היא תקלה, ולא כתובת שפגה. */
@@ -357,11 +359,12 @@ export function LocalVideoPlayer({
     [onControllerChange, recordingId],
   );
 
+  const playedFile = chosen === null || chosen.origin === 'stored' ? null : chosen.file;
   useEffect(() => {
     onClockChange?.(
-      controllable ? { seconds: elapsed, isPlaying, duration, read: () => videoRef.current?.currentTime ?? elapsed } : null,
+      controllable ? { seconds: elapsed, isPlaying, duration, read: () => videoRef.current?.currentTime ?? elapsed, file: playedFile } : null,
     );
-  }, [controllable, duration, elapsed, isPlaying, onClockChange]);
+  }, [controllable, duration, elapsed, isPlaying, onClockChange, playedFile]);
   useEffect(
     () => () => {
       onClockChange?.(null);
