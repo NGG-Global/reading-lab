@@ -19,6 +19,7 @@ import {
   listLinkableRecordings,
   MAX_TASK_TITLE_LENGTH,
   validateTaskDraft,
+  type TaskDraft,
 } from '../../services/taskEditing';
 import { hasErrors } from '../../services/validationErrors';
 import { pickVersions, withExpectedVersions } from '../../services/writePlan';
@@ -49,6 +50,8 @@ interface TaskFormDialogProps {
   dataset: StudyDataset;
   /** `null` – משימה חדשה. */
   task: ResearchTask | null;
+  /** טיוטה מוכנה למשימה חדשה, למשל מתוך ממצא בעמוד הכיסוי. נשמרת רק באישור מפורש. */
+  initialDraft?: TaskDraft;
   onClose: () => void;
 }
 
@@ -56,10 +59,10 @@ interface TaskFormDialogProps {
  * יצירה ועדכון של משימה: כותרת, קטגוריה, סטטוס, תאריך יעד, הקצאה לחוקר/ת וקישור
  * לילד/ה ולהקלטה – כמזהים בלבד.
  */
-export function TaskFormDialog({ dataset, task, onClose }: TaskFormDialogProps) {
+export function TaskFormDialog({ dataset, task, initialDraft, onClose }: TaskFormDialogProps) {
   const { versions, researcherCodes } = useStudyData();
   const { save, failure, isBusy, reloadLatest } = useSaveAction();
-  const source = useMemo(() => createTaskDraft(task), [task]);
+  const source = useMemo(() => (task === null && initialDraft !== undefined ? initialDraft : createTaskDraft(task)), [task, initialDraft]);
   const recordVersions = useMemo(
     () => (task ? pickVersions(versions, [task.id]) : {}),
     [versions, task],

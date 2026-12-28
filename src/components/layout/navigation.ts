@@ -5,6 +5,7 @@ import {
   Eye,
   FlaskConical,
   FolderArchive,
+  Grid3x3,
   LayoutDashboard,
   ListChecks,
   Settings,
@@ -43,6 +44,7 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   { path: '/import-export', label: 'ייבוא וייצוא', icon: ArrowLeftRight, group: 'data' },
   { path: '/analysis', label: 'הכנה לניתוח', icon: FlaskConical, group: 'data' },
   { path: '/eye-tracking', label: 'נתוני מבט', icon: Eye, group: 'data' },
+  { path: '/coverage', label: 'כיסוי נתוני המחקר', icon: Grid3x3, group: 'data' },
   { path: '/integrations', label: 'חיבורי מערכת', icon: Cable, group: 'system' },
   { path: '/settings', label: 'הגדרות', icon: Settings, group: 'system' },
 ];

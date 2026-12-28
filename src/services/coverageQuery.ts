@@ -60,7 +60,7 @@ export function completionOf(row: CoverageRow): number | null {
 }
 
 function openCount(row: CoverageRow): number {
-  return row.cells.filter((cell) => !['approved', 'not_presented', 'excluded', 'not_applicable'].includes(cell.status)).length;
+  return row.cells.filter((cell) => !['approved', 'not_presented', 'excluded'].includes(cell.status)).length;
 }
 
 export function sortCoverageRows(rows: readonly CoverageRow[], sort: CoverageSort): CoverageRow[] {

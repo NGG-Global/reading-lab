@@ -24,6 +24,8 @@ import { ExportReviewItem } from './ExportReviewItem';
 /** ההורדה שממנה הגיע הייצוא. `null` – נבחר במכשיר, ואינו נרשם ביומן המשיכות. */
 type Origin = { enrichmentId: string; archiveSha256: string; archiveBytes: number } | null;
 
+const REFUSED_NOTE = 'המבנה אינו תקין או חורג מהמגבלות';
+
 interface PendingExport {
   group: PupilExportGroup;
   origin: Origin;
@@ -33,7 +35,16 @@ interface PendingExport {
  * ייבוא העשרות למאגר (שלב 18D.3): מ-Pupil Cloud או מכמה תיקיות וקובצי ZIP יחד, סקירה
  * מרוכזת אחת, ושמירה של הייצואים שסומנו. ייצוא שיש בו הקלטה שאינה במחקר אינו נשמר.
  */
-export function EnrichmentImportCard({ dataset, snapshot }: { dataset: StudyDataset; snapshot: ResearchFileSnapshot }) {
+export function EnrichmentImportCard({
+  dataset,
+  snapshot,
+  nameHint,
+}: {
+  dataset: StudyDataset;
+  snapshot: ResearchFileSnapshot;
+  /** רמז לכפולה לפי שם ההעשרה ב-Pupil Cloud, להצגה בלבד. */
+  nameHint?: (name: string) => string | null;
+}) {
   const gateway = usePupilCloud();
   const { canEdit } = useCapabilities();
   const { canStore, upload, createEnrichment, addEnrichmentFiles, recordAcquisition, refresh } = useResearchFiles();
@@ -73,12 +84,14 @@ export function EnrichmentImportCard({ dataset, snapshot }: { dataset: StudyData
     }
     const refused = results.filter((result) => result.issue !== null).length;
     const ignored = results.reduce((sum, result) => sum + result.ignoredFolders.length, 0);
-    setPending((current) => [...current, ...added]);
-    setNotes([
+    // בהורדה של כמה העשרות ברצף `pending` כאן עשוי להיות ישן, ולכן הכפילות נבדקת שוב.
+    setPending((current) => [...current, ...added.filter((entry) => !current.some((known) => known.group.id === entry.group.id))]);
+    setNotes((before) => [
+      ...(origin === null ? [] : before.filter((note) => note.includes(REFUSED_NOTE))),
       `נקראו ${formatCount(added.length, 'ייצוא אחד', 'ייצואים')}.`,
       ...(repeated > 0 ? [`${formatCount(repeated, 'ייצוא אחד כבר מופיע', 'ייצואים כבר מופיעים')} בסקירה.`] : []),
       ...(ignored > 0 ? [`${formatCount(ignored, 'תיקייה אחת', 'תיקיות')} בלי קובץ העשרה מוכר.`] : []),
-      ...(refused > 0 ? [`${formatCount(refused, 'ארכיון אחד לא נקרא', 'ארכיונים לא נקראו')}: המבנה אינו תקין או חורג מהמגבלות.`] : []),
+      ...(refused > 0 ? [`${formatCount(refused, 'ארכיון אחד לא נקרא', 'ארכיונים לא נקראו')}: ${REFUSED_NOTE}.`] : []),
     ]);
   };
 
@@ -211,6 +224,7 @@ export function EnrichmentImportCard({ dataset, snapshot }: { dataset: StudyData
           <CloudEnrichmentsPanel
             snapshot={snapshot}
             disabled={busy !== null}
+            {...(nameHint === undefined ? {} : { nameHint })}
             onArchive={async (enrichmentId, bytes) => {
               setBusy('reading');
               const [archiveSha256, result] = await Promise.all([sha256Hex(bytes), readPupilZip(bytes, `Pupil Cloud · ${enrichmentId.slice(0, 8)}`)]);

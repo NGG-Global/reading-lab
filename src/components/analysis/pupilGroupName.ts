@@ -19,3 +19,8 @@ export function pupilGroupName(group: PupilExportGroup): string {
   if (group.source === 'stored') return storedExportName(group.id);
   return PUPIL_SOURCE_LABELS[group.source];
 }
+
+/** שם של ייצוא לפי תוכנו, גם כשאינו שמור במאגר. */
+export function exportName(groupSha256: string): string {
+  return `ייצוא ${groupSha256.slice(0, 8)}`;
+}

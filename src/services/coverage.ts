@@ -52,7 +52,6 @@ export const COVERAGE_STATUSES = [
   'mapped_pending_review',
   'awaiting_coordinate_verification',
   'missing_enrichment',
-  'missing_reference',
   'missing_aoi',
   'missing_recording',
   'no_valid_fixations',
@@ -62,7 +61,6 @@ export const COVERAGE_STATUSES = [
   'enrichment_unknown',
   'not_presented',
   'excluded',
-  'not_applicable',
 ] as const satisfies readonly CoverageStatus[];
 
 export const COVERAGE_TONES: Record<CoverageStatus, CoverageTone> = {
@@ -71,7 +69,6 @@ export const COVERAGE_TONES: Record<CoverageStatus, CoverageTone> = {
   mapped_pending_review: 'data',
   awaiting_coordinate_verification: 'review',
   missing_enrichment: 'missing',
-  missing_reference: 'blocking',
   missing_aoi: 'review',
   missing_recording: 'missing',
   no_valid_fixations: 'review',
@@ -81,7 +78,6 @@ export const COVERAGE_TONES: Record<CoverageStatus, CoverageTone> = {
   enrichment_unknown: 'missing',
   not_presented: 'none',
   excluded: 'none',
-  not_applicable: 'none',
 };
 
 export interface CoverageInput {

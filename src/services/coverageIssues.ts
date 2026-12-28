@@ -99,6 +99,39 @@ function issue(type: CoverageIssueType, key: string, facts: Partial<RowFacts>): 
 
 const SEVERITY_ORDER: Record<IssueSeverity, number> = { blocking: 0, review: 1, info: 2 };
 
+function rowFacts(row: CoverageRow): Partial<RowFacts> {
+  return {
+    childId: row.child.id,
+    participantCode: row.child.code,
+    sessionId: row.session.id,
+    researcherId: row.session.researcherId,
+    storyId: row.storyId,
+    language: row.language,
+    rowKey: row.key,
+  };
+}
+
+/** הבעיה מסוג אחד בכפולה אחת או יותר של אותה שורה. */
+function cellsIssue(row: CoverageRow, type: CoverageIssueType, cells: readonly CoverageCell[], first: CoverageCell, key: string): CoverageIssue {
+  const recordingIds = new Set(cells.flatMap((cell) => cell.units.map((unit) => unit.recording.id)));
+  const [onlyRecording] = recordingIds;
+  return issue(type, key, {
+    ...rowFacts(row),
+    cellKey: first.key,
+    imageId: first.image.id,
+    ordinal: first.ordinal,
+    recordingId: recordingIds.size === 1 ? (onlyRecording ?? null) : null,
+    count: cells.length,
+  });
+}
+
+/** הבעיות של כפולה אחת, מהחמורה לקלה. */
+export function issuesOfCell(row: CoverageRow, cell: CoverageCell): CoverageIssue[] {
+  return cellIssues(cell)
+    .map((type) => cellsIssue(row, type, [cell], cell, cell.key))
+    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+}
+
 export function buildCoverageIssues(source: StudyDataset, rows: readonly CoverageRow[], readiness: readonly ChildReadiness[]): CoverageIssue[] {
   const dataset = excludeArchived(source);
   const issues: CoverageIssue[] = [];
@@ -135,15 +168,7 @@ export function buildCoverageIssues(source: StudyDataset, rows: readonly Coverag
 
   for (const row of rows) {
     if (row.child.status === 'withdrawn' || row.recordings.length === 0) continue;
-    const facts = {
-      childId: row.child.id,
-      participantCode: row.child.code,
-      sessionId: row.session.id,
-      researcherId: row.session.researcherId,
-      storyId: row.storyId,
-      language: row.language,
-      rowKey: row.key,
-    };
+    const facts = rowFacts(row);
     if (row.issues.includes('book_unknown') || row.issues.includes('book_deviation')) issues.push(issue('missing_book', row.key, facts));
     if (row.issues.includes('edition_missing') || row.issues.includes('edition_ambiguous')) issues.push(issue('missing_edition', row.key, facts));
     if (row.unplacedCount > 0) issues.push(issue('unconfirmed_reference', `${row.key}|unplaced`, { ...facts, count: row.unplacedCount }));
@@ -152,18 +177,7 @@ export function buildCoverageIssues(source: StudyDataset, rows: readonly Coverag
     for (const [type, cells] of byType) {
       const [first] = cells;
       if (first === undefined) continue;
-      const recordingIds = new Set(cells.flatMap((cell) => cell.units.map((unit) => unit.recording.id)));
-      const [onlyRecording] = recordingIds;
-      issues.push(
-        issue(type, row.key, {
-          ...facts,
-          cellKey: first.key,
-          imageId: first.image.id,
-          ordinal: first.ordinal,
-          recordingId: recordingIds.size === 1 ? (onlyRecording ?? null) : null,
-          count: cells.length,
-        }),
-      );
+      issues.push(cellsIssue(row, type, cells, first, row.key));
     }
   }
   return issues.sort(

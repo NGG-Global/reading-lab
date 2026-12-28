@@ -22,7 +22,6 @@ export type CoverageStatus =
   | 'mapped_pending_review'
   | 'awaiting_coordinate_verification'
   | 'missing_enrichment'
-  | 'missing_reference'
   | 'missing_aoi'
   | 'missing_recording'
   | 'no_valid_fixations'
@@ -32,8 +31,7 @@ export type CoverageStatus =
   /** מרשם הקבצים אינו זמין, ולכן אי אפשר לומר אם יובאה העשרה. אינו "חסרה". */
   | 'enrichment_unknown'
   | 'not_presented'
-  | 'excluded'
-  | 'not_applicable';
+  | 'excluded';
 
 export type CoverageTone = 'approved' | 'data' | 'review' | 'blocking' | 'missing' | 'none';
 

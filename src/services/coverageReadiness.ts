@@ -62,7 +62,7 @@ const WAITING: ReadonlySet<CoverageStatus> = new Set([
 /** כפולות שמשפיעות על השלמות: שהוצגו ולא הוחרגו, ושאינן מאושרות. */
 export function openCells(row: CoverageRow): CoverageCell[] {
   return row.cells.filter(
-    (entry) => entry.status !== 'approved' && entry.status !== 'not_presented' && entry.status !== 'excluded' && entry.status !== 'not_applicable',
+    (entry) => entry.status !== 'approved' && entry.status !== 'not_presented' && entry.status !== 'excluded',
   );
 }
 
@@ -137,7 +137,6 @@ const STATUS_ACTIONS: readonly (readonly [CoverageStatus, ReadinessAction])[] = 
   ['presentation_unknown', 'document_presentation'],
   ['missing_enrichment', 'import_enrichment'],
   ['enrichment_unknown', 'import_enrichment'],
-  ['missing_reference', 'prepare_reference'],
   ['missing_aoi', 'approve_aoi'],
   ['awaiting_coordinate_verification', 'verify_coordinates'],
   ['no_valid_fixations', 'review_mapping'],

@@ -23,15 +23,18 @@ export function BookViewerDialog({
   dataset,
   book,
   spreadsOnly,
+  initialImageId = null,
   onClose,
 }: {
   dataset: StudyDataset;
   book: BookSummary;
   spreadsOnly: boolean;
+  /** התמונה שהתצוגה נפתחת עליה. `null` – הראשונה ברצף. */
+  initialImageId?: string | null;
   onClose: () => void;
 }) {
   const slots = useMemo(() => book.slots.filter((slot) => !spreadsOnly || slot.kind === 'spread'), [book.slots, spreadsOnly]);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => Math.max(0, slots.findIndex((slot) => slot.current.id === initialImageId)));
   const [aoiImage, setAoiImage] = useState<{ image: ReferenceImage; label: string } | null>(null);
   const nearby = useMemo(() => slots.slice(Math.max(0, index - 1), index + 2).map((slot) => slot.current), [slots, index]);
   useStoredReferenceImages(nearby);
