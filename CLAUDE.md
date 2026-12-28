@@ -2228,8 +2228,10 @@ explains that the function is not installed. On 27 December 2026 the project own
 published the same day. Phase 20A was started on the same instruction, on a development branch; on 28 December 2026
 the project owner instructed merging it into `main` and publishing it. Its acceptance checklist has not been reported as completed.
 
-Phase 21A added migration 0020 (`docs/phase-21a-deployment.md`; acceptance checklist `docs/acceptance-phase21a.md`), which has not
-been run on the Supabase project. A build of Phase 21A loads the study without 0020 and then offers no spread decision
+Phase 21A added migration 0020 (`docs/phase-21a-deployment.md`; acceptance checklist `docs/acceptance-phase21a.md`). On 28 December
+2026 the project owner reported running 0020 on the Supabase project and instructed merging Phase 21A into `main`; the results of
+the verification query and of `rls-tests.sql` on the project were not reported, and the acceptance checklist has not been
+reported as completed. A build of Phase 21A loads the study without 0020 and then offers no spread decision
 or operational export; an older build keeps working after it.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file

@@ -1091,7 +1091,8 @@ object is checked when a copy is confirmed. Tests from 2200. Design: `scene-vide
 - **Exports:** the four operational files are recorded only with `Analysis_Manifest.json`, never with a research or
   exploratory file. The switch `analysis_exports_enabled` applies as before.
 - No existing row, policy or switch changes. No preflight query. Tests 2400–2429.
-- **Deployment:** not run on the Supabase project (`phase-21a-deployment.md`). A frontend of 21A loads the study without it.
+- **Deployment:** reported as run on the Supabase project on 28 December 2026; verification results not
+  reported (`phase-21a-deployment.md`). A frontend of 21A loads the study without it.
 
 ## Mapping to the TypeScript model
 
