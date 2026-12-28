@@ -552,4 +552,7 @@ size, and whether a long recording is ready within the time limit. Design:
 
 `pupil-view-recording` sends the same requests as section 9 and relays the archive to the browser
 unchanged (at most 1 GB, 140 seconds). It returns no upstream header, address or error text.
-Not tried on a live account.
+On 28 December 2026 the project owner reported that the application found no scene video in an export. The
+file name rule accepted whole numbers only, while a published export has decimal times
+([`phase-10b2-remote-playback.md`](phase-10b2-remote-playback.md), "Scene video format"); the rule was
+corrected. The correction has not been confirmed on a live recording.

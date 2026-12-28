@@ -3,7 +3,7 @@ import { buildZip, type ZipFixtureEntry } from './zipFixture';
 
 /** ייצוא סינתטי של הקלטה אחת, במבנה המתועד: וידאו (רק כותרת `ftyp`), מזהה וקובצי מבט. */
 export const VIEW_REF = '00000000-0000-4000-8000-0000000000a1';
-export const VIDEO_NAME = '0a1b2c3d_0-300.mp4';
+export const VIDEO_NAME = '0a1b2c3d_0.0-0.3.mp4';
 export const FAKE_MP4 = Uint8Array.from([0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 1, 2, 3, 4, 5, 6, 7, 8]);
 
 export function infoJson(ref: string, durationNs = 300_000_000): Uint8Array {

@@ -34,7 +34,8 @@ export const MAX_RECORDING_INFO_BYTES = 1_048_576;
 
 const INFO_FILE_NAME = 'info.json';
 /** שם וידאו הסצנה המתועד. קובץ MP4 בשם אחר (למשל וידאו העין בפורמט המקורי) לעולם אינו נבחר. */
-const SCENE_VIDEO_NAME = /^([0-9a-f]+(?:-[0-9a-f]+)*)_([0-9]+)-([0-9]+)\.mp4$/i;
+// התיעוד אינו מפרט את יחידת הזמן. בייצואים שפורסמו הזמנים הם שניות עשרוניות (`_0.0-8.235.mp4`).
+const SCENE_VIDEO_NAME = /^([0-9a-f]+(?:-[0-9a-f]+)*)_([0-9]+(?:\.[0-9]+)?)-([0-9]+(?:\.[0-9]+)?)\.mp4$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NS_PER_SECOND = 1_000_000_000;
 const READ_CONCURRENCY = 8;
@@ -149,10 +150,12 @@ export function isDocumentedSceneVideoName(name: string): boolean {
   return SCENE_VIDEO_NAME.test(name);
 }
 
+/** זמן ההתחלה כמספר שלם מדויק, בתשע ספרות אחרי הנקודה. */
 function sectionStart(name: string): bigint | null {
-  const match = SCENE_VIDEO_NAME.exec(name);
-  const start = match?.[2];
-  return start === undefined ? null : BigInt(start);
+  const start = SCENE_VIDEO_NAME.exec(name)?.[2];
+  if (start === undefined) return null;
+  const [whole = '0', fraction = ''] = start.split('.');
+  return BigInt(whole + fraction.slice(0, 9).padEnd(9, '0'));
 }
 
 function compareVideos<H>(a: SceneVideoFile<H>, b: SceneVideoFile<H>): number {

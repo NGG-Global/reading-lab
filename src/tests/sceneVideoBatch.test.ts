@@ -86,6 +86,8 @@ describe('documented scene video names', () => {
   it('accepts the documented "Timeseries Data + Scene Video" name only', () => {
     expect(isDocumentedSceneVideoName(SCENE('a1b2c3d4', '1765785600000000000', '1765785640000000000'))).toBe(true);
     expect(isDocumentedSceneVideoName('A1B2_1-2.MP4')).toBe(true);
+    // כך נקרא הקובץ בייצואים שפורסמו: זמנים בשניות עשרוניות.
+    expect(isDocumentedSceneVideoName(SCENE('0a1b2c3d', '0.0', '8.235'))).toBe(true);
     for (const name of [
       'Neon Scene Camera v1 ps1.mp4',
       'Neon Sensor Module v1 ps1.mp4',
@@ -94,6 +96,9 @@ describe('documented scene video names', () => {
       'a1b2_1-2.mp4.part',
       'zz_1-2.mp4',
       'a1b2_1_2.mp4',
+      'a1b2_.5-2.mp4',
+      'a1b2_1.-2.mp4',
+      'a1b2_1.2.3-4.mp4',
     ]) {
       expect(isDocumentedSceneVideoName(name)).toBe(false);
     }
@@ -140,6 +145,13 @@ describe('reading a selected export folder', () => {
     expect(JSON.stringify({ folders: batch.folders.map(({ recordingId, durationNs, videos }) => ({ recordingId, durationNs, names: videos.map((video) => video.name) })), counts: batch.counts })).not.toMatch(
       /export|027-session|PRIVATE|synthetic-device|eeee/,
     );
+  });
+
+  it('orders decimal start times by their value', async () => {
+    const info = textFile('rec/info.json', infoText({ recording_id: ID_A }));
+    const names = [SCENE('a1', '10.5', '12.0'), SCENE('b2', '9.75', '10.5'), SCENE('c3', '0.0', '9.75')];
+    const batch = await readSceneVideoBatch([info.entry, ...names.map((name) => videoFile(`rec/${name}`).entry)]);
+    expect(batch.folders[0]?.videos.map((video) => video.name)).toEqual([...names].reverse());
   });
 
   it('orders several section videos by their start time, numerically', async () => {

@@ -33,7 +33,7 @@ const VIDEO_ID = '99999999-9999-4999-8999-999999999901';
 const OLD_VIDEO_ID = '99999999-9999-4999-8999-999999999902';
 const STUDY_RECORDING_ID = '99999999-9999-4999-8999-9999999999a1';
 const FOLDER = '2026-01-01_synthetic-folder-marker';
-const VIDEO_NAME = `${FOLDER}/0a1b2c3d_0-10.mp4`;
+const VIDEO_NAME = `${FOLDER}/0a1b2c3d_0.0-10.25.mp4`;
 const exportUrl = sceneVideoExportUrl(WORKSPACE_ID, REC_1);
 const OBJECT_URL = `${SUPABASE_URL}/storage/v1/object/study-recordings/${STUDY_ID}/${VIDEO_ID}`;
 

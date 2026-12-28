@@ -371,8 +371,8 @@ Reading (`services/sceneVideoBatch.ts`, `readSceneVideoBatch`):
   otherwise unknown – never 0). Wearer, workspace, template and device fields
   are discarded as soon as the JSON is parsed and never kept.
 - A scene video is a file whose name matches the documented pattern
-  `<hex>_<start>-<end>.mp4`; other MP4 files are counted, never offered. Videos
-  are ordered by their section start time (compared as integers) and are never
+  `<hex>_<start>-<end>.mp4`, with whole or decimal times; other MP4 files are counted, never offered. Videos
+  are ordered by their section start time (compared exactly, with or without decimals) and are never
   read until the reviewer plays one.
 - Folder names, which contain the Pupil Cloud recording name, are never shown,
   compared or stored. The report on screen holds counts only.

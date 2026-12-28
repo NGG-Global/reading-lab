@@ -41,7 +41,7 @@ any implementation:
 | Byte ranges | No operation documents a `Range` request header, a `206` response or `Accept-Ranges`. | **Not documented** |
 | Streaming | No streaming or playback endpoint is documented. The download endpoint must not be assumed to support streaming or seeking. | **Not documented** |
 | Roles | `GET` on recordings and files allows `VIEWER`; `DELETE` and `PATCH` of a recording require `OWNER`, `EDITOR`, `ADMIN` or `DEMO`. A token created by a Viewer therefore cannot change or delete recordings. | Verified (spec) |
-| Scene video format | The download format "Timeseries Data + Scene Video" names the file `<beginning of section ID>_<section start time>-<section end time>.mp4`. The codec is not stated. The name and type of the scene video inside the native `files` listing are not documented. | Partly documented |
+| Scene video format | The download format "Timeseries Data + Scene Video" names the file `<beginning of section ID>_<section start time>-<section end time>.mp4`. The unit of the times is not stated; a published export has decimal times (`fc7f4f44_0.0-8.235.mp4`, `https://ncc-brain.github.io/PyNeon/tutorials/read_recording_cloud.html`, read on 28 December 2026). The codec is not stated. The name and type of the scene video inside the native `files` listing are not documented. | Partly documented |
 
 ## 2. Requirements a remote player would have to meet
 

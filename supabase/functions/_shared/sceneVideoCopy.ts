@@ -73,8 +73,8 @@ export const MAX_SCENE_VIDEO_BYTES = 2_000_000_000;
 export const VIDEO_TOTAL_TIMEOUT_MS = 380_000;
 const MAX_INFO_BYTES = 1_048_576;
 const PROGRESS_STEP_BYTES = 4 * 1024 * 1024;
-/** `<beginning of section ID>_<section start>-<section end>.mp4` (Pupil Labs, "Recording Format"). */
-const SCENE_VIDEO_FILE = /^[0-9a-f]+(?:-[0-9a-f]+)*_[0-9]+-[0-9]+\.mp4$/i;
+/** `<beginning of section ID>_<section start>-<section end>.mp4` (Pupil Labs, "Recording Format"). Published exports state the times with decimals. */
+const SCENE_VIDEO_FILE = /^[0-9a-f]+(?:-[0-9a-f]+)*_[0-9]+(?:\.[0-9]+)?-[0-9]+(?:\.[0-9]+)?\.mp4$/i;
 
 export interface SceneVideoDependencies extends AcquisitionDependencies {
   newId: () => string;
