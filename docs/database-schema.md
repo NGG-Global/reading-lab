@@ -119,7 +119,8 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0017_observation_exports.sql` | The file names allowed in `analysis_exports` (one check constraint) |
 | `supabase/migrations/0018_scene_video_copies.sql` | `studies.video_storage_enabled`; the private bucket `study-recordings`; `scene_videos` with its RLS policies, grants, guard and audit; `save_study_changes` with the `scene_video` entity |
 | `supabase/migrations/0019_book_packages.sql` | The private bucket `study-book-packages`; `book_packages` and `book_package_parts` with their RLS policies, grants, guards and audit; `save_study_changes` with the two entities |
-| `supabase/setup.sql` | The nineteen migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
+| `supabase/migrations/0020_spread_decisions_and_operational_exports.sql` | The append-only `spread_decisions` with its RLS policies, grants, guard and audit; four operational file names in `analysis_exports`; `save_study_changes` with the `spread_decision` entity |
+| `supabase/setup.sql` | The twenty migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
 | `supabase/tests/local/supabase-shim.sql` | Local testing only: stands in for the Supabase `auth` schema and API roles |
@@ -134,7 +135,7 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
 needs 0013 to 0015; one that ran 0001–0013 needs 0014 and 0015, and one that ran
-0001–0014 needs 0015; in every case 0016 to 0019 follow, in order.
+0001–0014 needs 0015; in every case 0016 to 0020 follow, in order.
 
 ## Entity-relationship diagram
 
@@ -406,6 +407,12 @@ recording. Readable by administrators and researchers only.
 
 Readable by administrators and researchers only. The images themselves are rows of
 `research_files`. No file or folder name is kept.
+
+### 34. Spread decisions (migration 0020)
+
+`spread_decisions`: one row per revision of a member's decision about one spread of one shared-reading condition:
+edition, position, revision, decision, reason code, member and time. Readable by every active member, written by
+administrators and researchers, never updated or deleted.
 
 ## Cross-study integrity
 
@@ -1074,6 +1081,17 @@ object is checked when a copy is confirmed. Tests from 2200. Design: `scene-vide
 - **Deployment:** reported as run on the Supabase project on 26 December 2026; verification results not
   reported (`phase-19a-deployment.md`). No preflight query.
   A frontend of 19A loads the study without it. Tests 2300–2353.
+
+## Spread decisions and operational exports (migration 0020)
+
+- **Guard:** the position must be a spread of the edition and the condition a shared-reading condition (`23514`); the
+  revision must follow the last one, otherwise `23505` – the second of two researchers overwrites nothing; a
+  withdrawal needs a decision to withdraw; the member is the signed-in one and the time comes from the database.
+- **Append-only:** `select` and `insert` grants only, and the guard refuses an update.
+- **Exports:** the four operational files are recorded only with `Analysis_Manifest.json`, never with a research or
+  exploratory file. The switch `analysis_exports_enabled` applies as before.
+- No existing row, policy or switch changes. No preflight query. Tests 2400–2429.
+- **Deployment:** not run on the Supabase project (`phase-21a-deployment.md`). A frontend of 21A loads the study without it.
 
 ## Mapping to the TypeScript model
 

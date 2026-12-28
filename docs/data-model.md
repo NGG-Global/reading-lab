@@ -1373,6 +1373,18 @@ rejects or removes a record, and the repository stores data exactly as given.
 `computeDataQualityReport` summarises both, together with presented conditions
 that have no available recording, for the dashboard.
 
+### Research data coverage and spread decisions (Phase 21A)
+
+`SpreadDecision` documents whether one spread of a shared-reading condition was presented, was not presented or is
+excluded from the coverage. Fields: `conditionId`, `editionId`, `sequence`, `revision` (the highest applies),
+`decision` (`presented`, `not_presented`, `excluded`, `withdrawn`), `reason` (required for the middle two only),
+`decidedBy` and `decidedAt`. Decisions are append-only and change no gaze total, approval or eligibility.
+`StudyDataset.spreadDecisions` is `null` when migration 0020 has not run, which is not the same as an empty list.
+Backup version 11 carries them; an older file is read without them.
+
+Everything else on the coverage page is derived (`models/coverage.ts`) and never stored. Definitions, status
+precedence, metrics and readiness rules: `phase-21a-coverage.md`.
+
 ## Editing, archiving and undo
 
 Phase 4 lets the team edit records in memory. The rules follow from the model:
@@ -1917,6 +1929,11 @@ These points were decided provisionally and should be confirmed:
 47. **Experimental mapping (Phase 20A).** Its accuracy on real recordings (not tested), the difference from
     the Pupil Cloud mapping the team would accept, time zero, whether gaze pixels refer to the uncorrected
     frame, strongly curved pages, and the thresholds (provisional). It is display only (`book-mapping.md`).
+48. **Research data coverage (Phase 21A).** Who documents whether a spread was presented, and from which source
+    (video, protocol or both); the reason codes of a spread that was not presented or is excluded (provisional);
+    whether a counted section should establish presentation by itself; whether a child with partial coverage
+    belongs in H1 and H2 (today the existing rules apply and the child is marked); and the severity of each
+    finding (`phase-21a-coverage.md`).
 
 ## מילון נתונים
 

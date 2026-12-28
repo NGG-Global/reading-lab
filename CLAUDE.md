@@ -335,6 +335,13 @@ book image in the scene video and places the gaze on it without a Pupil Cloud en
 only. No migration, Edge Function, backup version or Content-Security-Policy change. It was built and measured on synthetic
 scenes only and **never tried on a real recording**. Read `docs/book-mapping.md` before changing it.
 
+Phase 21A adds the **research data coverage** page ("כיסוי נתוני המחקר", `#/coverage`): overview, a matrix of children and
+spreads, the list of enrichments, readiness per hypothesis and open problems, all derived from the existing records and the
+selected run. Migration 0020 adds explicit, append-only decisions about whether a spread was presented (`spread_decisions`)
+and four operational export files; backup version 11. No Edge Function, secret or switch. It was built on synthetic data,
+mocks and a local PostgreSQL only and **never tried on the live project**. Read `docs/phase-21a-coverage.md` and
+`docs/phase-21a-deployment.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -442,6 +449,11 @@ src/
     SceneVideoBatchProvider.tsx  The scene-video export folder of the visit
                     (`info.json` identifiers and durations, file handles), in
                     memory only (Phase 15).
+    dataCoverage/   Coverage page (Phase 21A): overview, matrix, cell and child panels, enrichment
+                    list, readiness, problems and the operational export. Never name a folder
+                    `coverage`: git, ESLint and Tailwind ignore it.
+    CoverageProvider.tsx  Tab, filters, grouping, aliases and the open cell of the coverage page,
+                    in memory only (Phase 21A).
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps),
                     and the data diagnostic (`DataDiagnosticsCard`, Phase 18A).
@@ -500,6 +512,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `phase-19a-deployment.md`, `acceptance-phase19a.md`,
                   `phase-19b-deployment.md`, `acceptance-phase19b.md`,
                   `book-mapping.md`, `acceptance-phase20a.md`,
+                  `phase-21a-coverage.md`, `phase-21a-deployment.md`,
+                  `acceptance-phase21a.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -855,6 +869,15 @@ The rules below are binding.
   image is recognised only from `MIN_PLACES` separate agreeing places, found without guided matching; an unrecognised
   frame is never looking away, and a point without nearby matches gets no position. The time of the mapped frame is always
   shown. Raise `BOOK_MAPPING_ALGORITHM` when the rule changes. Own TypeScript only: no WebAssembly and no external service.
+- **Research data coverage (Phase 21A)** (`models/coverage.ts`, `spreadDecision.ts`, `services/coverage*.ts`,
+  `enrichmentInventory.ts`, `enrichmentNames.ts`, `spreadDecisions.ts`). Derived only: it never approves, classifies,
+  measures or excludes, and eligibility comes from `assessAnalysis` and `assessH3` alone. **A missing enrichment is never
+  evidence that a spread was not shown, and missing fixations are never zero.** Presentation comes from a decision, the
+  timeline, a counted section or the documented condition; otherwise it is unknown. Never multiply recordings by spreads,
+  average percentages, join runs or sessions, or let a newer enrichment replace an approved one. A decision is
+  append-only and changes no total. Status precedence is documented and tested; change both together. A name or
+  dimensions only suggest an association, and a name read from Pupil Cloud is never saved. Tasks are created one at a time, by an
+  explicit save. Phase 20A results are never used here.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -1195,12 +1218,15 @@ backup"). The points below are binding.
   names of their own, an `export_scope` column and the manifest, and the database refuses to
   record them with a primary file. Every column is in the dictionary (a test enforces it).
   Never write a Pupil Cloud identifier, file name, address or filter value.
+- **Operational export (Phase 21A, `canExportAnalysis`).** `Research_Coverage.csv`, `Participant_Readiness.csv`,
+  `Enrichment_Inventory.csv` and `Outstanding_Findings.csv` with the manifest, from a saved run and only after the record
+  was saved. The database refuses to record them with any other file. No Pupil Cloud identifier, name, researcher code
+  or internal identifier; not input for JASP.
 - **Backup** (`services/backup.ts`) carries `schemaVersion` and is restored
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 10 (measurement source, coordinate verifications, local
-  provenance); version 9 is read as `pupil_aoi`, version 8 also without AOI versions,
+  current version is 11 (spread decisions); version 10 is read without them, version 9 also as `pupil_aoi`, version 8 also without AOI versions,
   version 7 also without persistent analysis runs and export records, version 6 also without the stimulus library
   and spread timeline, version 5 also without decisions, versions 4 and 3 also
   with every recording `pending`,
@@ -1414,7 +1440,7 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/stimuli`,
-`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/eye-tracking`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/eye-tracking`, `#/coverage`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
@@ -1993,6 +2019,12 @@ or analysis exports.
 - Experimental mapping (Phase 20A): accuracy against a known truth, another, mirrored or missing book, ambiguity, covered pages,
   the lens model and the plane fit in `bookMapping.test.ts` (scenes rendered in `bookSceneFixtures.ts`); the sample and the
   comparison in `mappingCheck.test.ts`; the tab with the real engine and mocked frame reading in `bookMappingPage.test.tsx`.
+- Research data coverage (Phase 21A): cells, presentation, status precedence, decisions, stale and duplicate sources, metrics and
+  10,000 cells in `coverage.test.ts`; readiness, reconciliation with the export pipeline (child 8775: 0.2, 0.1, 0.15),
+  findings and tasks in `coverageReadiness.test.ts`; names, inventory, filters and export files in
+  `coverageInventory.test.ts`; the page, roles, a concurrent decision, study switch, keyboard, visible rows only and the export in
+  `coveragePage.test.tsx`; the batch download with a retry in `enrichmentImport.test.tsx`; migration 0020 in
+  `rls-tests.sql` (2400–2429). Fixtures in `coverageFixtures.ts`.
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -2068,6 +2100,7 @@ branch for review. Nothing is merged automatically.
 | 19A   | Persistent book library: whole-book uploads, original ZIP in parts, automatic image loading, migration 0019 | In review |
 | 19B   | Watching recordings from Pupil Cloud without a copy; video next to the book with mapped fixations and gaze (no migration) | In review |
 | 20A   | Experimental mapping of gaze to the book images without an enrichment, display and comparison only (no migration) | In review |
+| 21A   | Research data coverage: matrix, enrichment list, readiness, problems, spread decisions, operational export, migration 0020, backup version 11 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -2168,7 +2201,7 @@ that 0016 was run on the Supabase project. On 26 December 2026 they reported
 that the three functions were deployed; the acceptance results were not reported, and
 no address was reported as tried on a live account. A build of Phase 18D loads the study without 0016; an older
 build cannot read the file registry once a file of a new kind is stored. The current
-`rls-tests.sql` assumes all nineteen migrations. Phase 18E was built on the Phase 18D branch,
+`rls-tests.sql` assumes all twenty migrations. Phase 18E was built on the Phase 18D branch,
 and added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
 checklist `docs/acceptance-phase18e.md`), which the project owner reported on 25 December 2026 as run
 on the Supabase project. On the project owner's instruction both phases were merged into `main` and
@@ -2194,6 +2227,10 @@ Phase 19B added one Edge Function and one secret (`docs/phase-19b-deployment.md`
 explains that the function is not installed. On 27 December 2026 the project owner instructed merging it into `main`, and it was
 published the same day. Phase 20A was started on the same instruction, on a development branch; on 28 December 2026
 the project owner instructed merging it into `main` and publishing it. Its acceptance checklist has not been reported as completed.
+
+Phase 21A added migration 0020 (`docs/phase-21a-deployment.md`; acceptance checklist `docs/acceptance-phase21a.md`), which has not
+been run on the Supabase project. A build of Phase 21A loads the study without 0020 and then offers no spread decision
+or operational export; an older build keeps working after it.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -2380,6 +2417,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `docs/data-model.md`, open question 46).
 - Experimental mapping (Phase 20A): accuracy on real recordings, the acceptable difference from Pupil Cloud and time zero (see
   `docs/data-model.md`, open question 47).
+- Research data coverage (Phase 21A): who documents presentation and from what source, the reason codes, and whether a child with
+  partial coverage is analysed (see `docs/data-model.md`, open question 48).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).
