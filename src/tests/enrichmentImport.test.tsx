@@ -23,13 +23,13 @@ function cloudWith(archive = zipOfFolder(files, 'rim_he')) {
   return cloud;
 }
 
-async function openAs(role: StudyRole, memory: ResearchFileMemory, cloud: FakeAcquisitionCloud, dataset: StudyDataset = fixture.dataset) {
+async function openAs(role: StudyRole, memory: ResearchFileMemory, cloud: FakeAcquisitionCloud, dataset: StudyDataset = fixture.dataset, route = '/files') {
   const auth = new FakeAuthRepository();
   auth.studies = [STUDY_A];
   auth.memberships = [membershipIn(STUDY_A, { role })];
   const view = renderDatabaseApp({
     auth,
-    route: '/files',
+    route,
     dataset: () => dataset,
     researchFiles: new Map([[STUDY_A.id, memory]]),
     pupilCloud: cloud,
@@ -37,7 +37,7 @@ async function openAs(role: StudyRole, memory: ResearchFileMemory, cloud: FakeAc
   await view.user.type(await screen.findByLabelText('דוא״ל'), TEST_EMAIL);
   await view.user.type(screen.getByLabelText('סיסמה'), TEST_PASSWORD);
   await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
-  await screen.findByRole('region', { name: 'הקבצים' });
+  if (route === '/files') await screen.findByRole('region', { name: 'הקבצים' });
   return view;
 }
 
@@ -100,6 +100,38 @@ describe('importing from Pupil Cloud', () => {
       reference: { status: 'exact' },
       approvedAoi: { id: 'AOI-HE-1' },
     });
+  });
+
+  it('downloads the selected ones in order from the coverage page, keeps a failure selected and retries it', { timeout: 30_000 }, async () => {
+    const memory = enabled();
+    const cloud = new FakeAcquisitionCloud();
+    const englishId = HEBREW_ID.replace(/1$/, '2');
+    cloud.enrichments.set(HEBREW_ID, { name: 'NMW_HE_01', archive: zipOfFolder(files, 'rim_he') });
+    cloud.enrichments.set(englishId, { name: 'ללא תבנית', archive: zipOfFolder(files, 'rim_en') });
+    // הראשונה נכשלת בתקלה שלה בלבד, ולכן התור ממשיך לשנייה.
+    cloud.failures.push('upstream_timeout');
+    const view = await openAs('researcher', memory, cloud, fixture.dataset, '/coverage');
+    await view.user.click(await screen.findByRole('tab', { name: 'ניהול העשרות' }));
+    await view.user.click(await within(await screen.findByRole('region', { name: 'ייבוא העשרות' })).findByRole('button', { name: 'הצגת ההעשרות בפרויקט' }));
+    expect(await within(card()).findByText(/לפי השם: .*עברית, כפולה 1 \(הצעה בלבד\)/)).toBeInTheDocument();
+    await view.user.click(within(card()).getByRole('button', { name: 'סימון מה שלא יובא' }));
+    await view.user.click(within(card()).getByRole('button', { name: 'הורדה ובדיקה של המסומנות (2)' }));
+    expect(await within(card()).findByText(/^העשרה אחת לא הורדה/)).toBeInTheDocument();
+    expect(within(card()).getAllByText('מוכן לשמירה')).toHaveLength(1);
+
+    await view.user.click(within(card()).getByRole('button', { name: 'הורדה ובדיקה של המסומנות (1)' }));
+    await waitFor(() => {
+      expect(within(card()).getAllByText('מוכן לשמירה')).toHaveLength(2);
+    });
+    expect(memory.files).toEqual([]);
+    await view.user.click(saveAll());
+    await waitFor(() => {
+      expect(memory.enrichments).toHaveLength(2);
+    });
+    // השורות מופיעות ברשימה, לא אושרו, והשם מ-Pupil Cloud אינו נשמר.
+    const table = await screen.findByRole('region', { name: 'טבלת ההעשרות' });
+    expect(within(table).getAllByRole('button', { name: /^סקירה של/ })).toHaveLength(2);
+    expect(JSON.stringify([memory.enrichments, memory.files, memory.acquisitions])).not.toMatch(/NMW_HE|ללא תבנית/);
   });
 
   it('explains that the experimental access is off, and records the refusal of an identifier', async () => {

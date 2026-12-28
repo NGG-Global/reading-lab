@@ -17,7 +17,7 @@ import type { FakeSceneVideoGateway } from './fakeSceneVideos';
 import { localExportFiles, localFixture, localGroups, localInput } from './localFixtures';
 import { createSavedRun } from './localRuns';
 import { BASE_NS, csvText, NS_PER_MS } from './pupilFixtures';
-import { FakeAuthRepository, membershipIn, renderDatabaseApp, STUDY_A, TEST_EMAIL, TEST_PASSWORD, type FakeDatabase } from './renderDatabaseApp';
+import { FakeAuthRepository, membershipIn, renderDatabaseApp, STUDY_A, STUDY_B, TEST_EMAIL, TEST_PASSWORD, type FakeDatabase } from './renderDatabaseApp';
 
 /** מחקר סינתטי עם ריצה שמורה, שהקבצים שלה שמורים במאגר: נקודת הפתיחה של בדיקות העמוד. */
 
@@ -73,18 +73,31 @@ export async function storedStudy(gaze: readonly PupilSourceEntry[] = []) {
   return { dataset: run.dataset, memory, runId: run.runId };
 }
 
-export async function openExplorer(
+interface ExplorerOptions {
+  role?: StudyRole;
+  databases?: Map<string, FakeDatabase>;
+  exportsEnabled?: boolean;
+  sceneVideos?: FakeSceneVideoGateway;
+  /** מחקר שני של אותו חשבון, לבדיקת מעבר בין מחקרים. */
+  second?: StudyDataset;
+}
+
+/** כניסה למחקר הסינתטי, ישר לעמוד המבוקש. */
+export async function signInTo(
+  route: string,
   study: { dataset: StudyDataset; memory: ResearchFileMemory },
-  options: { role?: StudyRole; databases?: Map<string, FakeDatabase>; exportsEnabled?: boolean; sceneVideos?: FakeSceneVideoGateway } = {},
+  options: ExplorerOptions = {},
 ) {
   const record = { ...STUDY_A, analysisExportsEnabled: options.exportsEnabled === true };
   const auth = new FakeAuthRepository();
-  auth.studies = [record];
-  auth.memberships = [membershipIn(record, { role: options.role ?? 'researcher', researcherCode: 'RA-01' })];
+  const { second } = options;
+  const role = options.role ?? 'researcher';
+  auth.studies = second === undefined ? [record] : [record, STUDY_B];
+  auth.memberships = auth.studies.map((study) => membershipIn(study, { role, researcherCode: 'RA-01' }));
   const view = renderDatabaseApp({
     auth,
-    route: '/eye-tracking',
-    dataset: () => study.dataset,
+    route,
+    dataset: (studyId) => (studyId === STUDY_B.id && second !== undefined ? second : study.dataset),
     researchFiles: new Map([[STUDY_A.id, study.memory]]),
     ...(options.sceneVideos ? { sceneVideos: options.sceneVideos } : {}),
     ...(options.databases ? { databases: options.databases } : {}),
@@ -93,6 +106,11 @@ export async function openExplorer(
   await view.user.type(await screen.findByLabelText('דוא״ל'), TEST_EMAIL);
   await view.user.type(screen.getByLabelText('סיסמה'), TEST_PASSWORD);
   await view.user.click(screen.getByRole('button', { name: 'כניסה' }));
+  return view;
+}
+
+export async function openExplorer(study: Parameters<typeof signInTo>[1], options: ExplorerOptions = {}) {
+  const view = await signInTo('/eye-tracking', study, options);
   await screen.findByRole('heading', { level: 2, name: 'הנתונים המוצגים' });
   return view;
 }
