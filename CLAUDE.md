@@ -2192,7 +2192,8 @@ Phase 19A loads the study without 0019, storing the images but no original ZIP; 
 Phase 19B added one Edge Function and one secret (`docs/phase-19b-deployment.md`; acceptance checklist
 `docs/acceptance-phase19b.md`); neither was reported as deployed or set. A build of Phase 19B works without them and
 explains that the function is not installed. On 27 December 2026 the project owner instructed merging it into `main`, and it was
-published the same day. Phase 20A was started on the same instruction, on a development branch.
+published the same day. Phase 20A was started on the same instruction, on a development branch; on 28 December 2026
+the project owner instructed merging it into `main` and publishing it. Its acceptance checklist has not been reported as completed.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
