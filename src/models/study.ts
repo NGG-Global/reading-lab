@@ -21,6 +21,7 @@ import type { Recording } from './recording';
 import type { Session } from './session';
 import type { AoiSet } from './aoi';
 import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
+import type { SpreadDecision } from './spreadDecision';
 import type { ResearchTask } from './task';
 
 /** תמונת מצב מלאה של נתוני המחקר. */
@@ -63,6 +64,11 @@ export interface StudyDataset {
   analysisExports: AnalysisExportRecord[];
   /** כל הגרסאות של הגדרות ה-AOI של תמונות הייחוס (שלב 16), כולל גרסאות שהוחלפו. */
   aoiSets: AoiSet[];
+  /**
+   * החלטות על הצגת כפולות (שלב 21A), כל הגרסאות. `null` – מסד הנתונים אינו כולל עדיין
+   * את הטבלה (מיגרציה 0020), ולכן אי אפשר לדעת אם נרשמו החלטות.
+   */
+  spreadDecisions: SpreadDecision[] | null;
 }
 
 /**
@@ -207,7 +213,8 @@ export type DataEntity =
   | 'analysis_section_review'
   | 'analysis_session_choice'
   | 'analysis_export'
-  | 'aoi_set';
+  | 'aoi_set'
+  | 'spread_decision';
 
 export interface DataIssue {
   code: DataIssueCode;

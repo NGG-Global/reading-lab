@@ -84,6 +84,8 @@ interface RowCache {
   members: unknown[];
   stories: unknown[];
   tables: Record<WritableTable, Map<string, unknown>>;
+  /** הטבלה `spread_decisions` קיימת במסד (מיגרציה 0020). */
+  hasSpreadDecisions: boolean;
 }
 
 /**
@@ -410,6 +412,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       analysisSessionChoices,
       analysisExports,
       aoiSets,
+      spreadDecisions,
     ] = await Promise.all([
         studyResult,
         table('study_members', COLUMNS.studyMembers),
@@ -436,6 +439,11 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('analysis_session_choices', COLUMNS.analysisSessionChoices),
         table('analysis_exports', COLUMNS.analysisExports),
         table('aoi_sets', COLUMNS.aoiSets),
+        table('spread_decisions', COLUMNS.spreadDecisions).catch((error: unknown) => {
+          // מיגרציה 0020 טרם הורצה: שאר המחקר נטען, והתיעוד מוצג כלא זמין.
+          if (error instanceof AccessError && error.missingTable) return null;
+          throw error;
+        }),
       ]);
 
     if (study.error) throw classifyDataApiError(study.error, study.status);
@@ -480,7 +488,9 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         analysis_session_choices: byId(analysisSessionChoices, 'analysis_session_choices'),
         analysis_exports: byId(analysisExports, 'analysis_exports'),
         aoi_sets: byId(aoiSets, 'aoi_sets'),
+        spread_decisions: byId(spreadDecisions ?? [], 'spread_decisions'),
       },
+      hasSpreadDecisions: spreadDecisions !== null,
     };
     this.applyCache(cache);
   }
@@ -514,6 +524,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         analysisSessionChoices: [...cache.tables.analysis_session_choices.values()],
         analysisExports: [...cache.tables.analysis_exports.values()],
         aoiSets: [...cache.tables.aoi_sets.values()],
+        spreadDecisions: cache.hasSpreadDecisions ? [...cache.tables.spread_decisions.values()] : null,
       },
       this.today(),
     );
@@ -637,6 +648,7 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('analysis_session_choices', 'id', affected.analysisSessionChoices),
       select('analysis_exports', 'id', affected.analysisExports),
       select('aoi_sets', 'id', affected.aoiSets),
+      select('spread_decisions', 'id', affected.spreadDecisions),
     ];
     const results = await Promise.all(requests);
     const cache = this.cache;

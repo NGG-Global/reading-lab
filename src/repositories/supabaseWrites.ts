@@ -58,7 +58,8 @@ export type RpcEntity =
   | 'analysis_section_review'
   | 'analysis_session_choice'
   | 'analysis_export'
-  | 'aoi_set';
+  | 'aoi_set'
+  | 'spread_decision';
 
 /** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
 export interface RpcOperation {
@@ -98,6 +99,7 @@ export interface RpcChangeSet {
     analysisSessionChoices: string[];
     analysisExports: string[];
     aoiSets: string[];
+    spreadDecisions: string[];
   };
 }
 
@@ -457,6 +459,7 @@ export function buildRpcChangeSet(
     analysisSessionChoices: [],
     analysisExports: [],
     aoiSets: [],
+    spreadDecisions: [],
   };
 
   const rpcOperations = operations.map((operation): RpcOperation => {
@@ -585,6 +588,26 @@ export function buildRpcChangeSet(
         }
         affected.spreadSegments.push(target.id);
         return { entity: 'spread_segment', ...target, values };
+      }
+      case 'spreadDecision': {
+        // נוצרת בלבד. מועד ההחלטה נקבע בשרת, והמסד דוחה מחליט/ה שאינו/ה המשתמש/ת המחובר/ת.
+        const { record } = operation;
+        const decider = researcher(record.decidedBy);
+        if (decider === null) throw new WriteError('unknown_reference', null, 'A decision without a member');
+        affected.spreadDecisions.push(target.id);
+        return {
+          entity: 'spread_decision',
+          ...target,
+          values: {
+            condition_id: ref(record.conditionId),
+            edition_id: ref(record.editionId),
+            sequence_position: record.sequence,
+            revision: record.revision,
+            decision: record.decision,
+            reason_code: record.reason,
+            decided_by_member_id: decider,
+          },
+        };
       }
       case 'analysisRun': {
         const values: Record<string, unknown> = analysisRunValues(operation.record);

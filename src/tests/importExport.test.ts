@@ -77,6 +77,8 @@ function stripLocalMeasurement(dataset: object): void {
   const record = dataset as Record<string, unknown>;
   delete record.analysisCoordinateVerifications;
   delete record.analysisReviewHistory;
+  // וגם את החלטות הכפולה (גרסה 11).
+  delete record.spreadDecisions;
   for (const run of (record.analysisRuns ?? []) as Record<string, unknown>[]) delete run.measurementSource;
   for (const review of (record.analysisSectionReviews ?? []) as Record<string, unknown>[]) delete review.local;
 }
@@ -1031,7 +1033,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 11, '1', '2', '3', '4', '5', '6', '7', '8', '9', null, undefined]) {
+    for (const schemaVersion of [0, 12, '1', '2', '3', '4', '5', '6', '7', '8', '9', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1291,6 +1293,40 @@ describe('JSON backup', () => {
     const older = parseBackup(JSON.stringify(v8));
     expect(older).toMatchObject({ ok: true });
     expect(older.ok && older.dataset.aoiSets).toEqual([]);
+  });
+
+  it('keeps spread decisions in version 11, refuses them in version 10 and refuses a reason that does not fit', () => {
+    const decision = {
+      id: 'SD-1',
+      conditionId: 'S1:hebrew',
+      editionId: 'ED-1',
+      sequence: 2,
+      revision: 1,
+      decision: 'not_presented' as const,
+      reason: 'spread_skipped' as const,
+      decidedBy: 'RA-01',
+      decidedAt: '2026-12-13T09:00:00.000Z',
+    };
+    const dataset = datasetOf({
+      participants: [child('RL-C-001')],
+      sessions: [session('S1', 'RL-C-001')],
+      conditions: conditionsFor('S1', 'A'),
+      stimulusEditions: [stimulusEdition('ED-1')],
+      referenceImages: [referenceImage('IMG-1', 'ED-1', 2)],
+      spreadDecisions: [decision],
+    });
+    const current = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(current.ok && current.dataset.spreadDecisions).toEqual([decision]);
+
+    const v10 = structuredClone(createBackup(dataset, exportedAt)) as unknown as { schemaVersion: number; dataset: Record<string, unknown> };
+    v10.schemaVersion = 10;
+    expect(parseBackup(JSON.stringify(v10))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    delete v10.dataset.spreadDecisions;
+    const older = parseBackup(JSON.stringify(v10));
+    expect(older.ok && older.dataset.spreadDecisions).toEqual([]);
+
+    const wrong = createBackup({ ...dataset, spreadDecisions: [{ ...decision, reason: null }] }, exportedAt);
+    expect(parseBackup(JSON.stringify(wrong))).toMatchObject({ ok: false });
   });
 
   it('rejects AOI geometry that could not be saved, and never carries an image or a file name', () => {

@@ -141,6 +141,8 @@ export interface ManifestInput {
   files?: readonly ExportFile[];
   /** תיאור ייצוא ברמת התצפית (שלב 18E). בלעדיו המניפסט זהה לגרסה 2. */
   observations?: ObservationManifest;
+  /** קובצי מעקב תפעוליים (שלב 21A), שאינם קובצי ניתוח. */
+  isOperational?: boolean;
 }
 
 export interface ObservationManifest {
@@ -211,6 +213,7 @@ export function buildManifest(input: ManifestInput): ExportFile {
         .sort((a, b) => (a.enrichment_sha256 < b.enrichment_sha256 ? -1 : 1)),
     },
     ...(input.observations === undefined ? {} : { observations: input.observations }),
+    ...(input.isOperational === true ? { purpose: 'operational follow-up; not a research dataset', is_primary_research_export: false } : {}),
     statistics: 'none: no inferential test was run; the files are prepared for JASP',
     participant_identifier:
       'participant_id is the participant code exactly as stored (text; leading zeros and letter suffixes are significant); analysis_id is P_ followed by participant_id',

@@ -282,6 +282,10 @@ export type AnalysisExportFileName =
   | 'Exploratory_AOI_Metrics.csv'
   | 'Exploratory_Raw_Fixations.csv'
   | 'Quality_Control_Fixations.csv'
+  | 'Research_Coverage.csv'
+  | 'Participant_Readiness.csv'
+  | 'Enrichment_Inventory.csv'
+  | 'Outstanding_Findings.csv'
   | 'Analysis_Manifest.json';
 
 export interface AnalysisExportFile {

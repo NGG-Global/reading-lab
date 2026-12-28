@@ -25,6 +25,7 @@ export function createEmptyDataset(asOf: IsoDate, origin: DataOrigin): StudyData
     analysisCoordinateVerifications: [],
     analysisAoiVersions: [],
     aoiSets: [],
+    spreadDecisions: [],
     analysisSectionReviews: [],
     analysisReviewHistory: [],
     analysisSessionChoices: [],

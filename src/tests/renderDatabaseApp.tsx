@@ -315,6 +315,7 @@ export class FakeDatabase {
       JSON.stringify({ ...(record as object), decidedAt: null, archivedOn: null });
     return operations.some((operation) => {
       if (operation.kind === 'archive') return false;
+      if (operation.entity === 'spreadDecision') return operation.record.decidedBy !== researcherCode;
       if (operation.entity.startsWith('analysis') && operation.entity !== 'analysisExport') {
         if (operation.entity === 'analysisCoordinateVerification' && operation.kind === 'update') {
           return operation.record.withdrawnBy !== researcherCode;

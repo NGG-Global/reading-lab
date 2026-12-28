@@ -225,6 +225,7 @@ function databaseTables() {
     analysis_section_reviews: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_session_choices: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_exports: [] as ({ id: string } & Record<string, unknown>)[],
+    spread_decisions: [] as ({ id: string } & Record<string, unknown>)[],
   };
 }
 
@@ -312,13 +313,26 @@ describe('SupabaseStudyRepository', () => {
         .flatMap((table) => [table, table])
         // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
         .concat('page_turn_codings', 'h3_decisions', 'stimulus_editions', 'reference_images', 'spread_segments')
-        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_coordinate_verifications', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_section_review_history', 'analysis_session_choices', 'analysis_exports', 'aoi_sets')
+        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_coordinate_verifications', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_section_review_history', 'analysis_session_choices', 'analysis_exports', 'aoi_sets', 'spread_decisions')
         .sort(),
     );
     for (const call of tableReads) {
       expect(call.filters).toContainEqual(['eq', 'study_id', STUDY_ID]);
     }
     expect(fake.calls.find((call) => call.table === 'participants')?.columns).toBe(COLUMNS.participants);
+  });
+
+  it('loads a study whose database has no spread decisions yet, and no other missing table', async () => {
+    const without = (missing: string): Responder => {
+      const base = tableResponder(databaseTables());
+      return (call) => (call.table === missing ? failure(404, 'PGRST205') : base(call));
+    };
+    const { repository } = setup({ respond: without('spread_decisions') });
+    const dataset = await repository.getDataset();
+    expect(dataset.spreadDecisions).toBeNull();
+    expect(dataset.participants.length).toBeGreaterThan(0);
+    expect((await setup().repository.getDataset()).spreadDecisions).toEqual([]);
+    await expect(setup({ respond: without('aoi_sets') }).repository.getDataset()).rejects.toThrow();
   });
 
   it('loads page-turn codings with the coder code, keeping archived codings with their date', async () => {

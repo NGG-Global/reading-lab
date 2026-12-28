@@ -250,6 +250,7 @@ describe('backup version 10', () => {
     expect(parseBackup(JSON.stringify(v9))).toMatchObject({ ok: false, error: 'invalid_structure' });
     delete v9.dataset.analysisCoordinateVerifications;
     delete v9.dataset.analysisReviewHistory;
+    delete v9.dataset.spreadDecisions;
     for (const entry of v9.dataset.analysisRuns ?? []) delete entry.measurementSource;
     v9.dataset.analysisSectionReviews = [];
     const older = parseBackup(JSON.stringify(v9));

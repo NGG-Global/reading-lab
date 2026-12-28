@@ -58,6 +58,7 @@ const TABLES = [
   'scene_videos',
   'book_packages',
   'book_package_parts',
+  'spread_decisions',
 ];
 
 const allCodeOf = (list) => list.map(({ sql }) => code(sql)).join('\n');
@@ -67,7 +68,7 @@ describe('supabase/setup.sql', () => {
     expect(setupSql).toBe(buildSetupSql());
   });
 
-  it('contains the nineteen migrations in order, in a single transaction', () => {
+  it('contains the twenty migrations in order, in a single transaction', () => {
     expect(migrations.map((migration) => migration.name)).toEqual([
       '0001_initial_schema.sql',
       '0002_security_policies.sql',
@@ -88,6 +89,7 @@ describe('supabase/setup.sql', () => {
       '0017_observation_exports.sql',
       '0018_scene_video_copies.sql',
       '0019_book_packages.sql',
+      '0020_spread_decisions_and_operational_exports.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -423,6 +425,27 @@ describe('book packages (0019)', () => {
     };
     expect(save('0018_').filter((line) => !save('0019_').includes(line))).toEqual([]);
     expect(save('0019_').filter((line) => !save('0018_').includes(line)).join('\n')).not.toMatch(/delete from/);
+  });
+});
+
+describe('spread decisions (0020)', () => {
+  const sql = code(migrations.find((entry) => entry.name.startsWith('0020_'))?.sql ?? '');
+
+  it('is append-only and changes no switch, privilege or existing row', () => {
+    expect(sql).toContain('grant select, insert on table public.spread_decisions to authenticated;');
+    expect(sql).not.toMatch(/grant [^;]*(update|delete)[^;]*spread_decisions/);
+    expect(sql).not.toMatch(/create policy \w+ on public\.spread_decisions\s+for (update|delete|all)/);
+    expect(sql).not.toMatch(/(update|alter table) public\.studies/);
+    expect(sql).not.toMatch(/update public\.spread_decisions/);
+  });
+
+  it('only adds to the save function', () => {
+    const save = (name) => {
+      const text = code(migrations.find((entry) => entry.name.startsWith(name))?.sql ?? '');
+      return text.slice(text.indexOf('function public.save_study_changes'), text.indexOf('comment on function public.save_study_changes')).split('\n');
+    };
+    expect(save('0019_').filter((line) => !save('0020_').includes(line))).toEqual([]);
+    expect(save('0020_').filter((line) => !save('0019_').includes(line)).join('\n')).not.toMatch(/delete from|update public/);
   });
 });
 

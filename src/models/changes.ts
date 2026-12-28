@@ -19,6 +19,7 @@ import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
 import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
+import type { SpreadDecision } from './spreadDecision';
 import type { ResearchTask } from './task';
 
 /** גרסת כל רשומה לפי המזהה שלה. הגרסה עולה בכל שמירה של הרשומה. */
@@ -62,6 +63,8 @@ export interface DatasetChanges {
   analysisExports?: AnalysisExportRecord[];
   /** גרסאות של הגדרות AOI (שלב 16). גרסה מאושרת משתנה רק למצב "הוחלפה". */
   aoiSets?: AoiSet[];
+  /** נוצרות בלבד: החלטה חדשה על כפולה היא גרסה נוספת. */
+  spreadDecisions?: SpreadDecision[];
   /**
    * הפניות להקלטה להסרה. במסד הנתונים ההפניה מועברת לארכיון ואינה נמחקת;
    * המערכת אינה מחזיקה קובצי הקלטה.

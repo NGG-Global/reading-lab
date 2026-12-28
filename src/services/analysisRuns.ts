@@ -590,7 +590,7 @@ export interface SavedSection {
   countable: CountableSection | null;
 }
 
-function storedContext(dataset: StudyDataset, records: RunRecords, review: AnalysisSectionReview) {
+export function storedContext(dataset: StudyDataset, records: RunRecords, review: AnalysisSectionReview) {
   const recording = dataset.recordings.find((entry) => entry.id === review.recordingId) ?? null;
   const session = recording === null ? null : (dataset.sessions.find((entry) => entry.id === recording.sessionId) ?? null);
   const condition =

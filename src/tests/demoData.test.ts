@@ -20,6 +20,7 @@ import {
   findConditionsMissingRecordings,
 } from '../services/sessionConditions';
 import { buildDemoReferenceImageFiles } from '../services/demoStimuli';
+import { activeSpreadDecisions } from '../services/spreadDecisions';
 import { buildConditionTimeline, countVisits } from '../services/spreadTimeline';
 import { listEditionSlots } from '../services/stimulusLibrary';
 import { DEFAULT_SECOND_STORY_TITLE_EN } from '../services/studyProtocol';
@@ -802,5 +803,26 @@ describe('synthetic AOI definitions (Phase 16)', () => {
     const classifier = createAoiClassifier(aoiSetGeometry(approved));
     // פינה ימנית תחתונה, מחוץ לכל אזור: אינה איור.
     expect(classifier.classify({ n: 95n, d: 1n }, { n: 51n, d: 1n })).toEqual({ kind: 'none' });
+  });
+});
+
+describe('demo spread decisions (Phase 21A)', () => {
+  const decisions = dataset.spreadDecisions ?? [];
+  const childOf = (conditionId: string) => {
+    const condition = dataset.conditions.find((entry) => entry.id === conditionId);
+    return dataset.sessions.find((entry) => entry.id === condition?.sessionId)?.childId;
+  };
+
+  it('documents a spread that was skipped between two marked spreads', () => {
+    const own = decisions.filter((entry) => childOf(entry.conditionId) === childAt(DEMO_SCENARIOS.spreadDecisionSkipped).id);
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.every((entry) => entry.decision === 'not_presented' && entry.reason === 'pages_turned_together')).toBe(true);
+  });
+
+  it('includes an exclusion and a withdrawn exclusion, and never decides for another child', () => {
+    const own = decisions.filter((entry) => childOf(entry.conditionId) === childAt(DEMO_SCENARIOS.spreadDecisionExcluded).id);
+    expect(own.map((entry) => [entry.revision, entry.decision])).toEqual([[1, 'excluded'], [1, 'excluded'], [2, 'withdrawn']]);
+    expect(activeSpreadDecisions(own).size).toBe(1);
+    expect(new Set(decisions.map((entry) => childOf(entry.conditionId))).size).toBe(2);
   });
 });

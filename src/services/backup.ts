@@ -11,6 +11,7 @@ import {
 import { COORDINATE_CHECKS, isCompleteVerification } from './coordinateVerification';
 import { validateDataset } from './datasetValidation';
 import { isConsistentClassification } from './recordingClassification';
+import { isValidSpreadReason } from './spreadDecisions';
 import {
   EDITION_CODE_PATTERN,
   MAX_IMAGE_BYTES,
@@ -41,11 +42,13 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * גרסה 8 משוחזרת בלי הגדרות AOI.
  * גרסה 10: מקור המדידה של ריצת ניתוח, אימותי קואורדינטות, המקור המקומי של החלטות על
  * מקטעים והמצבים הקודמים של החלטות שהוחלפו (שלב 18B). ריצות מגרסאות 8–9 הן `pupil_aoi`.
+ * גרסה 11: החלטות על הצגת כפולות (`spreadDecisions`, שלב 21A). גרסאות קודמות משוחזרות
+ * בלי החלטות.
  * קבצים בגרסאות 1–6 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
  * ללא מועד התחלה (`null`), הקלטות עד גרסה 4 ממתינות לסיווג, קידודים עד גרסה 5 בלי
  * השדות החדשים (`null`) ובלי הכרעות H3, ועד גרסה 6 בלי ספריית גירויים – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 10;
+export const BACKUP_SCHEMA_VERSION = 11;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -652,6 +655,10 @@ const analysisExportSchema = z.strictObject({
           'Exploratory_AOI_Metrics.csv',
           'Exploratory_Raw_Fixations.csv',
           'Quality_Control_Fixations.csv',
+          'Research_Coverage.csv',
+          'Participant_Readiness.csv',
+          'Enrichment_Inventory.csv',
+          'Outstanding_Findings.csv',
           'Analysis_Manifest.json',
         ]),
         sha256,
@@ -726,6 +733,30 @@ const aoiSetSchema = z
           : set.approvedBy !== null && set.supersededBySetId !== null && set.archivedOn === null,
   );
 
+const spreadDecisionSchema = z
+  .strictObject({
+    id,
+    conditionId: id,
+    editionId: id,
+    sequence: z.number().int().min(1).max(999),
+    revision: z.number().int().min(1).max(9999),
+    decision: z.enum(['presented', 'not_presented', 'excluded', 'withdrawn']),
+    reason: z.nullable(
+      z.enum([
+        'reading_ended_early',
+        'pages_turned_together',
+        'spread_skipped',
+        'recording_fault',
+        'mapping_not_possible',
+        'protocol_deviation',
+        'other',
+      ]),
+    ),
+    decidedBy: id,
+    decidedAt: instant,
+  })
+  .refine((entry) => isValidSpreadReason(entry.decision, entry.reason));
+
 const analysisBaseFields = {
   analysisSourceFiles: z.array(analysisSourceFileSchema),
   analysisLabelAssignments: z.array(analysisLabelAssignmentSchema),
@@ -748,13 +779,22 @@ const analysisFieldsV9 = {
   analysisSectionReviews: z.array(analysisSectionReviewSchemaV9),
 };
 
+/** גרסאות 1–10 אינן כוללות החלטות כפולה: בשחזור הרשימה ריקה. */
+function withoutSpreadDecisions<T extends object>(dataset: T) {
+  return { ...dataset, spreadDecisions: [] as [] };
+}
+
 function withoutLocalMeasurement<T extends object>(dataset: T) {
-  return { ...dataset, analysisCoordinateVerifications: [] as [], analysisReviewHistory: [] as [] };
+  return withoutSpreadDecisions({
+    ...dataset,
+    analysisCoordinateVerifications: [] as [],
+    analysisReviewHistory: [] as [],
+  });
 }
 
 /** גרסאות 1–8 אינן כוללות הגדרות AOI: בשחזור הרשימה ריקה. */
 function withoutAoiSets<T extends object>(dataset: T) {
-  return { ...dataset, aoiSets: [] as [] };
+  return withoutSpreadDecisions({ ...dataset, aoiSets: [] as [] });
 }
 
 /** גרסאות 1–7 אינן כוללות סביבת ניתוח: בשחזור הרשימות ריקות. */
@@ -805,7 +845,24 @@ const datasetSchema = z.strictObject({
   spreadSegments: z.array(spreadSegmentSchema),
   ...analysisFields,
   aoiSets: z.array(aoiSetSchema),
+  spreadDecisions: z.array(spreadDecisionSchema),
 }) satisfies z.ZodType<StudyDataset, unknown>;
+
+/** גרסה 10: ללא החלטות כפולה. */
+const datasetSchemaV10 = z
+  .strictObject({
+  ...datasetFields,
+  recordings: z.array(recordingSchema),
+  tasks: z.array(linkedTaskSchema),
+  pageTurnCodings: z.array(pageTurnCodingSchema),
+  h3Decisions: z.array(h3DecisionSchema),
+  stimulusEditions: z.array(stimulusEditionSchema),
+  referenceImages: z.array(referenceImageSchema),
+  spreadSegments: z.array(spreadSegmentSchema),
+  ...analysisFields,
+  aoiSets: z.array(aoiSetSchema),
+})
+  .transform(withoutSpreadDecisions) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 9: ללא מקור מדידה מקומי. */
 const datasetSchemaV9 = z
@@ -922,6 +979,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV10 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(10),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV10,
 });
 
 const backupSchemaV9 = z.strictObject({
@@ -1054,6 +1118,7 @@ export function parseBackup(text: string): BackupParseResult {
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
   const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
     [BACKUP_SCHEMA_VERSION, backupSchema],
+    [10, backupSchemaV10],
     [9, backupSchemaV9],
     [8, backupSchemaV8],
     [7, backupSchemaV7],

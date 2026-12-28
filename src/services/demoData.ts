@@ -46,6 +46,7 @@ import {
 } from './studyProtocol';
 import { buildDemoAoiSets } from './demoAoi';
 import { buildDemoStimuli } from './demoStimuli';
+import { buildDemoSpreadDecisions } from './demoSpreadDecisions';
 import { assessH3 } from './h3Assessment';
 import { CURRENT_PAGE_TURN_CODING_VERSION } from './pageTurnCoding';
 
@@ -128,6 +129,13 @@ export const DEMO_SCENARIOS = {
   spreadRevisit: 16,
   spreadSkipped: 17,
   spreadSupersededRevision: 16,
+  /**
+   * החלטות על כפולות (שלב 21A), על הילדים של ציר הכפולות: הכפולה שדולגה תועדה כלא
+   * הוצגה, כפולה אחת הוחרגה בשל תקלה בהקלטה, והחרגה אחת בוטלה. בשאר הכפולות נשאר
+   * "טרם נקבע אם הוצגה".
+   */
+  spreadDecisionSkipped: 17,
+  spreadDecisionExcluded: 10,
   /**
    * הגדרות AOI (שלב 16), לפי המקום ברצף במהדורה העברית הראשונה (3 היא הכפולה
    * הראשונה, שתמונתה כלולה גם בייצוא Pupil Cloud של ההדגמה): גרסה מאושרת עם טיוטה
@@ -1278,9 +1286,14 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     analysisSessionChoices: [],
     analysisExports: [],
     aoiSets: [],
+    spreadDecisions: [],
   };
   return {
     ...dataset,
+    spreadDecisions: buildDemoSpreadDecisions(dataset, (index) => code('C', index, 3), {
+      skipped: DEMO_SCENARIOS.spreadDecisionSkipped,
+      excluded: DEMO_SCENARIOS.spreadDecisionExcluded,
+    }),
     aoiSets: buildDemoAoiSets(
       { referenceDate, stimulusEditions: dataset.stimulusEditions, referenceImages: dataset.referenceImages, idOf: code },
       {

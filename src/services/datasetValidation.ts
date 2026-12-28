@@ -6,6 +6,7 @@ import type {
   StudyDataset,
 } from '../models';
 import { isIsoDate } from '../utils/dates';
+import { isValidSpreadReason } from './spreadDecisions';
 import { validateAoiGeometry } from './aoiGeometry';
 import { aoiSetGeometry, aoiSetIntegrity } from './aoiSets';
 import { buildExperimentDates } from './experimentDate';
@@ -97,6 +98,7 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['stimulus_edition', dataset.stimulusEditions],
     ['reference_image', dataset.referenceImages],
     ['spread_segment', dataset.spreadSegments],
+    ['spread_decision', dataset.spreadDecisions ?? []],
     ['analysis_run', dataset.analysisRuns],
     ['analysis_source_file', dataset.analysisSourceFiles],
     ['analysis_label_assignment', dataset.analysisLabelAssignments],
@@ -427,6 +429,20 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
 
   // ציר הכפולות: מקטעים בזמן וידאו של הקלטה, על גרסה של תמונת ייחוס.
   const imagesById = new Set(dataset.referenceImages.map((image) => image.id));
+  const conditionIds = new Set(dataset.conditions.map((condition) => condition.id));
+  const editionIds = new Set(dataset.stimulusEditions.map((edition) => edition.id));
+  for (const entry of dataset.spreadDecisions ?? []) {
+    if (!conditionIds.has(entry.conditionId)) {
+      report('missing_reference', 'spread_decision', entry.id, 'conditionId');
+    }
+    if (!editionIds.has(entry.editionId)) {
+      report('missing_reference', 'spread_decision', entry.id, 'editionId');
+    }
+    if (!isValidSpreadReason(entry.decision, entry.reason)) {
+      report('invalid_value', 'spread_decision', entry.id, 'reason');
+    }
+  }
+
   for (const segment of dataset.spreadSegments) {
     if (!recordingsById.has(segment.recordingId)) {
       report('missing_reference', 'spread_segment', segment.id, 'recordingId');

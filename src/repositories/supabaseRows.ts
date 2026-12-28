@@ -62,6 +62,7 @@ import type {
   SessionCompletionReason,
   SessionStatus,
   Sex,
+  SpreadDecision,
   SpreadSegment,
   StartCaptured,
   StimulusEdition,
@@ -308,6 +309,10 @@ const exportFileName = vocabulary<AnalysisExportFileName>({
   'Exploratory_AOI_Metrics.csv': true,
   'Exploratory_Raw_Fixations.csv': true,
   'Quality_Control_Fixations.csv': true,
+  'Research_Coverage.csv': true,
+  'Participant_Readiness.csv': true,
+  'Enrichment_Inventory.csv': true,
+  'Outstanding_Findings.csv': true,
   'Analysis_Manifest.json': true,
 });
 const FIXATION_FIELDS: Record<FixationField, true> = {
@@ -405,6 +410,8 @@ export const COLUMNS = {
     'id, edition_id, sequence_position, image_kind, revision, content_sha256, width_px, height_px, byte_size, page_label, version',
   spreadSegments:
     'id, recording_id, reference_image_id, start_ms, end_ms, timebase, reviewer_member_id, reviewed_at, archived_at, version',
+  spreadDecisions:
+    'id, condition_id, edition_id, sequence_position, revision, decision, reason_code, decided_by_member_id, decided_at, version',
   analysisRuns:
     'id, code, measurement_source, duration_unit, start_unit, metrics_unit, fixation_columns, metrics_columns, cdi_scoring_verified, decided_by_member_id, decided_at, archived_at, version',
   analysisSourceFiles:
@@ -439,6 +446,7 @@ export const WRITABLE_TABLES = {
   stimulus_editions: COLUMNS.stimulusEditions,
   reference_images: COLUMNS.referenceImages,
   spread_segments: COLUMNS.spreadSegments,
+  spread_decisions: COLUMNS.spreadDecisions,
   analysis_runs: COLUMNS.analysisRuns,
   analysis_source_files: COLUMNS.analysisSourceFiles,
   analysis_label_assignments: COLUMNS.analysisLabelAssignments,
@@ -468,6 +476,7 @@ export const ENTITY_TABLES = {
   stimulusEdition: 'stimulus_editions',
   referenceImage: 'reference_images',
   spreadSegment: 'spread_segments',
+  spreadDecision: 'spread_decisions',
   analysisRun: 'analysis_runs',
   analysisSourceFile: 'analysis_source_files',
   analysisLabelAssignment: 'analysis_label_assignments',
@@ -716,6 +725,29 @@ const spreadSegmentRow = z.object({
   reviewer_member_id: id,
   reviewed_at: timestamp,
   archived_at: archivedOn,
+  version,
+});
+
+const spreadDecisionRow = z.object({
+  id,
+  condition_id: id,
+  edition_id: id,
+  sequence_position: z.number().int().positive(),
+  revision: z.number().int().positive(),
+  decision: z.enum(['presented', 'not_presented', 'excluded', 'withdrawn']),
+  reason_code: z
+    .enum([
+      'reading_ended_early',
+      'pages_turned_together',
+      'spread_skipped',
+      'recording_fault',
+      'mapping_not_possible',
+      'protocol_deviation',
+      'other',
+    ])
+    .nullable(),
+  decided_by_member_id: id,
+  decided_at: timestamp,
   version,
 });
 
@@ -982,6 +1014,8 @@ export interface StudyRows {
   analysisSessionChoices: unknown;
   analysisExports: unknown;
   aoiSets: unknown;
+  /** `null` – הטבלה אינה קיימת במסד (מיגרציה 0020 טרם הורצה). */
+  spreadDecisions: unknown;
 }
 
 function mapParticipant(row: z.output<typeof participantRow>): Participant {
@@ -1266,6 +1300,25 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
     }));
 
   const decidedBy = (memberId: string) => toResearcherCode(memberId) ?? memberId;
+  let spreadDecisions: SpreadDecision[] | null = null;
+  if (rows.spreadDecisions !== null) {
+    const conditionIds = new Set(conditions.map((condition) => condition.id));
+    const decisionRows = parseRows(spreadDecisionRow, rows.spreadDecisions, 'spread_decisions');
+    decisionRows.forEach(track);
+    spreadDecisions = decisionRows
+      .filter((row) => conditionIds.has(row.condition_id))
+      .map((row) => ({
+        id: row.id,
+        conditionId: row.condition_id,
+        editionId: row.edition_id,
+        sequence: row.sequence_position,
+        revision: row.revision,
+        decision: row.decision,
+        reason: row.reason_code,
+        decidedBy: decidedBy(row.decided_by_member_id),
+        decidedAt: row.decided_at,
+      }));
+  }
   const runRows = parseRows(analysisRunRow, rows.analysisRuns, 'analysis_runs');
   runRows.forEach(track);
   const analysisRuns: AnalysisRun[] = runRows.map((row) => ({
@@ -1576,6 +1629,7 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       analysisSessionChoices,
       analysisExports,
       aoiSets,
+      spreadDecisions,
     },
     versions,
     researcherCodes: memberRows

@@ -17,6 +17,7 @@ import type {
 } from '../models';
 import { aoiSetUniquenessViolation, checkAoiSetWrite } from './aoiSetRules';
 import { checkAnalysisWrites, reviewHistoryOf } from './analysisRules';
+import { checkSpreadDecisionWrite } from '../services/spreadDecisions';
 import { applyDatasetChanges } from './applyChanges';
 import type {
   LocalStudyRepository,
@@ -47,6 +48,7 @@ const LIST_OF = {
   analysisSessionChoice: 'analysisSessionChoices',
   analysisExport: 'analysisExports',
   aoiSet: 'aoiSets',
+  spreadDecision: 'spreadDecisions',
 } as const satisfies Record<WriteEntity, keyof DatasetChanges & keyof StudyDataset>;
 
 /** רשומות שנוצרות בלבד, כמו במסד הנתונים (מיגרציה 0012). */
@@ -54,6 +56,7 @@ const IMMUTABLE_ENTITIES: ReadonlySet<WriteEntity> = new Set([
   'analysisSourceFile',
   'analysisAoiVersion',
   'analysisExport',
+  'spreadDecision',
 ]);
 
 /** שמות השדות שערכם השתנה בין שתי גרסאות של רשומה (ללא הערכים עצמם). */
@@ -90,6 +93,7 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.analysisSessionChoices,
     ...dataset.analysisExports,
     ...dataset.aoiSets,
+    ...(dataset.spreadDecisions ?? []),
   ].map((record) => record.id);
 }
 
@@ -208,6 +212,11 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
           siblings,
         );
         if (violation !== null) return Promise.reject(new WriteError(violation, record.id));
+      }
+      // החלטות כפולה: הגרסה הבאה בלבד, כמו במסד הנתונים (מיגרציה 0020).
+      if (operation.kind === 'create' && operation.entity === 'spreadDecision') {
+        const violation = checkSpreadDecisionWrite(dataset, operation.record);
+        if (violation !== null) return Promise.reject(new WriteError(violation, operation.record.id));
       }
       if (operation.kind === 'archive') {
         changes.removedRecordingIds?.push(operation.id);

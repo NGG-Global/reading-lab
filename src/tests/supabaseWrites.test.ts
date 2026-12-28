@@ -108,6 +108,7 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     analysis_session_choices: [] as Row[],
     analysis_exports: [] as Row[],
     aoi_sets: [] as Row[],
+    spread_decisions: [] as Row[],
   };
 }
 
@@ -133,6 +134,7 @@ const TABLE_OF: Record<string, string> = {
   analysis_session_choice: 'analysis_session_choices',
   analysis_export: 'analysis_exports',
   aoi_set: 'aoi_sets',
+  spread_decision: 'spread_decisions',
 };
 
 /** מועד השרת: כמו מיגרציה 0010, זמן הסקירה וזמן ההכרעה נקבעים בשרת ואינם נשלחים. */
@@ -151,6 +153,7 @@ const SERVER_TIME_COLUMN: Record<string, string> = {
   analysis_session_choice: 'decided_at',
   analysis_export: 'exported_at',
   aoi_set: 'edited_at',
+  spread_decision: 'decided_at',
 };
 
 /** ערכים שהשרת קובע ואינם נשלחים: ציר הזמן של מקטע קבוע (מיגרציה 0011). */
@@ -971,6 +974,45 @@ describe('SupabaseStudyRepository – saving', () => {
     snapshot = await repository.getSnapshot();
     expect(snapshot.dataset.aoiSets[0]).toMatchObject({ status: 'approved', reviewedBy: 'RA-02', approvedBy: 'RA-01' });
     expect(snapshot.versions[setId ?? '']).toBe(3);
+  });
+
+  it('creates a spread decision without its time, and reads it back with the server time', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const record = {
+      id: 'RL-SD-0001',
+      conditionId: uuid(5),
+      editionId: uuid(50),
+      sequence: 3,
+      revision: 1,
+      decision: 'not_presented' as const,
+      reason: 'spread_skipped' as const,
+      decidedBy: 'RA-01',
+      decidedAt: '2030-01-01T00:00:00.000Z',
+    };
+    const receipt = await repository.save([{ kind: 'create', entity: 'spreadDecision', record }]);
+    const id = receipt.createdIds['RL-SD-0001'];
+    expect(fake.rpcCalls[0]?.args.p_operations).toEqual([
+      {
+        entity: 'spread_decision',
+        kind: 'create',
+        id,
+        values: {
+          condition_id: uuid(5),
+          edition_id: uuid(50),
+          sequence_position: 3,
+          revision: 1,
+          decision: 'not_presented',
+          reason_code: 'spread_skipped',
+          decided_by_member_id: MEMBERSHIP_ID,
+        },
+      },
+    ]);
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.dataset.spreadDecisions).toEqual([{ ...record, id, decidedAt: SERVER_NOW }]);
+    await expect(
+      repository.save([{ kind: 'create', entity: 'spreadDecision', record: { ...record, id: 'RL-SD-0002', decidedBy: 'RA-99' } }]),
+    ).rejects.toBeInstanceOf(WriteError);
   });
 
   it('rejects an AOI set by someone who is not a member, and never sends a version that is not stored', async () => {

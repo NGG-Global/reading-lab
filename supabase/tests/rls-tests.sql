@@ -51,7 +51,7 @@ declare
     'analysis_session_choices', 'analysis_exports', 'aoi_sets',
     'analysis_coordinate_verifications', 'analysis_section_review_history',
     'research_files', 'research_file_recordings', 'research_enrichments', 'research_acquisitions',
-    'scene_videos', 'book_packages', 'book_package_parts'
+    'scene_videos', 'book_packages', 'book_package_parts', 'spread_decisions'
   ];
   v_ids jsonb;
   v_results jsonb := '[]'::jsonb;
@@ -91,7 +91,7 @@ begin
       'aoi_set_a1', 'aoi_set_a2', 'aoi_set_b1',
       'run_l', 'file_l', 'confirmation_l', 'confirmation_l2', 'verification_l', 'review_l',
       'rf_fix', 'rf_gaze', 'rf_stim', 'rf_b', 'rf_done', 'enr_a', 'sv_a', 'sv_b',
-      'bp_a', 'bp_b', 'bt_a1', 'bt_a2', 'bt_b'
+      'bp_a', 'bp_b', 'bt_a1', 'bt_a2', 'bt_b', 'sd_a', 'sd_b'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -189,6 +189,10 @@ begin
         repeat('a2', 32), 64, 40, 1024, '2-3'),
       ((v_ids ->> 'image_b1')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'edition_b')::uuid, 1, 'spread', 1,
         repeat('b1', 32), 64, 40, 1024, null);
+    -- One spread decision per study (0020).
+    insert into public.spread_decisions (id, study_id, condition_id, edition_id, sequence_position, revision, decision, reason_code, decided_by_member_id) values
+      ((v_ids ->> 'sd_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'cond_a_hebrew')::uuid, (v_ids ->> 'edition_a')::uuid, 2, 1, 'presented', null, (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'sd_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'cond_b_hebrew')::uuid, (v_ids ->> 'edition_b')::uuid, 1, 1, 'not_presented', 'reading_ended_early', (v_ids ->> 'm_admin_b')::uuid);
     insert into public.spread_segments (id, study_id, recording_id, reference_image_id, start_ms, end_ms, reviewer_member_id) values
       ((v_ids ->> 'segment_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'recording_a')::uuid,
         (v_ids ->> 'image_a2')::uuid, 1000, 5000, (v_ids ->> 'm_researcher_a')::uuid),
@@ -403,7 +407,7 @@ begin
       listed (ord, area, test, actor, prepare, sql, expected) as (
         values
         -- ---------------------------------------------------------------- 0
-        (1, '0. Installation', 'Row Level Security is enabled on all thirty tables', 'owner', null,
+        (1, '0. Installation', 'Row Level Security is enabled on every listed table', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
                and c.relname in ('profiles','studies','study_members','stories','participants','sessions',
@@ -414,8 +418,8 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions')$t$,
-          'count=31'),
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions')$t$,
+          'count=32'),
         (2, '0. Installation', 'anon holds no privilege on any table', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r'
@@ -427,7 +431,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions')
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions')
                and has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger')$t$,
           'count=0'),
         (3, '0. Installation', 'authenticated holds no DELETE or TRUNCATE privilege', 'owner', null,
@@ -441,7 +445,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions')
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions')
                and has_table_privilege('authenticated', c.oid, 'delete, truncate')$t$,
           'count=0'),
         (4, '0. Installation', 'authenticated and service_role cannot write to audit_log', 'owner', null,
@@ -482,7 +486,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions')
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions')
                and roles <> array['authenticated']::name[]$t$,
           'count=0'),
         (9, '0. Installation', 'no DELETE policy exists', 'owner', null,
@@ -496,7 +500,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions')$t$,
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions')$t$,
           'count=0'),
 
         -- ---------------------------------------------------------------- 1
@@ -1982,7 +1986,67 @@ begin
         (2352, '23. Book packages (0019)', 'an object is not changed', 'admin_a', null,
           $t$with d as (update storage.objects set metadata = '{}' where bucket_id = 'study-book-packages' returning 1) select count(*) from d$t$, 'count=0'),
         (2353, '23. Book packages (0019)', 'a package changes no image, segment or AOI set', 'researcher_a', $t$select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; select set_config('request.jwt.claims', '', true); insert into public.research_files (id, study_id, file_kind, sha256, byte_size, mime_type, source_type, reference_image_id, image_width_px, image_height_px, validation_status, processing_status, uploaded_by_member_id) values ('{new_id3}', '{study_a}', 'stimulus_image', repeat('a1', 32), 1024, 'image/png', 'stimulus_set', '{image_a1}', 64, 40, 'valid', 'processed', '{m_researcher_a}'); insert into storage.objects (bucket_id, name, metadata) select f.bucket_id, f.object_path, '{"size": 1024}' from public.research_files as f where f.id = '{new_id3}'; update public.research_files set upload_status = 'stored' where id = '{new_id3}';insert into storage.objects (bucket_id, name, metadata) values ('study-book-packages', '{study_a}/{bt_a2}', '{"size": 500}'); update public.book_package_parts set upload_status = 'stored' where id = '{bt_a2}'; update public.book_packages set package_status = 'complete' where id = '{bp_a}'; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated$t$,
-          $t$select (select count(*) from public.reference_images where edition_id = '{edition_a}' and version = 1) * 10 + (select count(*) from public.spread_segments where id = '{segment_a}' and version = 1)$t$, 'count=21')
+          $t$select (select count(*) from public.reference_images where edition_id = '{edition_a}' and version = 1) * 10 + (select count(*) from public.spread_segments where id = '{segment_a}' and version = 1)$t$, 'count=21'),
+        (2400, '24. Spread decisions and operational exports (0020)', 'a researcher records the next revision; the first one stays and the database sets the time', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select count(*) from public.spread_decisions where condition_id = '{cond_a_hebrew}' and decided_at is not null$t$, 'count=2'),
+        (2401, '24. Spread decisions and operational exports (0020)', 'a viewer reads the decisions of the study only', 'viewer_a', null,
+          $t$select count(*) from public.spread_decisions$t$, 'count=1'),
+        (2402, '24. Spread decisions and operational exports (0020)', 'a viewer records nothing', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_viewer_a}"}}]')$t$, 'error=42501'),
+        (2403, '24. Spread decisions and operational exports (0020)', 'a suspended member reads nothing', 'suspended_a', null,
+          $t$select count(*) from public.spread_decisions$t$, 'count=0'),
+        (2404, '24. Spread decisions and operational exports (0020)', 'an outsider reads nothing', 'outsider', null,
+          $t$select count(*) from public.spread_decisions$t$, 'count=0'),
+        (2405, '24. Spread decisions and operational exports (0020)', 'an administrator of another study records nothing here', 'admin_b', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_admin_b}"}}]')$t$, 'error=42501'),
+        (2406, '24. Spread decisions and operational exports (0020)', 'a decision is recorded by the signed-in member only', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_admin_a}"}}]')$t$, 'error=42501'),
+        (2407, '24. Spread decisions and operational exports (0020)', 'a revision that already exists is refused (someone else decided first)', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 1, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23505'),
+        (2408, '24. Spread decisions and operational exports (0020)', 'a revision is not skipped', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 3, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23505'),
+        (2409, '24. Spread decisions and operational exports (0020)', 'not presented needs a reason', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2410, '24. Spread decisions and operational exports (0020)', 'excluded needs a reason of its own list', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "excluded", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2411, '24. Spread decisions and operational exports (0020)', 'excluded with its reason is recorded', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "excluded", "reason_code": "recording_fault", "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select count(*) from public.spread_decisions where id = '{new_id}' and decision = 'excluded'$t$, 'count=1'),
+        (2412, '24. Spread decisions and operational exports (0020)', 'presented carries no reason', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "presented", "reason_code": "other", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2413, '24. Spread decisions and operational exports (0020)', 'a decision is withdrawn by a new revision', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "withdrawn", "reason_code": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select count(*) from public.spread_decisions where id = '{new_id}' and decision = 'withdrawn'$t$, 'count=1'),
+        (2414, '24. Spread decisions and operational exports (0020)', 'nothing is withdrawn without a decision', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_english}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 1, "decision": "withdrawn", "reason_code": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2415, '24. Spread decisions and operational exports (0020)', 'a cover is not a spread', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 1, "revision": 1, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2416, '24. Spread decisions and operational exports (0020)', 'the fictional-script condition has no spread decision', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_fictional_script}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 1, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2417, '24. Spread decisions and operational exports (0020)', 'an edition of another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_b}", "sequence_position": 1, "revision": 1, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2418, '24. Spread decisions and operational exports (0020)', 'a condition of another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_b_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 1, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2419, '24. Spread decisions and operational exports (0020)', 'the save function has no update of a decision', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "update", "id": "{sd_a}", "version": 1, "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=22023'),
+        (2420, '24. Spread decisions and operational exports (0020)', 'a decision is not updated directly', 'admin_a', null,
+          $t$update public.spread_decisions set decision = 'excluded' where id = '{sd_a}'$t$, 'error=42501'),
+        (2421, '24. Spread decisions and operational exports (0020)', 'not even by the owner', 'owner', null,
+          $t$update public.spread_decisions set reason_code = null where id = '{sd_a}'$t$, 'error=42501'),
+        (2422, '24. Spread decisions and operational exports (0020)', 'a decision is not deleted', 'admin_a', null,
+          $t$delete from public.spread_decisions where id = '{sd_a}'$t$, 'error=42501'),
+        (2423, '24. Spread decisions and operational exports (0020)', 'the audit log names the insert without its values', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_admin_a}"}}]')$t$,
+          $t$select count(*) from public.audit_log where entity_type = 'spread_decisions' and record_id = '{new_id}' and action = 'insert' and details is null$t$, 'count=1'),
+        (2424, '24. Spread decisions and operational exports (0020)', 'the table holds no free text, name or address', 'owner', null,
+          $t$select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'spread_decisions' and column_name ~ '(note|comment|text|name|url|path|file)'$t$, 'count=0'),
+        (2425, '24. Spread decisions and operational exports (0020)', 'a decision changes no section review, segment or image', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "spread_decision", "kind": "create", "id": "{new_id}", "values": {"condition_id": "{cond_a_hebrew}", "edition_id": "{edition_a}", "sequence_position": 2, "revision": 2, "decision": "not_presented", "reason_code": "spread_skipped", "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select (select count(*) from public.analysis_section_reviews where id = '{review_a}' and version = 1) + (select count(*) from public.spread_segments where id = '{segment_a}' and version = 1) + (select count(*) from public.reference_images where id = '{image_a2}' and version = 1)$t$, 'count=3'),
+        (2426, '24. Spread decisions and operational exports (0020)', 'the operational files are recorded with the manifest', 'admin_b', $t$select public.save_study_changes('{study_b}', '[{"entity": "analysis_export", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_b}", "analysis_state_sha256": "abababababababababababababababababababababababababababababababab", "spec_version": "daniel-test-analysis-1", "file_names": ["Research_Coverage.csv","Participant_Readiness.csv","Enrichment_Inventory.csv","Outstanding_Findings.csv","Analysis_Manifest.json"], "file_sha256s": ["c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0","c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1","c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2","c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3","c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4"], "file_row_counts": [1,1,1,1,1], "warning_codes": [], "warning_counts": [], "child_count": 3, "h1_count": 3, "h2_count": 0, "h3_count": 1, "exported_by_member_id": "{m_admin_b}"}}]')$t$,
+          $t$select count(*) from public.analysis_exports where id = '{new_id}' and cardinality(file_names) = 5$t$, 'count=1'),
+        (2427, '24. Spread decisions and operational exports (0020)', 'never together with a hypothesis file', 'admin_b', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "analysis_export", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_b}", "analysis_state_sha256": "abababababababababababababababababababababababababababababababab", "spec_version": "daniel-test-analysis-1", "file_names": ["H1_Paired_T_Test.csv","Research_Coverage.csv","Participant_Readiness.csv","Enrichment_Inventory.csv","Outstanding_Findings.csv","Analysis_Manifest.json"], "file_sha256s": ["c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0","c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1","c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2","c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3","c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4","c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5"], "file_row_counts": [1,1,1,1,1,1], "warning_codes": [], "warning_counts": [], "child_count": 3, "h1_count": 3, "h2_count": 0, "h3_count": 1, "exported_by_member_id": "{m_admin_b}"}}]')$t$, 'error=23514'),
+        (2428, '24. Spread decisions and operational exports (0020)', 'never together with an exploratory file', 'admin_b', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "analysis_export", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_b}", "analysis_state_sha256": "abababababababababababababababababababababababababababababababab", "spec_version": "daniel-test-analysis-1", "file_names": ["Exploratory_Fixations.csv","Research_Coverage.csv","Participant_Readiness.csv","Enrichment_Inventory.csv","Outstanding_Findings.csv","Analysis_Manifest.json"], "file_sha256s": ["c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0","c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1","c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2","c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3","c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4","c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5"], "file_row_counts": [1,1,1,1,1,1], "warning_codes": [], "warning_counts": [], "child_count": 3, "h1_count": 3, "h2_count": 0, "h3_count": 1, "exported_by_member_id": "{m_admin_b}"}}]')$t$, 'error=23514'),
+        (2429, '24. Spread decisions and operational exports (0020)', 'an unknown file name is still refused', 'admin_b', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "analysis_export", "kind": "create", "id": "{new_id}", "values": {"run_id": "{run_b}", "analysis_state_sha256": "abababababababababababababababababababababababababababababababab", "spec_version": "daniel-test-analysis-1", "file_names": ["Other.csv"], "file_sha256s": ["c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"], "file_row_counts": [1], "warning_codes": [], "warning_counts": [], "child_count": 3, "h1_count": 3, "h2_count": 0, "h3_count": 1, "exported_by_member_id": "{m_admin_b}"}}]')$t$, 'error=23514')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

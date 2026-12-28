@@ -19,6 +19,7 @@ import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
 import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
+import type { SpreadDecision } from './spreadDecision';
 import type { StudyDataset } from './study';
 import type { ResearchTask } from './task';
 
@@ -64,6 +65,8 @@ export interface WritableRecords {
   /** נוצר בלבד. */
   analysisExport: AnalysisExportRecord;
   aoiSet: AoiSet;
+  /** נוצרת בלבד. */
+  spreadDecision: SpreadDecision;
 }
 
 export type WriteEntity = keyof WritableRecords;
