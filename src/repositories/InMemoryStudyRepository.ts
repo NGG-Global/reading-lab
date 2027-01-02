@@ -17,6 +17,8 @@ import type {
 } from '../models';
 import { aoiSetUniquenessViolation, checkAoiSetWrite } from './aoiSetRules';
 import { checkAnalysisWrites, reviewHistoryOf } from './analysisRules';
+import { checkEditionStructureWrite } from '../services/editionStructure';
+import { checkIntegrityDecisionWrite } from '../services/integrityDecisions';
 import { checkSpreadDecisionWrite } from '../services/spreadDecisions';
 import { applyDatasetChanges } from './applyChanges';
 import type {
@@ -49,6 +51,8 @@ const LIST_OF = {
   analysisExport: 'analysisExports',
   aoiSet: 'aoiSets',
   spreadDecision: 'spreadDecisions',
+  editionStructure: 'editionStructures',
+  integrityDecision: 'integrityDecisions',
 } as const satisfies Record<WriteEntity, keyof DatasetChanges & keyof StudyDataset>;
 
 /** רשומות שנוצרות בלבד, כמו במסד הנתונים (מיגרציה 0012). */
@@ -57,6 +61,8 @@ const IMMUTABLE_ENTITIES: ReadonlySet<WriteEntity> = new Set([
   'analysisAoiVersion',
   'analysisExport',
   'spreadDecision',
+  'editionStructure',
+  'integrityDecision',
 ]);
 
 /** שמות השדות שערכם השתנה בין שתי גרסאות של רשומה (ללא הערכים עצמם). */
@@ -94,6 +100,8 @@ function recordIds(dataset: StudyDataset): string[] {
     ...dataset.analysisExports,
     ...dataset.aoiSets,
     ...(dataset.spreadDecisions ?? []),
+    ...(dataset.editionStructures ?? []),
+    ...(dataset.integrityDecisions ?? []),
   ].map((record) => record.id);
 }
 
@@ -216,6 +224,15 @@ export class InMemoryStudyRepository implements LocalStudyRepository, SessionSco
       // החלטות כפולה: הגרסה הבאה בלבד, כמו במסד הנתונים (מיגרציה 0020).
       if (operation.kind === 'create' && operation.entity === 'spreadDecision') {
         const violation = checkSpreadDecisionWrite(dataset, operation.record);
+        if (violation !== null) return Promise.reject(new WriteError(violation, operation.record.id));
+      }
+      // מבנה מחקרי והחלטות תקינות: כמו במסד הנתונים (מיגרציה 0021).
+      if (operation.kind === 'create' && operation.entity === 'editionStructure') {
+        const violation = checkEditionStructureWrite(dataset, operation.record);
+        if (violation !== null) return Promise.reject(new WriteError(violation, operation.record.id));
+      }
+      if (operation.kind === 'create' && operation.entity === 'integrityDecision') {
+        const violation = checkIntegrityDecisionWrite(dataset, operation.record);
         if (violation !== null) return Promise.reject(new WriteError(violation, operation.record.id));
       }
       if (operation.kind === 'archive') {

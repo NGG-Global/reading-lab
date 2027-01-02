@@ -79,6 +79,9 @@ function stripLocalMeasurement(dataset: object): void {
   delete record.analysisReviewHistory;
   // וגם את החלטות הכפולה (גרסה 11).
   delete record.spreadDecisions;
+  // ואת המבנה המחקרי והחלטות התקינות (גרסה 12).
+  delete record.editionStructures;
+  delete record.integrityDecisions;
   for (const run of (record.analysisRuns ?? []) as Record<string, unknown>[]) delete run.measurementSource;
   for (const review of (record.analysisSectionReviews ?? []) as Record<string, unknown>[]) delete review.local;
 }
@@ -1033,7 +1036,7 @@ describe('JSON backup', () => {
   });
 
   it('rejects an unsupported schema version', () => {
-    for (const schemaVersion of [0, 12, '1', '2', '3', '4', '5', '6', '7', '8', '9', null, undefined]) {
+    for (const schemaVersion of [0, 13, '1', '2', '3', '4', '5', '6', '7', '8', '9', null, undefined]) {
       const text = JSON.stringify({ ...createBackup(demo, exportedAt), schemaVersion });
       expect(parseBackup(text)).toMatchObject({ ok: false, error: 'unsupported_version' });
     }
@@ -1320,6 +1323,8 @@ describe('JSON backup', () => {
 
     const v10 = structuredClone(createBackup(dataset, exportedAt)) as unknown as { schemaVersion: number; dataset: Record<string, unknown> };
     v10.schemaVersion = 10;
+    delete v10.dataset.editionStructures;
+    delete v10.dataset.integrityDecisions;
     expect(parseBackup(JSON.stringify(v10))).toMatchObject({ ok: false, error: 'invalid_structure' });
     delete v10.dataset.spreadDecisions;
     const older = parseBackup(JSON.stringify(v10));
@@ -1327,6 +1332,41 @@ describe('JSON backup', () => {
 
     const wrong = createBackup({ ...dataset, spreadDecisions: [{ ...decision, reason: null }] }, exportedAt);
     expect(parseBackup(JSON.stringify(wrong))).toMatchObject({ ok: false });
+  });
+
+  it('keeps structures and integrity decisions in version 12, and refuses what the database would refuse', () => {
+    const entries = [{ sequence: 2, role: 'story_spread' as const, researchNumber: 1, isExpected: true }];
+    const editionStructure = { id: 'ES-1', editionId: 'ED-1', revision: 1, entries, decidedBy: 'RA-01', decidedAt: '2026-12-29T09:00:00.000Z' };
+    const integrity = {
+      id: 'ID-1',
+      findingType: 'excluded_but_counted' as const,
+      subjectSha256: 'a'.repeat(64),
+      evidenceSha256: 'b'.repeat(64),
+      conditionId: null,
+      recordingId: null,
+      runId: null,
+      revision: 1,
+      resolution: 'keep' as const,
+      reason: 'source_checked' as const,
+      decidedBy: 'RA-01',
+      decidedAt: '2026-12-29T09:00:00.000Z',
+    };
+    const dataset = datasetOf({
+      stimulusEditions: [stimulusEdition('ED-1')],
+      referenceImages: [referenceImage('IMG-1', 'ED-1', 2)],
+      editionStructures: [editionStructure],
+      integrityDecisions: [integrity],
+    });
+    const parsed = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
+    expect(parsed.ok && [parsed.dataset.editionStructures, parsed.dataset.integrityDecisions]).toEqual([[editionStructure], [integrity]]);
+    const v11 = structuredClone(createBackup(dataset, exportedAt)) as unknown as { schemaVersion: number; dataset: Record<string, unknown> };
+    v11.schemaVersion = 11;
+    expect(parseBackup(JSON.stringify(v11))).toMatchObject({ ok: false, error: 'invalid_structure' });
+    delete v11.dataset.editionStructures;
+    delete v11.dataset.integrityDecisions;
+    const older = parseBackup(JSON.stringify(v11));
+    expect(older.ok && [older.dataset.editionStructures, older.dataset.integrityDecisions]).toEqual([[], []]);
+    expect(parseBackup(JSON.stringify(createBackup({ ...dataset, integrityDecisions: [{ ...integrity, reason: 'video_compared' }] }, exportedAt)))).toMatchObject({ ok: false });
   });
 
   it('rejects AOI geometry that could not be saved, and never carries an image or a file name', () => {

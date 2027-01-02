@@ -11,6 +11,8 @@ import {
 import { COORDINATE_CHECKS, isCompleteVerification } from './coordinateVerification';
 import { validateDataset } from './datasetValidation';
 import { isConsistentClassification } from './recordingClassification';
+import { MAX_RESEARCH_NUMBER } from './editionStructure';
+import { isValidResolution } from './integrityDecisions';
 import { isValidSpreadReason } from './spreadDecisions';
 import {
   EDITION_CODE_PATTERN,
@@ -44,11 +46,13 @@ export const BACKUP_FORMAT = 'reading-lab-backup';
  * מקטעים והמצבים הקודמים של החלטות שהוחלפו (שלב 18B). ריצות מגרסאות 8–9 הן `pupil_aoi`.
  * גרסה 11: החלטות על הצגת כפולות (`spreadDecisions`, שלב 21A). גרסאות קודמות משוחזרות
  * בלי החלטות.
+ * גרסה 12: המבנה המחקרי של המהדורות והחלטות על ממצאי תקינות (שלב 21B). גרסאות קודמות
+ * משוחזרות בלעדיהם.
  * קבצים בגרסאות 1–6 עדיין משוחזרים: משימות גרסה 1 ללא קישורים, הקלטות גרסאות 1–2
  * ללא מועד התחלה (`null`), הקלטות עד גרסה 4 ממתינות לסיווג, קידודים עד גרסה 5 בלי
  * השדות החדשים (`null`) ובלי הכרעות H3, ועד גרסה 6 בלי ספריית גירויים – דבר אינו מנוחש.
  */
-export const BACKUP_SCHEMA_VERSION = 11;
+export const BACKUP_SCHEMA_VERSION = 12;
 /** גודל מרבי של קובץ גיבוי לשחזור (בתווים). מגן על הדפדפן מפני קובץ חריג. */
 export const MAX_BACKUP_LENGTH = 5 * 1024 * 1024;
 
@@ -757,6 +761,73 @@ const spreadDecisionSchema = z
   })
   .refine((entry) => isValidSpreadReason(entry.decision, entry.reason));
 
+const editionStructureSchema = z.strictObject({
+  id,
+  editionId: id,
+  revision: z.number().int().min(1).max(9999),
+  entries: z
+    .array(
+      z.strictObject({
+        sequence: z.number().int().min(1).max(999),
+        role: z.enum([
+          'front_cover',
+          'opening_endpapers',
+          'title_page',
+          'story_spread',
+          'closing_endpapers',
+          'back_cover',
+          'other',
+        ]),
+        researchNumber: z.nullable(z.number().int().min(1).max(MAX_RESEARCH_NUMBER)),
+        isExpected: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(999),
+  decidedBy: id,
+  decidedAt: instant,
+});
+
+const integrityDecisionSchema = z
+  .strictObject({
+    id,
+    findingType: z.enum([
+      'visit_coverage',
+      'excluded_but_counted',
+      'not_presented_but_counted',
+      'excluded_visit_counted',
+      'unexpected_but_counted',
+      'possible_duplicate_measurement',
+      'measurement_outside_spreads',
+      'outside_recording',
+      'segment_inconsistent',
+    ]),
+    subjectSha256: sha256,
+    evidenceSha256: sha256,
+    conditionId: z.nullable(id),
+    recordingId: z.nullable(id),
+    runId: z.nullable(id),
+    revision: z.number().int().min(1).max(9999),
+    resolution: z.enum(['visit_complete', 'visit_partial', 'visit_excluded', 'keep', 'withdrawn']),
+    reason: z.nullable(
+      z.enum([
+        'video_compared',
+        'section_bounds_known',
+        'recording_fault',
+        'mapping_not_possible',
+        'protocol_deviation',
+        'distinct_measurements',
+        'exclusion_scope_differs',
+        'source_checked',
+        'protocol_decision',
+        'other',
+      ]),
+    ),
+    decidedBy: id,
+    decidedAt: instant,
+  })
+  .refine((entry) => isValidResolution(entry.findingType, entry.resolution, entry.reason));
+
 const analysisBaseFields = {
   analysisSourceFiles: z.array(analysisSourceFileSchema),
   analysisLabelAssignments: z.array(analysisLabelAssignmentSchema),
@@ -779,9 +850,14 @@ const analysisFieldsV9 = {
   analysisSectionReviews: z.array(analysisSectionReviewSchemaV9),
 };
 
+/** גרסאות 1–11 אינן כוללות מבנה מחקרי והחלטות תקינות: בשחזור הרשימות ריקות. */
+function withoutIntegrityRecords<T extends object>(dataset: T) {
+  return { ...dataset, editionStructures: [] as [], integrityDecisions: [] as [] };
+}
+
 /** גרסאות 1–10 אינן כוללות החלטות כפולה: בשחזור הרשימה ריקה. */
 function withoutSpreadDecisions<T extends object>(dataset: T) {
-  return { ...dataset, spreadDecisions: [] as [] };
+  return withoutIntegrityRecords({ ...dataset, spreadDecisions: [] as [] });
 }
 
 function withoutLocalMeasurement<T extends object>(dataset: T) {
@@ -846,7 +922,26 @@ const datasetSchema = z.strictObject({
   ...analysisFields,
   aoiSets: z.array(aoiSetSchema),
   spreadDecisions: z.array(spreadDecisionSchema),
+  editionStructures: z.array(editionStructureSchema),
+  integrityDecisions: z.array(integrityDecisionSchema),
 }) satisfies z.ZodType<StudyDataset, unknown>;
+
+/** גרסה 11: ללא מבנה מחקרי וללא החלטות תקינות. */
+const datasetSchemaV11 = z
+  .strictObject({
+    ...datasetFields,
+    recordings: z.array(recordingSchema),
+    tasks: z.array(linkedTaskSchema),
+    pageTurnCodings: z.array(pageTurnCodingSchema),
+    h3Decisions: z.array(h3DecisionSchema),
+    stimulusEditions: z.array(stimulusEditionSchema),
+    referenceImages: z.array(referenceImageSchema),
+    spreadSegments: z.array(spreadSegmentSchema),
+    ...analysisFields,
+    aoiSets: z.array(aoiSetSchema),
+    spreadDecisions: z.array(spreadDecisionSchema),
+  })
+  .transform(withoutIntegrityRecords) satisfies z.ZodType<StudyDataset, unknown>;
 
 /** גרסה 10: ללא החלטות כפולה. */
 const datasetSchemaV10 = z
@@ -979,6 +1074,13 @@ const backupSchema = z.strictObject({
   schemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
   exportedAt: z.string().max(40),
   dataset: datasetSchema,
+});
+
+const backupSchemaV11 = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  schemaVersion: z.literal(11),
+  exportedAt: z.string().max(40),
+  dataset: datasetSchemaV11,
 });
 
 const backupSchemaV10 = z.strictObject({
@@ -1118,6 +1220,7 @@ export function parseBackup(text: string): BackupParseResult {
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return reject('not_a_backup');
   const schemas = new Map<unknown, z.ZodType<{ dataset: StudyDataset; exportedAt: string }, unknown>>([
     [BACKUP_SCHEMA_VERSION, backupSchema],
+    [11, backupSchemaV11],
     [10, backupSchemaV10],
     [9, backupSchemaV9],
     [8, backupSchemaV8],

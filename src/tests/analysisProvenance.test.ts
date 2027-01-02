@@ -251,6 +251,8 @@ describe('backup version 10', () => {
     delete v9.dataset.analysisCoordinateVerifications;
     delete v9.dataset.analysisReviewHistory;
     delete v9.dataset.spreadDecisions;
+    delete v9.dataset.editionStructures;
+    delete v9.dataset.integrityDecisions;
     for (const entry of v9.dataset.analysisRuns ?? []) delete entry.measurementSource;
     v9.dataset.analysisSectionReviews = [];
     const older = parseBackup(JSON.stringify(v9));

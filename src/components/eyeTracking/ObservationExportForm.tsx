@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useEyeTracking } from '../../hooks/useEyeTracking';
 import type { GazeAnalysisState } from '../../hooks/useGazeAnalysis';
+import { useIntegrityReport } from '../../hooks/useIntegrity';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useReviewerCode, useWorkspace } from '../../hooks/useWorkspace';
 import type { AnalysisRun, ObservationExportScope, StudyDataset } from '../../models';
@@ -45,6 +46,7 @@ const BLOCKER_TEXT: Record<ObservationExportBlocker, string> = {
   nothing_selected: 'אין תצפיות בבחירה הזאת.',
   not_reconciled: 'התצפיות אינן תואמות את הסכומים המאושרים. הייצוא המאושר חסום עד שהסיבה תימצא; הסכומים לא שונו.',
   files_missing: 'חלק מהמקטעים שנספרו נשענים על קבצים שאינם פתוחים. יש לפתוח את כולם לפני ייצוא מאושר.',
+  integrity_conflict: 'יש סתירה מהותית פתוחה בנתונים שנספרים. יש להכריע בה בעמוד תקינות נתוני המחקר לפני ייצוא מאושר.',
   nothing_counted: 'אין בריצה מקטע מאושר שנספר.',
 };
 
@@ -72,11 +74,12 @@ export function ObservationExportForm({ dataset, run, state, observations, recon
   const [isPreparing, setPreparing] = useState(false);
   const [done, setDone] = useState<string[] | null>(null);
 
+  const { report: integrity } = useIntegrityReport(dataset, state);
   const options = useMemo(() => filterOptionsOf(observations), [observations]);
   const selection = useMemo<ExportSelection>(() => (kind === 'all' ? { kind } : { kind, values }), [kind, values]);
   const rows = useMemo(() => selectExportRows({ scope, observations, filters, selection }), [scope, observations, filters, selection]);
   const preview = useMemo(() => fixationTable(scope, rows.slice(0, PREVIEW_ROWS), columns, starts), [scope, rows, columns, starts]);
-  const blocker = exportBlockerOf(scope, rows.length, reconciliation);
+  const blocker = exportBlockerOf(scope, rows.length, reconciliation, integrity.blocked.length > 0);
   const canAddRaw = scope === 'exploratory' && raw?.kind === 'raw_fixations';
   const activeFilters = countActiveFilters(filters);
 

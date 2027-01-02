@@ -226,6 +226,8 @@ function databaseTables() {
     analysis_session_choices: [] as ({ id: string } & Record<string, unknown>)[],
     analysis_exports: [] as ({ id: string } & Record<string, unknown>)[],
     spread_decisions: [] as ({ id: string } & Record<string, unknown>)[],
+    edition_structures: [] as ({ id: string } & Record<string, unknown>)[],
+    integrity_decisions: [] as ({ id: string } & Record<string, unknown>)[],
   };
 }
 
@@ -313,7 +315,7 @@ describe('SupabaseStudyRepository', () => {
         .flatMap((table) => [table, table])
         // טבלה ריקה נקראת בבקשה אחת: העמוד הריק הראשון מסיים את הקריאה.
         .concat('page_turn_codings', 'h3_decisions', 'stimulus_editions', 'reference_images', 'spread_segments')
-        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_coordinate_verifications', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_section_review_history', 'analysis_session_choices', 'analysis_exports', 'aoi_sets', 'spread_decisions')
+        .concat('analysis_runs', 'analysis_source_files', 'analysis_label_assignments', 'analysis_reference_confirmations', 'analysis_coordinate_verifications', 'analysis_aoi_versions', 'analysis_section_reviews', 'analysis_section_review_history', 'analysis_session_choices', 'analysis_exports', 'aoi_sets', 'spread_decisions', 'edition_structures', 'integrity_decisions')
         .sort(),
     );
     for (const call of tableReads) {
@@ -332,6 +334,10 @@ describe('SupabaseStudyRepository', () => {
     expect(dataset.spreadDecisions).toBeNull();
     expect(dataset.participants.length).toBeGreaterThan(0);
     expect((await setup().repository.getDataset()).spreadDecisions).toEqual([]);
+    // המבנה המחקרי והחלטות התקינות הוקמו יחד במיגרציה 0021.
+    const older = await setup({ respond: without('edition_structures') }).repository.getDataset();
+    expect([older.editionStructures, older.spreadDecisions]).toEqual([null, []]);
+    expect((await setup({ respond: without('integrity_decisions') }).repository.getDataset()).integrityDecisions).toBeNull();
     await expect(setup({ respond: without('aoi_sets') }).repository.getDataset()).rejects.toThrow();
   });
 

@@ -47,6 +47,7 @@ export const OPERATIONAL_COLUMNS = {
     book_basis: 'documented, observed, planned or unknown: what the story is based on',
     edition_code: 'Edition in the stimulus library; empty when it can not be determined',
     spread_number: 'Position among the spreads of this edition only; empty in a row without an edition',
+    research_spread_number: 'Number in the research structure of the edition; empty when it is not defined',
     page_label: 'Printed page label; display only',
     coverage_status: 'Primary status of the spread (docs/phase-21a-coverage.md)',
     findings: 'Secondary findings, separated by semicolons',
@@ -55,6 +56,7 @@ export const OPERATIONAL_COLUMNS = {
     decision_reason: 'Reason code of the active decision; empty without one',
     recording_keys: 'Recordings known to contain the spread, as in Recording_Metrics.csv',
     visit_count: 'Marked displays of the spread in the timeline',
+    visit_status: 'complete, partial, missing, excluded, unresolved or not_marked: all displays together (docs/phase-21b-data-integrity.md)',
     section_count: 'Mapped sections known in the selected run and in the open files, rejected ones excluded',
     counted_section_count: 'Sections counted in the selected run',
     reference_code: 'Edition, position and revision of the reference image',
@@ -86,6 +88,7 @@ export const OPERATIONAL_COLUMNS = {
     edition_code: 'Edition of the reference image; empty when not associated',
     printed_language: 'hebrew or english; empty when not associated',
     spread_number: 'Position among the spreads of this edition; empty when not associated',
+    research_spread_number: 'Number in the research structure of the edition; empty when it is not defined',
     reference_match: 'Strongest evidence for the association: exact, confirmed, dimensions or none',
     recording_count: 'Registered recordings in the export',
     participant_ids: 'Participant codes, separated by semicolons',
@@ -107,7 +110,8 @@ export const OPERATIONAL_COLUMNS = {
     recording_key: 'Recording, when the finding concerns exactly one',
     story_id: 'Story of the book',
     printed_language: 'hebrew or english',
-    spread_number: 'First spread concerned',
+    spread_number: 'First spread concerned: position among the spreads of the edition',
+    research_spread_number: 'Number in the research structure of the edition; empty when it is not defined',
     affected_count: 'Spreads or sections joined in the finding',
     analysis_run: 'Run the approval information comes from',
   },
@@ -147,6 +151,7 @@ export function buildOperationalTables(input: OperationalExportInput): AnalysisE
     const recording = recordings.get(id);
     return recording === undefined ? null : recordingKeyFor(dataset, recording);
   };
+  const cellByKey = new Map(model.rows.flatMap((row) => row.cells.map((cell) => [cell.key, cell] as const)));
   const coverage = rows.flatMap((row): CoverageRecord[] => {
     const facts = {
       participant_id: row.child.code,
@@ -164,6 +169,7 @@ export function buildOperationalTables(input: OperationalExportInput): AnalysisE
         {
           ...facts,
           spread_number: null,
+          research_spread_number: null,
           page_label: null,
           coverage_status: null,
           findings: joined(row.issues),
@@ -172,6 +178,7 @@ export function buildOperationalTables(input: OperationalExportInput): AnalysisE
           decision_reason: null,
           recording_keys: joined(row.recordings.flatMap((recording) => keyOf(recording.id) ?? [])),
           visit_count: null,
+          visit_status: null,
           section_count: null,
           counted_section_count: null,
           reference_code: null,
@@ -182,7 +189,8 @@ export function buildOperationalTables(input: OperationalExportInput): AnalysisE
       const sections = cell.units.flatMap((unit) => unit.sections.filter((section) => section.state !== 'rejected'));
       return {
         ...facts,
-        spread_number: cell.ordinal,
+        spread_number: cell.position,
+        research_spread_number: cell.researchNumber,
         page_label: cell.image.pageLabel,
         coverage_status: cell.status,
         findings: joined(cell.findings),
@@ -190,7 +198,8 @@ export function buildOperationalTables(input: OperationalExportInput): AnalysisE
         presentation_basis: cell.presentationBasis,
         decision_reason: cell.decision?.reason ?? null,
         recording_keys: joined(cell.units.flatMap((unit) => keyOf(unit.recording.id) ?? [])),
-        visit_count: cell.units.reduce((sum, unit) => sum + unit.visits.length, 0),
+        visit_count: cell.visits.length,
+        visit_status: cell.visitStatus,
         section_count: sections.length,
         counted_section_count: sections.filter((section) => section.isCounted).length,
         reference_code: referenceCode(dataset, cell.image.id),
@@ -229,6 +238,7 @@ export function buildOperationalTables(input: OperationalExportInput): AnalysisE
         edition_code: entry.place?.editionCode ?? null,
         printed_language: entry.place?.language ?? null,
         spread_number: entry.place?.ordinal ?? null,
+        research_spread_number: entry.place?.researchNumber ?? null,
         reference_match: entry.match,
         recording_count: entry.recordingIds.length,
         participant_ids: joined(entry.participantCodes),
@@ -253,7 +263,8 @@ export function buildOperationalTables(input: OperationalExportInput): AnalysisE
         recording_key: entry.recordingId === null ? null : keyOf(entry.recordingId),
         story_id: entry.storyId,
         printed_language: entry.language,
-        spread_number: entry.ordinal,
+        spread_number: cellByKey.get(entry.cellKey ?? '')?.position ?? null,
+        research_spread_number: cellByKey.get(entry.cellKey ?? '')?.researchNumber ?? null,
         affected_count: entry.count,
         analysis_run: runCode,
       })),

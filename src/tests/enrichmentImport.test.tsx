@@ -113,7 +113,7 @@ describe('importing from Pupil Cloud', () => {
     const view = await openAs('researcher', memory, cloud, fixture.dataset, '/coverage');
     await view.user.click(await screen.findByRole('tab', { name: 'ניהול העשרות' }));
     await view.user.click(await within(await screen.findByRole('region', { name: 'ייבוא העשרות' })).findByRole('button', { name: 'הצגת ההעשרות בפרויקט' }));
-    expect(await within(card()).findByText(/לפי השם: .*עברית, כפולה 1 \(הצעה בלבד\)/)).toBeInTheDocument();
+    expect(await within(card()).findByText(/לפי השם: .*עברית, כפולה 1 \(לפי המקום, טרם הוגדר מספור מחקרי\) \(הצעה בלבד\)/)).toBeInTheDocument();
     await view.user.click(within(card()).getByRole('button', { name: 'סימון מה שלא יובא' }));
     await view.user.click(within(card()).getByRole('button', { name: 'הורדה ובדיקה של המסומנות (2)' }));
     expect(await within(card()).findByText(/^העשרה אחת לא הורדה/)).toBeInTheDocument();

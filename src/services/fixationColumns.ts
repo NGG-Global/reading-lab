@@ -51,6 +51,7 @@ const FIXATION_COLUMN_IDS = [
   'edition_id',
   'printed_language',
   'spread_id',
+  'research_spread_number',
   'reference_image_id',
   'enrichment_id',
   'section_id',
@@ -210,6 +211,20 @@ const DEFINITIONS: Record<FixationColumnId, Definition> = {
     isDefault: true,
     value: (entry) => spreadCodeOf(entry.context),
     dictionary: text('Edition code and spread number among the spreads', 'Stimulus library', { missing: 'Cover or title page, or no confirmed reference image' }),
+  },
+  research_spread_number: {
+    labelHe: 'מספר מחקרי',
+    group: 'stimulus',
+    isDefault: true,
+    value: (entry) => entry.context.researchSpreadNumber,
+    dictionary: {
+      label: 'Research number of the story spread, defined by the study for the edition',
+      unit: null,
+      type: 'integer',
+      allowedValues: '1 or more',
+      missing: 'No research structure defined, or not a story spread',
+      source: 'Research structure of the edition',
+    },
   },
   reference_image_id: {
     labelHe: 'תמונת ייחוס',

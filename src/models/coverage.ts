@@ -1,3 +1,4 @@
+import type { SpreadVisit, SpreadVisitStatus } from './dataIntegrity';
 import type { SpreadDecision } from './spreadDecision';
 import type { AnalysisMeasurementSource } from './analysisRun';
 import type { ExperimentalCondition } from './condition';
@@ -63,7 +64,10 @@ export type CoverageFinding =
   | 'segment_problem'
   | 'rows_quarantined'
   | 'no_valid_fixations'
-  | 'recording_without_mapping';
+  | 'recording_without_mapping'
+  // כיסוי לפי ביקור (שלב 21B):
+  | 'visits_partial'
+  | 'visits_unresolved';
 
 export type CoverageUnitState =
   | 'approved'
@@ -115,8 +119,12 @@ export interface CoverageCell {
   conditionId: string;
   editionId: string;
   sequence: number;
-  /** מספר הכפולה בין הכפולות של אותה מהדורה בלבד. */
+  /** המספר המוצג: המספר המחקרי, או – בלי מבנה מחקרי – המקום בין תמונות הכפולה. */
   ordinal: number;
+  /** המקום בין תמונות הכפולה של המהדורה, תמיד. אינו תלוי במבנה המחקרי. */
+  position: number;
+  /** `null` – לא הוגדר מבנה מחקרי למהדורה. */
+  researchNumber: number | null;
   image: ReferenceImage;
   status: CoverageStatus;
   findings: CoverageFinding[];
@@ -127,6 +135,9 @@ export interface CoverageCell {
   decisionRevision: number;
   /** ההקלטות שידוע שהכפולה מופיעה בהן, או שיש להן נתונים עליה. */
   units: CoverageUnit[];
+  /** הביקורים בכפולה, כל אחד בנפרד, והמצב של כולם יחד (שלב 21B). */
+  visits: SpreadVisit[];
+  visitStatus: SpreadVisitStatus;
   hasData: boolean;
   isVerified: boolean;
 }
@@ -167,6 +178,8 @@ export interface CoverageRow {
   bookBasis: BookBasis;
   edition: StimulusEdition | null;
   issues: CoverageRowIssue[];
+  /** לפי מה ממוספרות הכפולות. `null` – אין מהדורה. */
+  numbering: 'research' | 'position' | null;
   /** הקלטות התנאי, בסדר כרונולוגי. */
   recordings: Recording[];
   availableRecordingCount: number;
@@ -186,6 +199,8 @@ export interface CoverageModel {
   registry: CoverageRegistryState;
   /** ההחלטות על כפולות זמינות (מיגרציה 0020 הורצה). */
   hasDecisions: boolean;
+  /** המבנה המחקרי וההחלטות על ממצאים זמינים (מיגרציה 0021 הורצה). */
+  hasIntegrityRecords: boolean;
 }
 
 /* ---------- מוכנות ---------- */

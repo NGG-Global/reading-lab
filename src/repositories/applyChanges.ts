@@ -44,6 +44,10 @@ export function applyDatasetChanges(dataset: StudyDataset, changes: DatasetChang
     aoiSets: upsert(dataset.aoiSets, changes.aoiSets),
     spreadDecisions:
       dataset.spreadDecisions === null ? null : upsert(dataset.spreadDecisions, changes.spreadDecisions),
+    editionStructures:
+      dataset.editionStructures === null ? null : upsert(dataset.editionStructures, changes.editionStructures),
+    integrityDecisions:
+      dataset.integrityDecisions === null ? null : upsert(dataset.integrityDecisions, changes.integrityDecisions),
     analysisSectionReviews: upsert(dataset.analysisSectionReviews, changes.analysisSectionReviews),
     analysisSessionChoices: upsert(dataset.analysisSessionChoices, changes.analysisSessionChoices),
     analysisExports: upsert(dataset.analysisExports, changes.analysisExports),

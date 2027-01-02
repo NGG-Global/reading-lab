@@ -32,17 +32,16 @@ export interface CoverageState {
 }
 
 /**
- * כל הנתונים הנגזרים של העמוד, מאותו חישוב שעמוד ההכנה לניתוח מציג. נטענים כאן מטא-נתונים
- * ורשומות בלבד: אף קובץ אינו יורד. בלי ריצה פתוחה ובלי קבצים פתוחים המדידה היא `null`.
+ * מודל הכיסוי מאותו ניתוח שעמוד ההכנה לניתוח מציג. נטענים כאן מטא-נתונים ורשומות בלבד:
+ * אף קובץ אינו יורד. בלי ריצה פתוחה ובלי קבצים פתוחים המדידה היא `null`.
  */
-export function useCoverageState(dataset: StudyDataset): CoverageState {
-  const gaze = useGazeAnalysis(dataset);
+export function useCoverageModel(dataset: StudyDataset, gaze: GazeAnalysisState) {
   const { activeRun, runRecords, files, pupilGroups } = useGazeImport();
   const { status, snapshot: stored } = useResearchFiles();
   const canSeeFiles = useCanSeeRawFiles();
   const registry: CoverageRegistryState = !canSeeFiles ? 'denied' : status === 'ready' ? 'ready' : status === 'loading' ? 'loading' : 'unavailable';
   const snapshot = registry === 'ready' ? stored : null;
-  const { analysis, saved, analyses, verifications } = gaze;
+  const { analysis, saved, verifications } = gaze;
   const hasMeasurement = activeRun !== null || files.length > 0 || pupilGroups.length > 0;
   const measurement = useMemo<CoverageMeasurementInput | null>(
     () => (hasMeasurement ? { analysis, saved, records: runRecords } : null),
@@ -50,6 +49,14 @@ export function useCoverageState(dataset: StudyDataset): CoverageState {
   );
   const verifiedGroups = useMemo(() => new Set(Object.keys(verifications)), [verifications]);
   const model = useMemo(() => buildCoverage({ dataset, measurement, snapshot, registry }), [dataset, measurement, snapshot, registry]);
+  return { model, measurement, registry, snapshot, verifiedGroups };
+}
+
+/** כל הנתונים הנגזרים של עמוד הכיסוי. */
+export function useCoverageState(dataset: StudyDataset): CoverageState {
+  const gaze = useGazeAnalysis(dataset);
+  const { analyses } = gaze;
+  const { model, measurement, registry, snapshot, verifiedGroups } = useCoverageModel(dataset, gaze);
   const readiness = useMemo(() => buildReadiness(dataset, model, analyses), [dataset, model, analyses]);
   const summary = useMemo(
     () => summarizeCoverage({ dataset, model, readiness, measurement, snapshot, registry, verifiedGroups }),

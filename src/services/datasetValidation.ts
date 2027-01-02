@@ -6,6 +6,8 @@ import type {
   StudyDataset,
 } from '../models';
 import { isIsoDate } from '../utils/dates';
+import { isValidStructure } from './editionStructure';
+import { isValidResolution } from './integrityDecisions';
 import { isValidSpreadReason } from './spreadDecisions';
 import { validateAoiGeometry } from './aoiGeometry';
 import { aoiSetGeometry, aoiSetIntegrity } from './aoiSets';
@@ -99,6 +101,8 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     ['reference_image', dataset.referenceImages],
     ['spread_segment', dataset.spreadSegments],
     ['spread_decision', dataset.spreadDecisions ?? []],
+    ['edition_structure', dataset.editionStructures ?? []],
+    ['integrity_decision', dataset.integrityDecisions ?? []],
     ['analysis_run', dataset.analysisRuns],
     ['analysis_source_file', dataset.analysisSourceFiles],
     ['analysis_label_assignment', dataset.analysisLabelAssignments],
@@ -440,6 +444,32 @@ export function validateDataset(dataset: StudyDataset): DataIssue[] {
     }
     if (!isValidSpreadReason(entry.decision, entry.reason)) {
       report('invalid_value', 'spread_decision', entry.id, 'reason');
+    }
+  }
+
+  for (const entry of dataset.editionStructures ?? []) {
+    if (!editionIds.has(entry.editionId)) {
+      report('missing_reference', 'edition_structure', entry.id, 'editionId');
+      continue;
+    }
+    const slots = new Map(
+      dataset.referenceImages
+        .filter((image) => image.editionId === entry.editionId)
+        .map((image) => [image.sequence, { sequence: image.sequence, kind: image.kind }]),
+    );
+    if (!isValidStructure([...slots.values()], entry.entries)) {
+      report('invalid_value', 'edition_structure', entry.id, 'entries');
+    }
+  }
+  for (const entry of dataset.integrityDecisions ?? []) {
+    if (entry.conditionId !== null && !conditionIds.has(entry.conditionId)) {
+      report('missing_reference', 'integrity_decision', entry.id, 'conditionId');
+    }
+    if (entry.recordingId !== null && !recordingsById.has(entry.recordingId)) {
+      report('missing_reference', 'integrity_decision', entry.id, 'recordingId');
+    }
+    if (!isValidResolution(entry.findingType, entry.resolution, entry.reason)) {
+      report('invalid_value', 'integrity_decision', entry.id, 'reason');
     }
   }
 

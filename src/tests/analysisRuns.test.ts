@@ -849,7 +849,7 @@ describe('backup version 8', () => {
 
   it('keeps every analysis record, and reads version 7 without them', () => {
     const dataset = withExport();
-    expect(BACKUP_SCHEMA_VERSION).toBe(11);
+    expect(BACKUP_SCHEMA_VERSION).toBe(12);
     const restored = parseBackup(JSON.stringify(createBackup(dataset, exportedAt)));
     expect(restored).toMatchObject({ ok: true });
     for (const key of ANALYSIS_KEYS) {
@@ -872,6 +872,9 @@ describe('backup version 8', () => {
     delete v7.dataset.analysisReviewHistory;
     // ולא את החלטות הכפולה (גרסה 11).
     delete v7.dataset.spreadDecisions;
+    // ולא את המבנה המחקרי והחלטות התקינות (גרסה 12).
+    delete v7.dataset.editionStructures;
+    delete v7.dataset.integrityDecisions;
     const older = parseBackup(JSON.stringify(v7));
     expect(older).toMatchObject({ ok: true });
     for (const key of ANALYSIS_KEYS) expect(older.ok && older.dataset[key], key).toEqual([]);

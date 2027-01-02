@@ -32,10 +32,12 @@ import { findIntactApprovedSet } from './localMeasurement';
 import { isChild } from './participants';
 import { sortRecordingsChronologically } from './recordingClassification';
 import { isAvailableFile } from './researchFiles';
+import { latestIntegrityDecisions } from './integrityDecisions';
 import { latestSpreadDecisions, spreadKey } from './spreadDecisions';
 import { hasValidTimes } from './spreadTimeline';
 import { listActiveEditions, listEditionSlots, type EditionSlot } from './stimulusLibrary';
 import { getPlannedSequence } from './studyProtocol';
+import { buildSpreadVisits, spreadVisitStatus } from './visitCoverage';
 
 /*
  * מודל הכיסוי (שלב 21A): אילו כפולות תועד שהוצגו, לאילו יש נתוני מבט ואילו אושרו.
@@ -239,6 +241,21 @@ export function sumMetrics(list: readonly CoverageMetrics[]): CoverageMetrics {
   };
 }
 
+export function hasResearchStructure(slots: readonly EditionSlot[]): boolean {
+  return slots.some((slot) => slot.research !== null);
+}
+
+/**
+ * הכפולות שנכללות בכיסוי: לפי המבנה המחקרי, בסדר המספרים; בלי מבנה – כל התמונות מסוג
+ * כפולה, לפי הרצף הפיזי (כפי שהיה לפני שלב 21B).
+ */
+export function expectedSlots(slots: readonly EditionSlot[]): EditionSlot[] {
+  if (!hasResearchStructure(slots)) return slots.filter((slot) => slot.kind === 'spread');
+  return slots
+    .filter((slot) => slot.research?.isExpected === true)
+    .sort((a, b) => (a.research?.researchNumber ?? 0) - (b.research?.researchNumber ?? 0));
+}
+
 const VERIFIED_STATES: ReadonlySet<CoverageUnitState> = new Set(['approved', 'pending']);
 
 /** בונה את כל השורות והתאים. כל החיפושים דרך מפות, כדי ש-10,000 תאים ייבנו במעבר אחד. */
@@ -279,6 +296,8 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
     for (const recordingId of entry.recordingIds) storedByRecording.set(recordingId, [...(storedByRecording.get(recordingId) ?? []), entry]);
   }
   const decisions = latestSpreadDecisions(dataset.spreadDecisions ?? []);
+  const integrityDecisions = latestIntegrityDecisions(dataset.integrityDecisions);
+  const knowledge = { hasMeasurement: measurement !== null, isRegistryReady: registry === 'ready' };
 
   const cellOf = (
     condition: ExperimentalCondition,
@@ -335,7 +354,10 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
     const isContradicted = (presentation === 'not_presented' && (mapped || isMarked)) || (wasNotShown && presentation === 'presented');
     const isCountedExcluded = decision?.decision === 'excluded' && units.some((unit) => unit.sections.some((section) => section.isCounted));
     const hasData = units.some((unit) => unit.state !== 'none');
-    const status = coverageStatusOf({
+    const key = spreadKey(condition.id, edition.id, slot.sequence);
+    const visits = buildSpreadVisits({ units }, knowledge, integrityDecisions, (recordingId) => segmentsByRecording.get(recordingId) ?? []);
+    const visitStatus = spreadVisitStatus(visits);
+    const measured = coverageStatusOf({
       presentation,
       decision,
       units,
@@ -343,6 +365,12 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
       registry,
       isConflict: isContradicted || isCountedExcluded,
     });
+    // מדידה אחת שאושרה אינה כיסוי מלא: די בביקור אחד שחסר, חלקי או שאין לו מקטע משלו.
+    const hasUncoveredVisit =
+      visitStatus === 'partial' ||
+      // כפולה שאף ביקור בה לא נמדד היא חסרה, ולא חלקית.
+      (visitStatus !== 'missing' && visits.some((visit) => visit.status === 'missing' || visit.findings.includes('fewer_measurements_than_visits')));
+    const status = measured === 'approved' && hasUncoveredVisit ? 'partially_complete' : measured;
     const isOpen = decision?.decision !== 'excluded' && presentation !== 'not_presented';
     const findings: CoverageFinding[] = [
       ...(isContradicted ? (['data_despite_not_presented'] as const) : []),
@@ -362,17 +390,21 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
       )
         ? (['superseded_reference'] as const)
         : []),
+      ...(isOpen && hasUncoveredVisit ? (['visits_partial'] as const) : []),
+      ...(isOpen && hasData && visitStatus === 'unresolved' ? (['visits_unresolved'] as const) : []),
       ...(isOpen && presentation === 'unknown' ? (['presentation_unknown'] as const) : []),
       ...(isOpen && !hasData && registry === 'ready' ? (['missing_enrichment'] as const) : []),
       ...(isOpen && isLocal && approvedAoi.get(slot.current.id) !== true ? (['missing_aoi'] as const) : []),
       ...(isOpen && registry === 'ready' && !storedImages.has(slot.current.sha256) ? (['reference_not_stored'] as const) : []),
     ];
     return {
-      key: spreadKey(condition.id, edition.id, slot.sequence),
+      key,
       conditionId: condition.id,
       editionId: edition.id,
       sequence: slot.sequence,
-      ordinal: slot.ordinal ?? slot.sequence,
+      ordinal: slot.research?.researchNumber ?? slot.ordinal ?? slot.sequence,
+      position: slot.ordinal ?? slot.sequence,
+      researchNumber: slot.research?.researchNumber ?? null,
       image: slot.current,
       status,
       findings: unique(findings),
@@ -381,6 +413,8 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
       decision,
       decisionRevision: last?.revision ?? 0,
       units,
+      visits,
+      visitStatus,
       hasData,
       isVerified:
         hasData &&
@@ -424,9 +458,7 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
     const cells =
       edition === null
         ? []
-        : (slotsByEdition.get(edition.id) ?? [])
-            .filter((slot) => slot.kind === 'spread')
-            .map((slot) => cellOf(condition, edition, slot, recordings, available > 0));
+        : expectedSlots(slotsByEdition.get(edition.id) ?? []).map((slot) => cellOf(condition, edition, slot, recordings, available > 0));
     const isPlaced = (imageId: string | null) => {
       const place = imageId === null ? undefined : imageSlots.get(imageId);
       return place !== undefined && place.editionId === edition?.id;
@@ -449,6 +481,7 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
         bookBasis: book.basis,
         edition,
         issues,
+        numbering: edition === null ? null : hasResearchStructure(slotsByEdition.get(edition.id) ?? []) ? 'research' : 'position',
         recordings,
         availableRecordingCount: available,
         cells,
@@ -471,6 +504,7 @@ export function buildCoverage({ dataset: source, measurement, snapshot, registry
       measurement === null ? null : { source: measurement.analysis.measurementSource, runId: measurement.records?.run.id ?? null },
     registry,
     hasDecisions: dataset.spreadDecisions !== null,
+    hasIntegrityRecords: dataset.integrityDecisions !== null,
   };
 }
 

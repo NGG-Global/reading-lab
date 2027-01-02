@@ -40,9 +40,18 @@ export function EnrichmentsTab({ state }: { state: CoverageState }) {
   );
   const nameHint = (name: string) => {
     const suggestion = parseEnrichmentName(name, aliases);
-    return suggestion === null
-      ? null
-      : `${storyLabel(suggestion.storyId, dataset.stories)}, ${coverageLanguageLabel(suggestion.language)}, כפולה ${formatNumber(suggestion.ordinal)}`;
+    if (suggestion === null) return null;
+    const row = model.rows.find((entry) => entry.storyId === suggestion.storyId && entry.language === suggestion.language);
+    // המספר בשם הוא המספר המחקרי. בלי מבנה מחקרי הוא מושווה למקום, ודפי בטנה מזיזים אותו.
+    const note =
+      row === undefined
+        ? ''
+        : row.numbering === 'position'
+          ? ' (לפי המקום, טרם הוגדר מספור מחקרי)'
+          : row.cells.some((cell) => cell.ordinal === suggestion.ordinal)
+            ? ''
+            : ' (המספר אינו קיים במבנה המחקרי)';
+    return `${storyLabel(suggestion.storyId, dataset.stories)}, ${coverageLanguageLabel(suggestion.language)}, כפולה ${formatNumber(suggestion.ordinal)}${note}`;
   };
   return (
     <div className="space-y-5">

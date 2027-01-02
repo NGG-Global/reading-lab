@@ -62,6 +62,8 @@ import type {
   SessionCompletionReason,
   SessionStatus,
   Sex,
+  EditionStructure,
+  IntegrityDecision,
   SpreadDecision,
   SpreadSegment,
   StartCaptured,
@@ -412,6 +414,9 @@ export const COLUMNS = {
     'id, recording_id, reference_image_id, start_ms, end_ms, timebase, reviewer_member_id, reviewed_at, archived_at, version',
   spreadDecisions:
     'id, condition_id, edition_id, sequence_position, revision, decision, reason_code, decided_by_member_id, decided_at, version',
+  editionStructures: 'id, edition_id, revision, entries, decided_by_member_id, decided_at, version',
+  integrityDecisions:
+    'id, finding_type, subject_sha256, evidence_sha256, condition_id, recording_id, run_id, revision, resolution, reason_code, decided_by_member_id, decided_at, version',
   analysisRuns:
     'id, code, measurement_source, duration_unit, start_unit, metrics_unit, fixation_columns, metrics_columns, cdi_scoring_verified, decided_by_member_id, decided_at, archived_at, version',
   analysisSourceFiles:
@@ -447,6 +452,8 @@ export const WRITABLE_TABLES = {
   reference_images: COLUMNS.referenceImages,
   spread_segments: COLUMNS.spreadSegments,
   spread_decisions: COLUMNS.spreadDecisions,
+  edition_structures: COLUMNS.editionStructures,
+  integrity_decisions: COLUMNS.integrityDecisions,
   analysis_runs: COLUMNS.analysisRuns,
   analysis_source_files: COLUMNS.analysisSourceFiles,
   analysis_label_assignments: COLUMNS.analysisLabelAssignments,
@@ -477,6 +484,8 @@ export const ENTITY_TABLES = {
   referenceImage: 'reference_images',
   spreadSegment: 'spread_segments',
   spreadDecision: 'spread_decisions',
+  editionStructure: 'edition_structures',
+  integrityDecision: 'integrity_decisions',
   analysisRun: 'analysis_runs',
   analysisSourceFile: 'analysis_source_files',
   analysisLabelAssignment: 'analysis_label_assignments',
@@ -725,6 +734,62 @@ const spreadSegmentRow = z.object({
   reviewer_member_id: id,
   reviewed_at: timestamp,
   archived_at: archivedOn,
+  version,
+});
+
+const editionStructureRow = z.object({
+  id,
+  edition_id: id,
+  revision: z.number().int().positive(),
+  entries: z.array(
+    z.strictObject({
+      sequence: z.number().int().positive(),
+      role: z.enum(['front_cover', 'opening_endpapers', 'title_page', 'story_spread', 'closing_endpapers', 'back_cover', 'other']),
+      research_number: z.number().int().positive().nullable(),
+      is_expected: z.boolean(),
+    }),
+  ),
+  decided_by_member_id: id,
+  decided_at: timestamp,
+  version,
+});
+
+const integrityDecisionRow = z.object({
+  id,
+  finding_type: z.enum([
+    'visit_coverage',
+    'excluded_but_counted',
+    'not_presented_but_counted',
+    'excluded_visit_counted',
+    'unexpected_but_counted',
+    'possible_duplicate_measurement',
+    'measurement_outside_spreads',
+    'outside_recording',
+    'segment_inconsistent',
+  ]),
+  subject_sha256: z.string(),
+  evidence_sha256: z.string(),
+  condition_id: id.nullable(),
+  recording_id: id.nullable(),
+  run_id: id.nullable(),
+  revision: z.number().int().positive(),
+  resolution: z.enum(['visit_complete', 'visit_partial', 'visit_excluded', 'keep', 'withdrawn']),
+  reason_code: z
+    .enum([
+      'video_compared',
+      'section_bounds_known',
+      'recording_fault',
+      'mapping_not_possible',
+      'protocol_deviation',
+      'distinct_measurements',
+      'exclusion_scope_differs',
+      'source_checked',
+      'protocol_decision',
+      'other',
+    ])
+    .nullable(),
+  decided_by_member_id: id,
+  decided_at: timestamp,
   version,
 });
 
@@ -1016,6 +1081,9 @@ export interface StudyRows {
   aoiSets: unknown;
   /** `null` – הטבלה אינה קיימת במסד (מיגרציה 0020 טרם הורצה). */
   spreadDecisions: unknown;
+  /** `null` – הטבלאות אינן קיימות במסד (מיגרציה 0021 טרם הורצה). */
+  editionStructures: unknown;
+  integrityDecisions: unknown;
 }
 
 function mapParticipant(row: z.output<typeof participantRow>): Participant {
@@ -1318,6 +1386,45 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
         decidedBy: decidedBy(row.decided_by_member_id),
         decidedAt: row.decided_at,
       }));
+  }
+  let editionStructures: EditionStructure[] | null = null;
+  if (rows.editionStructures !== null) {
+    const structureRows = parseRows(editionStructureRow, rows.editionStructures, 'edition_structures');
+    structureRows.forEach(track);
+    editionStructures = structureRows.map((row) => ({
+      id: row.id,
+      editionId: row.edition_id,
+      revision: row.revision,
+      entries: row.entries
+        .map((entry) => ({
+          sequence: entry.sequence,
+          role: entry.role,
+          researchNumber: entry.research_number,
+          isExpected: entry.is_expected,
+        }))
+        .sort((a, b) => a.sequence - b.sequence),
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+    }));
+  }
+  let integrityDecisions: IntegrityDecision[] | null = null;
+  if (rows.integrityDecisions !== null) {
+    const integrityRows = parseRows(integrityDecisionRow, rows.integrityDecisions, 'integrity_decisions');
+    integrityRows.forEach(track);
+    integrityDecisions = integrityRows.map((row) => ({
+      id: row.id,
+      findingType: row.finding_type,
+      subjectSha256: row.subject_sha256,
+      evidenceSha256: row.evidence_sha256,
+      conditionId: row.condition_id,
+      recordingId: row.recording_id,
+      runId: row.run_id,
+      revision: row.revision,
+      resolution: row.resolution,
+      reason: row.reason_code,
+      decidedBy: decidedBy(row.decided_by_member_id),
+      decidedAt: row.decided_at,
+    }));
   }
   const runRows = parseRows(analysisRunRow, rows.analysisRuns, 'analysis_runs');
   runRows.forEach(track);
@@ -1630,6 +1737,8 @@ export function mapStudyRows(rows: StudyRows, asOf: IsoDate): MappedStudy {
       analysisExports,
       aoiSets,
       spreadDecisions,
+      editionStructures,
+      integrityDecisions,
     },
     versions,
     researcherCodes: memberRows

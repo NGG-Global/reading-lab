@@ -23,7 +23,8 @@ The folder is called `dataCoverage` because `.gitignore` and ESLint ignore every
 ## Unit
 
 - **Row:** one child, one session, one printed language (one shared-reading condition).
-- **Column:** a spread of the edition of that row. Cover and title page are not spreads. Column 3 of one
+- **Column:** a spread of the edition of that row. Since Phase 21B, the expected story spreads by research number when
+  the edition has a research structure, otherwise the position (`phase-21b-data-integrity.md`). Cover and title page are not spreads. Column 3 of one
   book is not the content of column 3 of another, so rows are grouped by edition by default.
 - **Cell:** one spread of one row. Several recordings and several visits belong to the same cell.
 - **Recording–spread combination:** counted only from evidence that the spread appears in the recording.

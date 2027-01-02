@@ -1385,6 +1385,23 @@ Backup version 11 carries them; an older file is read without them.
 Everything else on the coverage page is derived (`models/coverage.ts`) and never stored. Definitions, status
 precedence, metrics and readiness rules: `phase-21a-coverage.md`.
 
+### Research structure and integrity decisions (Phase 21B)
+
+`EditionStructure` is a layer over the physical sequence of an edition: for every position a `role`
+(`front_cover`, `opening_endpapers`, `title_page`, `story_spread`, `closing_endpapers`, `back_cover`, `other`), an
+optional `researchNumber` (story spreads only, unique within the edition) and `isExpected`. Sequence positions, images,
+hashes, revisions, AOI versions and approvals are never changed by it. Without a structure the spreads are numbered by
+position, and the interface says so.
+
+`IntegrityDecision` documents who decided what, when and why about one finding: `findingType`, `subjectSha256` (the
+identity of the finding), `evidenceSha256` (what it was decided on), `revision`, `resolution` (`visit_complete`,
+`visit_partial`, `visit_excluded`, `keep`, `withdrawn`) and `reason`. It applies only while the evidence is unchanged,
+and changes no measurement, approval or eligibility.
+
+Both are append-only; the highest revision applies. Both lists are `null` when migration 0021 has not run. Backup
+version 12 carries them; an older file is read without them. Visits, findings and blocked files are derived and never
+stored: `phase-21b-data-integrity.md`.
+
 ## Editing, archiving and undo
 
 Phase 4 lets the team edit records in memory. The rules follow from the model:
@@ -1934,6 +1951,11 @@ These points were decided provisionally and should be confirmed:
     whether a counted section should establish presentation by itself; whether a child with partial coverage
     belongs in H1 and H2 (today the existing rules apply and the child is marked); and the severity of each
     finding (`phase-21a-coverage.md`).
+49. **Research data integrity (Phase 21B).** Fixations that cross a visit boundary (the protocol defines no rule, so they
+    stay whole); whether an approved cover, title page or endpaper section belongs in the print-attention ratio (today
+    it is counted and reported); who may decide that a visit was fully measured, and from what evidence; whether an
+    excluded visit should remove part of a measurement (today nothing is split); which findings stop an export; the
+    reason codes; and whether the database should enforce the block (`phase-21b-data-integrity.md`).
 
 ## מילון נתונים
 

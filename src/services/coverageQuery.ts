@@ -105,7 +105,7 @@ function groupKeyOf(row: CoverageRow, grouping: CoverageGrouping): string {
   }
 }
 
-/** הקבוצות והעמודות שלהן. מספר העמודות הוא של המהדורה הארוכה בקבוצה, ואינו קבוע בקוד. */
+/** הקבוצות והעמודות שלהן. העמודות הן כל מספרי הכפולות שבשורות הקבוצה. */
 export function groupCoverageRows(rows: readonly CoverageRow[], grouping: CoverageGrouping): CoverageGroup[] {
   const groups = new Map<string, CoverageRow[]>();
   for (const row of rows) {
@@ -118,14 +118,18 @@ export function groupCoverageRows(rows: readonly CoverageRow[], grouping: Covera
     const [sample] = members;
     if (sample === undefined) return [];
     const isSingleEdition = sample.edition !== null && members.every((row) => row.edition?.id === sample.edition?.id);
-    const longest = members.reduce((a, b) => (b.cells.length > a.cells.length ? b : a), sample);
+    // איחוד המספרים: מספור מחקרי אינו חייב להיות רציף, ואינו זהה בין מהדורות.
+    const columns = new Map<number, string | null>();
+    for (const row of members) {
+      for (const cell of row.cells) if (!columns.has(cell.ordinal)) columns.set(cell.ordinal, cell.image.pageLabel);
+    }
     return [
       {
         key,
         sample,
         rows: members,
         isSingleEdition,
-        columns: longest.cells.map((cell) => ({ ordinal: cell.ordinal, pageLabel: isSingleEdition ? cell.image.pageLabel : null })),
+        columns: [...columns].sort(([a], [b]) => a - b).map(([ordinal, pageLabel]) => ({ ordinal, pageLabel: isSingleEdition ? pageLabel : null })),
       },
     ];
   });

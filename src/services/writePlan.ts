@@ -30,6 +30,8 @@ const ENTITY_LISTS = [
   ['analysisExport', 'analysisExports'],
   ['aoiSet', 'aoiSets'],
   ['spreadDecision', 'spreadDecisions'],
+  ['editionStructure', 'editionStructures'],
+  ['integrityDecision', 'integrityDecisions'],
 ] as const satisfies readonly (readonly [WriteEntity, keyof DatasetChanges])[];
 
 /**

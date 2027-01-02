@@ -6,6 +6,7 @@ import { BookUploadsProvider } from './components/BookUploadsProvider';
 import { CoverageProvider } from './components/CoverageProvider';
 import { DataAcquisitionProvider } from './components/DataAcquisitionProvider';
 import { FileCenterFiltersProvider } from './components/FileCenterFiltersProvider';
+import { IntegrityProvider } from './components/IntegrityProvider';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
 import { EyeTrackingProvider } from './components/EyeTrackingProvider';
@@ -47,6 +48,9 @@ const EyeTrackingPage = lazy(() =>
 );
 const CoveragePage = lazy(() =>
   import('./pages/CoveragePage').then((module) => ({ default: module.CoveragePage })),
+);
+const IntegrityPage = lazy(() =>
+  import('./pages/IntegrityPage').then((module) => ({ default: module.IntegrityPage })),
 );
 const FilesPage = lazy(() => import('./pages/FilesPage').then((module) => ({ default: module.FilesPage })));
 const IntegrationsPage = lazy(() =>
@@ -90,6 +94,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles, 
                 <GazeImportProvider>
                 <EyeTrackingProvider>
                 <CoverageProvider>
+                <IntegrityProvider>
                   <Routes>
                     <Route element={<AppShell />}>
                       <Route index element={<DashboardPage />} />
@@ -136,6 +141,14 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles, 
                         }
                       />
                       <Route
+                        path="integrity"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <IntegrityPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
                         path="files"
                         element={
                           <Suspense fallback={<PageFallback />}>
@@ -163,6 +176,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles, 
                       <Route path="*" element={<NotFoundPage />} />
                     </Route>
                   </Routes>
+                </IntegrityProvider>
                 </CoverageProvider>
                 </EyeTrackingProvider>
                 </GazeImportProvider>

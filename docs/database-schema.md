@@ -120,6 +120,7 @@ the schema implements is described in [`data-model.md`](data-model.md).
 | `supabase/migrations/0018_scene_video_copies.sql` | `studies.video_storage_enabled`; the private bucket `study-recordings`; `scene_videos` with its RLS policies, grants, guard and audit; `save_study_changes` with the `scene_video` entity |
 | `supabase/migrations/0019_book_packages.sql` | The private bucket `study-book-packages`; `book_packages` and `book_package_parts` with their RLS policies, grants, guards and audit; `save_study_changes` with the two entities |
 | `supabase/migrations/0020_spread_decisions_and_operational_exports.sql` | The append-only `spread_decisions` with its RLS policies, grants, guard and audit; four operational file names in `analysis_exports`; `save_study_changes` with the `spread_decision` entity |
+| `supabase/migrations/0021_edition_structures_and_integrity_decisions.sql` | The append-only `edition_structures` and `integrity_decisions` with their RLS policies, grants, guards and audit; `save_study_changes` with the `edition_structure` and `integrity_decision` entities |
 | `supabase/setup.sql` | The twenty migrations in one transaction. **Generated** – `npm run build:supabase-setup` |
 | `supabase/bootstrap-admin.example.sql` | First study ("Daniel Test") and its first administrator |
 | `supabase/tests/rls-tests.sql` | Security and integrity tests; rolls back everything it creates |
@@ -135,7 +136,7 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
 needs 0013 to 0015; one that ran 0001–0013 needs 0014 and 0015, and one that ran
-0001–0014 needs 0015; in every case 0016 to 0020 follow, in order.
+0001–0014 needs 0015; in every case 0016 to 0021 follow, in order.
 
 ## Entity-relationship diagram
 
@@ -413,6 +414,19 @@ Readable by administrators and researchers only. The images themselves are rows 
 `spread_decisions`: one row per revision of a member's decision about one spread of one shared-reading condition:
 edition, position, revision, decision, reason code, member and time. Readable by every active member, written by
 administrators and researchers, never updated or deleted.
+
+### 35. Edition structures (migration 0021)
+
+`edition_structures`: one row per revision of the research structure of an edition. `entries` lists every sequence
+position once with its role, research number and whether it belongs to the expected coverage. Readable by every
+active member, written by administrators only, never updated or deleted. `reference_images` is not changed by it.
+
+### 36. Integrity decisions (migration 0021)
+
+`integrity_decisions`: one row per revision of a member's decision about one finding: type, SHA-256 of the finding's
+identity and of its evidence, resolution, reason code, member and time, with optional references to the condition,
+recording and run. No measurement and no free text. Readable by every active member, written by administrators and
+researchers, never updated or deleted.
 
 ## Cross-study integrity
 
@@ -1093,6 +1107,18 @@ object is checked when a copy is confirmed. Tests from 2200. Design: `scene-vide
 - No existing row, policy or switch changes. No preflight query. Tests 2400–2429.
 - **Deployment:** reported as run on the Supabase project on 28 December 2026; verification results not
   reported (`phase-21a-deployment.md`). A frontend of 21A loads the study without it.
+
+## Edition structures and integrity decisions (migration 0021)
+
+- **Structure guard:** administrators only (`42501`); every position of the edition exactly once; a research number is
+  1 to 999, unique within the edition and allowed for a story spread only; a story spread is an image of kind
+  `spread`; an expected spread has a number (`23514`).
+- **Decision guard:** the reason must fit the resolution and the finding type; a withdrawal needs a decision.
+- Both: the revision follows the last one, otherwise `23505` – the second of two writers overwrites nothing; the member
+  is the signed-in one; the time comes from the database; the guard refuses every update.
+- The database does **not** check that an export has no open conflict: the block is in the interface.
+- No existing row, policy or switch changes. No preflight query. Tests 2500–2554.
+- **Deployment:** not reported as run (`phase-21b-deployment.md`). A frontend of 21B loads the study without it.
 
 ## Mapping to the TypeScript model
 

@@ -154,6 +154,8 @@ describe('blocking an approved export', () => {
     expect(exportBlockerOf('approved', 5, status('incomplete'))).toBe('files_missing');
     expect(exportBlockerOf('approved', 0, status('nothing_counted'))).toBe('nothing_counted');
     expect(exportBlockerOf('exploratory', 5, status('discrepancy'))).toBeNull();
+    // סתירה מהותית פתוחה (שלב 21B) עוצרת את הייצוא המאושר בלבד.
+    expect([exportBlockerOf('approved', 5, reconciliation, true), exportBlockerOf('exploratory', 5, reconciliation, true)]).toEqual(['integrity_conflict', null]);
     expect(exportBlockerOf('quality_control', 0, reconciliation)).toBe('nothing_selected');
   });
 });

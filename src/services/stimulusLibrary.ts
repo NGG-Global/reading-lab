@@ -1,5 +1,6 @@
 import type {
   DatasetChanges,
+  EditionStructureEntry,
   ExperimentalCondition,
   PrintedLanguage,
   Recording,
@@ -9,6 +10,7 @@ import type {
   StoryId,
   StudyDataset,
 } from '../models';
+import { latestEditionStructures } from './editionStructure';
 import { createIdAllocator } from './ids';
 import type { LoadedReferenceImage } from './stimulusImport';
 import { EDITION_CODE_PATTERN } from './stimulusRules';
@@ -36,6 +38,8 @@ export interface EditionSlot {
    * שער ממוספרים רק כשיש יותר מאחד מאותו סוג. מספרי העמודים המודפסים אינם משמשים.
    */
   ordinal: number | null;
+  /** התפקיד והמספר המחקרי (שלב 21B). `null` – לא הוגדר מבנה מחקרי למהדורה. */
+  research: EditionStructureEntry | null;
 }
 
 export function listActiveEditions(dataset: StudyDataset): StimulusEdition[] {
@@ -51,12 +55,14 @@ export function listEditionSlots(dataset: StudyDataset, editionId: string): Edit
     list.push(image);
     bySequence.set(image.sequence, list);
   }
+  const structure = latestEditionStructures(dataset.editionStructures).get(editionId);
+  const research = new Map((structure?.entries ?? []).map((entry) => [entry.sequence, entry]));
   const slots: EditionSlot[] = [];
   for (const [sequence, images] of [...bySequence.entries()].sort((a, b) => a[0] - b[0])) {
     const revisions = [...images].sort((a, b) => a.revision - b.revision);
     const current = revisions[revisions.length - 1];
     if (current === undefined) continue;
-    slots.push({ sequence, kind: current.kind, revisions, current, ordinal: null });
+    slots.push({ sequence, kind: current.kind, revisions, current, ordinal: null, research: research.get(sequence) ?? null });
   }
   const counts: Record<ReferenceImageKind, number> = { cover: 0, title: 0, spread: 0 };
   for (const slot of slots) counts[slot.kind] += 1;

@@ -1,7 +1,6 @@
-import type { CoverageUnit, ResearchFileSnapshot } from '../../models';
+import type { CoverageCell, CoverageUnit, ResearchFileSnapshot } from '../../models';
 import { storedEnrichmentOf } from '../../services/pupilStorage';
 import { UNIT_STATE_LABELS } from '../../utils/coverageLabels';
-import { formatNumber } from '../../utils/format';
 import {
   APPROVAL_PART_LABELS,
   GAZE_SECTION_BLOCKER_LABELS,
@@ -13,7 +12,8 @@ import { exportName } from '../analysis/pupilGroupName';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { LtrText } from '../ui/LtrText';
-import { formatClipMs, sectionCounts } from './cellFacts';
+import { sectionCounts } from './cellFacts';
+import { VisitList } from './VisitList';
 
 const BLOCKER_TEXT: Readonly<Record<string, string>> = {
   ...APPROVAL_PART_LABELS,
@@ -23,6 +23,9 @@ const BLOCKER_TEXT: Readonly<Record<string, string>> = {
 };
 
 interface UnitDetailsProps {
+  cell: CoverageCell;
+  /** רישום ההחלטות על ביקורים זמין (מיגרציה 0021). */
+  canDecide: boolean;
   unit: CoverageUnit;
   recordingKey: string;
   snapshot: ResearchFileSnapshot | null;
@@ -32,7 +35,7 @@ interface UnitDetailsProps {
 }
 
 /** הקלטה אחת של הכפולה: פרקי הזמן שבהם סומנה, המקטעים הממופים והייצואים שטרם נפתחו. */
-export function UnitDetails({ unit, recordingKey, snapshot, onOpenRecording, onOpenExport, isOpening }: UnitDetailsProps) {
+export function UnitDetails({ cell, canDecide, unit, recordingKey, snapshot, onOpenRecording, onOpenExport, isOpening }: UnitDetailsProps) {
   const time = researchLocalTime(unit.recording.recordedAt);
   return (
     <li className="space-y-3 rounded-lg border border-line p-3">
@@ -50,21 +53,7 @@ export function UnitDetails({ unit, recordingKey, snapshot, onOpenRecording, onO
           פתיחת ההקלטה
         </Button>
       </div>
-      <p className="text-sm text-ink-2">
-        {unit.visits.length === 0 ? (
-          'לא סומנו זמני הצגה בציר הכפולות.'
-        ) : (
-          <>
-            {unit.visits.length === 1 ? 'הוצגה בזמן הווידאו ' : `הוצגה ${formatNumber(unit.visits.length)} פעמים, בזמני הווידאו `}
-            {unit.visits.map((visit, index) => (
-              <span key={visit.id}>
-                {index > 0 ? ', ' : ''}
-                <LtrText className="tabular-nums">{`${formatClipMs(visit.startMs)}–${formatClipMs(visit.endMs)}`}</LtrText>
-              </span>
-            ))}
-          </>
-        )}
-      </p>
+      <VisitList cell={cell} unit={unit} canDecide={canDecide} />
       {unit.sections.map((section) => {
         const enrichment = section.groupSha256 === null ? null : storedEnrichmentOf(snapshot, section.groupSha256);
         const reasons = [...new Set(section.blockers)];

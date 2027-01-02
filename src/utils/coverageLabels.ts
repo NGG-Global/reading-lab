@@ -77,6 +77,8 @@ export const COVERAGE_FINDING_LABELS: Record<CoverageFinding, string> = {
   rows_quarantined: 'יש שורות בהסגר',
   no_valid_fixations: 'אין פיקסציות תקינות על העמוד',
   recording_without_mapping: 'יש הקלטה של הכפולה ללא מיפוי',
+  visits_partial: 'לא כל הביקורים בכפולה נמדדו',
+  visits_unresolved: 'לא נקבע אם המדידה מכסה את כל הביקורים',
 };
 
 export const UNIT_STATE_LABELS: Record<CoverageUnitState, string> = {

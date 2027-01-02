@@ -1,4 +1,5 @@
 import { useDeferredValue } from 'react';
+import { Link } from 'react-router';
 import type { CoverageTab } from '../../hooks/coverageContext';
 import { useCoverageState, useCoverageView } from '../../hooks/useCoverage';
 import { useGazeImport } from '../../hooks/useGazeImport';
@@ -51,6 +52,9 @@ function CoverageTabs({ dataset }: { dataset: StudyDataset }) {
               </>
             )}
           </p>
+          {state.model.rows.some((row) => row.numbering === 'position') ? (
+            <p>יש מהדורות שלא הוגדר להן מספור מחקרי, והכפולות בהן ממוספרות לפי מקומן. מנהל/ת המחקר מגדיר/ה אותו בעמוד ספרי הניסוי.</p>
+          ) : null}
           {state.registry === 'loading' ? <p>רשימת הייצואים השמורים נטענת…</p> : null}
           {state.registry === 'denied' ? <p>לתפקיד צופה אין גישה לייצואים השמורים, ולכן מצב ההעשרות אינו מוצג.</p> : null}
           {state.registry === 'unavailable' ? (
@@ -67,6 +71,9 @@ function CoverageTabs({ dataset }: { dataset: StudyDataset }) {
             </p>
           ) : null}
         </div>
+        <Link to="/integrity" className="inline-flex min-h-10 items-center text-sm text-accent-ink underline underline-offset-2">
+          תקינות נתוני המחקר
+        </Link>
         <OperationalExportButton state={state} />
       </div>
       <div>

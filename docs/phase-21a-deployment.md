@@ -42,7 +42,7 @@ select
 | true | false | false | false | true | true |
 
 לאחר מכן מריצים את `supabase/tests/rls-tests.sql` לפי [`supabase-setup.md`](supabase-setup.md), סעיף 8.
-הצפוי: 780 בדיקות, כולן `PASS`, כולל הקבוצה של 0020 (2400–2429).
+הצפוי: 780 בדיקות, כולן `PASS` (835 בקובץ הנוכחי, שמניח גם את 0021), כולל הקבוצה של 0020 (2400–2429).
 
 ## ג. פרסום
 

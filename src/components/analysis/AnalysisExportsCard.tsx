@@ -1,5 +1,6 @@
 import { Download, FileCheck } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { useGazeImport } from '../../hooks/useGazeImport';
 import { useCapabilities, useWorkspace } from '../../hooks/useWorkspace';
 import type { StudyDataset } from '../../models';
@@ -14,6 +15,7 @@ import {
   toExportFile,
   type AnalysisExportTable,
 } from '../../services/analysisExports';
+import type { IntegrityReport } from '../../services/dataIntegrity';
 import { formatCsvNumber, type CsvCell } from '../../services/csv';
 import { H3_EXPORT_FILENAME } from '../../services/h3Assessment';
 import { downloadFile } from '../../utils/download';
@@ -56,17 +58,20 @@ export function AnalysisExportsCard({
   dataset,
   tables,
   controlled,
+  integrity,
 }: {
   dataset: StudyDataset;
   tables: readonly AnalysisExportTable[];
   /** היקף הייצוא המבוקר. `null` – לא נפתחה ריצה. */
-  controlled: Omit<ControlledExportScope, 'run'> | null;
+  controlled: Omit<ControlledExportScope, 'run' | 'integrity'> | null;
+  integrity: IntegrityReport;
 }) {
   const { canExport, canExportAnalysis } = useCapabilities();
   const workspace = useWorkspace();
   const { activeRun, hasRunChanges } = useGazeImport();
   const [selected, setSelected] = useState(H1_EXPORT_FILENAME);
   const [exporting, setExporting] = useState(false);
+  const blocked = new Set<string>(integrity.blocked.map((entry) => entry.filename));
   const preview = tables.find((table) => table.filename === selected) ?? tables[0];
 
   return (
@@ -88,11 +93,13 @@ export function AnalysisExportsCard({
                   </span>
                 </p>
                 <p className="text-xs leading-relaxed text-ink-2">{FILE_DESCRIPTIONS[table.filename]}</p>
+                {blocked.has(table.filename) ? <p className="text-xs font-medium text-danger-ink">חסום לייצוא: יש בנתונים סתירה מהותית שטרם הוכרעה.</p> : null}
               </div>
               {canExport ? (
                 <Button
                   icon={<Download size={16} aria-hidden="true" />}
                   aria-label={`הורדת ${table.filename}`}
+                  disabled={blocked.has(table.filename)}
                   onClick={() => {
                     downloadFile(toExportFile(table));
                   }}
@@ -103,6 +110,16 @@ export function AnalysisExportsCard({
             </li>
           ))}
         </ul>
+
+        {blocked.size === 0 ? null : (
+          <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2.5 text-sm text-danger-ink">
+            {`${formatCount(blocked.size, 'קובץ אחד חסום', 'קבצים חסומים')} עד להכרעה בסתירות בעמוד `}
+            <Link to="/integrity" className="underline underline-offset-2">
+              תקינות נתוני המחקר
+            </Link>
+            . קובץ H3 אינו מושפע.
+          </p>
+        )}
 
         {canExport ? null : (
           <p className="text-xs text-ink-3">
@@ -201,7 +218,7 @@ export function AnalysisExportsCard({
       {exporting && activeRun !== null && controlled !== null ? (
         <ControlledExportDialog
           dataset={dataset}
-          scope={{ ...controlled, run: activeRun }}
+          scope={{ ...controlled, run: activeRun, integrity }}
           onClose={() => {
             setExporting(false);
           }}

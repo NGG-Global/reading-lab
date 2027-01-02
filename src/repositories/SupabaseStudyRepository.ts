@@ -86,6 +86,8 @@ interface RowCache {
   tables: Record<WritableTable, Map<string, unknown>>;
   /** הטבלה `spread_decisions` קיימת במסד (מיגרציה 0020). */
   hasSpreadDecisions: boolean;
+  /** הטבלאות של שלב 21B קיימות במסד (מיגרציה 0021). */
+  hasIntegrityRecords: boolean;
 }
 
 /**
@@ -385,6 +387,12 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
           .order('id', { ascending: true })
           .limit(pageSize);
       });
+    /** טבלה של מיגרציה שטרם הורצה: `null`, ושאר המחקר נטען. */
+    const optionalTable = (name: string, columns: string): Promise<unknown[] | null> =>
+      table(name, columns).catch((error: unknown) => {
+        if (error instanceof AccessError && error.missingTable) return null;
+        throw error;
+      });
 
     const [
       study,
@@ -413,6 +421,8 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       analysisExports,
       aoiSets,
       spreadDecisions,
+      editionStructures,
+      integrityDecisions,
     ] = await Promise.all([
         studyResult,
         table('study_members', COLUMNS.studyMembers),
@@ -439,11 +449,9 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         table('analysis_session_choices', COLUMNS.analysisSessionChoices),
         table('analysis_exports', COLUMNS.analysisExports),
         table('aoi_sets', COLUMNS.aoiSets),
-        table('spread_decisions', COLUMNS.spreadDecisions).catch((error: unknown) => {
-          // מיגרציה 0020 טרם הורצה: שאר המחקר נטען, והתיעוד מוצג כלא זמין.
-          if (error instanceof AccessError && error.missingTable) return null;
-          throw error;
-        }),
+        optionalTable('spread_decisions', COLUMNS.spreadDecisions),
+        optionalTable('edition_structures', COLUMNS.editionStructures),
+        optionalTable('integrity_decisions', COLUMNS.integrityDecisions),
       ]);
 
     if (study.error) throw classifyDataApiError(study.error, study.status);
@@ -489,8 +497,12 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         analysis_exports: byId(analysisExports, 'analysis_exports'),
         aoi_sets: byId(aoiSets, 'aoi_sets'),
         spread_decisions: byId(spreadDecisions ?? [], 'spread_decisions'),
+        edition_structures: byId(editionStructures ?? [], 'edition_structures'),
+        integrity_decisions: byId(integrityDecisions ?? [], 'integrity_decisions'),
       },
       hasSpreadDecisions: spreadDecisions !== null,
+      // מיגרציה אחת יוצרת את שתיהן: אחת בלי השנייה פירושה מצב לא ידוע, ולא תיעוד ריק.
+      hasIntegrityRecords: editionStructures !== null && integrityDecisions !== null,
     };
     this.applyCache(cache);
   }
@@ -525,6 +537,8 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
         analysisExports: [...cache.tables.analysis_exports.values()],
         aoiSets: [...cache.tables.aoi_sets.values()],
         spreadDecisions: cache.hasSpreadDecisions ? [...cache.tables.spread_decisions.values()] : null,
+        editionStructures: cache.hasIntegrityRecords ? [...cache.tables.edition_structures.values()] : null,
+        integrityDecisions: cache.hasIntegrityRecords ? [...cache.tables.integrity_decisions.values()] : null,
       },
       this.today(),
     );
@@ -649,6 +663,8 @@ export class SupabaseStudyRepository implements SessionScopedStudyRepository {
       select('analysis_exports', 'id', affected.analysisExports),
       select('aoi_sets', 'id', affected.aoiSets),
       select('spread_decisions', 'id', affected.spreadDecisions),
+      select('edition_structures', 'id', affected.editionStructures),
+      select('integrity_decisions', 'id', affected.integrityDecisions),
     ];
     const results = await Promise.all(requests);
     const cache = this.cache;

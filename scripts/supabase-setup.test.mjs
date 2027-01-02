@@ -59,6 +59,8 @@ const TABLES = [
   'book_packages',
   'book_package_parts',
   'spread_decisions',
+  'edition_structures',
+  'integrity_decisions',
 ];
 
 const allCodeOf = (list) => list.map(({ sql }) => code(sql)).join('\n');
@@ -90,6 +92,7 @@ describe('supabase/setup.sql', () => {
       '0018_scene_video_copies.sql',
       '0019_book_packages.sql',
       '0020_spread_decisions_and_operational_exports.sql',
+      '0021_edition_structures_and_integrity_decisions.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -483,5 +486,34 @@ describe('secrets and personal data', () => {
     expect(lines.at(0)).toBe('begin;');
     expect(lines.at(-1)).toBe('rollback;');
     expect(code(testsSql)).toContain("raise exception using errcode = 'RL002'");
+  });
+});
+
+describe('edition structures and integrity decisions (0021)', () => {
+  const sql = code(migrations.find((entry) => entry.name.startsWith('0021_'))?.sql ?? '');
+
+  it('is append-only and changes no switch, privilege or existing row', () => {
+    for (const table of ['edition_structures', 'integrity_decisions']) {
+      expect(sql).toContain(`grant select, insert on table public.${table} to authenticated;`);
+      expect(sql).not.toMatch(new RegExp(`grant [^;]*(update|delete)[^;]*${table}`));
+      expect(sql).not.toMatch(new RegExp(`create policy \\w+ on public\\.${table}\\s+for (update|delete|all)`));
+      expect(sql).not.toMatch(new RegExp(`update public\\.${table}`));
+    }
+    const own = sql.slice(0, sql.indexOf('function public.save_study_changes'));
+    expect(own).not.toMatch(/(update|alter table) public\.(studies|reference_images|aoi_sets|analysis_)/);
+  });
+
+  it('leaves the structure of an edition to administrators', () => {
+    const policy = /create policy edition_structures_insert_admin[^;]*;/.exec(sql)?.[0] ?? '';
+    expect(policy).toContain('private.admin_study_ids()');
+  });
+
+  it('only adds to the save function', () => {
+    const save = (name) => {
+      const text = code(migrations.find((entry) => entry.name.startsWith(name))?.sql ?? '');
+      return text.slice(text.indexOf('function public.save_study_changes'), text.indexOf('comment on function public.save_study_changes')).split('\n');
+    };
+    expect(save('0020_').filter((line) => !save('0021_').includes(line))).toEqual([]);
+    expect(save('0021_').filter((line) => !save('0020_').includes(line)).join('\n')).not.toMatch(/delete from|update public/);
   });
 });

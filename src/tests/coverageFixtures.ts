@@ -1,4 +1,9 @@
 import type {
+  EditionStructure,
+  EditionStructureEntry,
+  IntegrityDecision,
+  IntegrityReason,
+  IntegrityResolution,
   ResearchEnrichment,
   ResearchFile,
   ResearchFileSnapshot,
@@ -10,6 +15,8 @@ import { buildCoverage } from '../services/coverage';
 import type { CoverageMeasurementInput } from '../services/coverageEvidence';
 import { buildCoverageIssues } from '../services/coverageIssues';
 import { buildReadiness } from '../services/coverageReadiness';
+import { buildIntegrityReport } from '../services/dataIntegrity';
+import { buildIntegrityDecisionChanges, type IntegrityDecisionTarget } from '../services/integrityDecisions';
 import type { GazeAnalysis } from '../services/gazeImport';
 import type { PupilExportGroup } from '../services/pupilExport';
 import { sha256HexSync } from '../utils/sha256';
@@ -210,4 +217,39 @@ export function decision(conditionId: string, editionId: string, sequence: numbe
     decidedAt: '2026-12-13T09:00:00.000Z',
     ...overrides,
   };
+}
+
+/* ---------- מבנה מחקרי והחלטות תקינות (שלב 21B) ---------- */
+
+/** מהדורה עם כריכה, דפי בטנה ששמורים ככפולה, ואז כפולות הסיפור. */
+export const STRUCTURE_ENTRIES: readonly EditionStructureEntry[] = [
+  { sequence: 1, role: 'front_cover', researchNumber: null, isExpected: false },
+  { sequence: 2, role: 'opening_endpapers', researchNumber: null, isExpected: false },
+  { sequence: 3, role: 'story_spread', researchNumber: 1, isExpected: true },
+  { sequence: 4, role: 'story_spread', researchNumber: 2, isExpected: true },
+];
+
+export function structure(editionId: string, entries: readonly EditionStructureEntry[], revision = 1): EditionStructure {
+  return {
+    id: `ES-${editionId}-${String(revision)}`,
+    editionId,
+    revision,
+    entries: [...entries],
+    decidedBy: 'RA-01',
+    decidedAt: '2026-12-29T09:00:00.000Z',
+  };
+}
+
+export function integrityDecision(target: IntegrityDecisionTarget, resolution: IntegrityResolution, reason: IntegrityReason | null): IntegrityDecision {
+  const [record] = buildIntegrityDecisionChanges([target], resolution, reason, 'RA-01', new Date('2026-12-30T09:00:00Z'), () => `ID-${target.subjectSha256.slice(0, 8)}-${String(target.baseRevision + 1)}`).integrityDecisions ?? [];
+  if (record === undefined) throw new Error('no decision');
+  return record;
+}
+
+/** דוח התקינות של ריצה שמורה, כפי שהעמוד והייצוא מחשבים אותו. */
+export function integrityOf(dataset: StudyDataset, runId: string, groups: readonly PupilExportGroup[]) {
+  const opened = measurementOf(dataset, runId, groups);
+  const { model } = assessCoverage(dataset, opened.measurement);
+  const analyses = assessAnalysis(dataset, opened.sections, NO_CHOICES);
+  return { model, analyses, report: buildIntegrityReport({ dataset, model, measurement: opened.measurement, analyses, sections: opened.sections }) };
 }

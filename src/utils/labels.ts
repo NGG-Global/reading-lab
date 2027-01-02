@@ -105,6 +105,7 @@ import type {
   RecordingStage,
   RecordingSyncIssue,
   ReferenceImageKind,
+  StructureRole,
   ResearchFileCategory,
   ResearchFileFailure,
   ResearchFileKind,
@@ -1230,11 +1231,31 @@ export const REFERENCE_IMAGE_KIND_LABELS: Record<ReferenceImageKind, string> = {
   spread: 'כפולה',
 };
 
+export const STRUCTURE_ROLE_LABELS: Record<StructureRole, string> = {
+  front_cover: 'כריכה קדמית',
+  opening_endpapers: 'דפי בטנה בתחילת הספר',
+  title_page: 'עמוד שער',
+  story_spread: 'כפולת סיפור',
+  closing_endpapers: 'דפי בטנה בסוף הספר',
+  back_cover: 'כריכה אחורית',
+  other: 'חומר אחר',
+};
+
 /**
- * שם התצוגה של מקום ברצף: "כפולה 3" לפי מקומה בין הכפולות בלבד; כריכה ועמוד שער
- * ממוספרים רק כשיש יותר מאחד. מספרי העמודים המודפסים אינם משמשים לשם.
+ * שם התצוגה של מקום ברצף. כשהוגדר מבנה מחקרי: המספר המחקרי של כפולת הסיפור, או תפקיד
+ * התמונה. אחרת: "כפולה 3" לפי מקומה בין תמונות הכפולה בלבד; כריכה ועמוד שער ממוספרים רק
+ * כשיש יותר מאחד. מספרי העמודים המודפסים אינם משמשים לשם.
  */
-export function formatSlotLabel(slot: { kind: ReferenceImageKind; ordinal: number | null }): string {
+export function formatSlotLabel(slot: {
+  kind: ReferenceImageKind;
+  ordinal: number | null;
+  research?: { role: StructureRole; researchNumber: number | null } | null;
+}): string {
+  if (slot.research != null) {
+    const { role, researchNumber } = slot.research;
+    if (researchNumber !== null) return `${REFERENCE_IMAGE_KIND_LABELS.spread} ${String(researchNumber)}`;
+    return role === 'story_spread' ? `${STRUCTURE_ROLE_LABELS.story_spread} ללא מספר` : STRUCTURE_ROLE_LABELS[role];
+  }
   const base = REFERENCE_IMAGE_KIND_LABELS[slot.kind];
   return slot.ordinal === null ? base : `${base} ${String(slot.ordinal)}`;
 }

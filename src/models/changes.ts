@@ -19,6 +19,7 @@ import type { Questionnaire } from './questionnaire';
 import type { Recording } from './recording';
 import type { Session } from './session';
 import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
+import type { EditionStructure, IntegrityDecision } from './dataIntegrity';
 import type { SpreadDecision } from './spreadDecision';
 import type { ResearchTask } from './task';
 
@@ -65,6 +66,10 @@ export interface DatasetChanges {
   aoiSets?: AoiSet[];
   /** נוצרות בלבד: החלטה חדשה על כפולה היא גרסה נוספת. */
   spreadDecisions?: SpreadDecision[];
+  /** נוצרים בלבד, בידי מנהל/ת מחקר: שינוי במבנה המחקרי הוא גרסה נוספת. */
+  editionStructures?: EditionStructure[];
+  /** נוצרות בלבד: החלטה חדשה על ממצא היא גרסה נוספת. */
+  integrityDecisions?: IntegrityDecision[];
   /**
    * הפניות להקלטה להסרה. במסד הנתונים ההפניה מועברת לארכיון ואינה נמחקת;
    * המערכת אינה מחזיקה קובצי הקלטה.

@@ -20,6 +20,7 @@ import {
   storyLabel,
 } from '../../utils/coverageLabels';
 import { formatCount, formatNumber } from '../../utils/format';
+import { VISIT_STATUS_LABELS } from '../../utils/integrityLabels';
 import { AoiEditorDialog } from '../aoi/AoiEditorDialog';
 import { OpenedExports } from '../files/OpenedExports';
 import { RecordingDetailDrawer } from '../recordings/RecordingDetailDrawer';
@@ -175,7 +176,9 @@ export function CellPanel({ state, row, cell, onClose }: CellPanelProps) {
               ['ספר', storyLabel(row.storyId, dataset.stories)],
               ['שפת ההדפסה', coverageLanguageLabel(row.language)],
               ['מהדורה', <LtrText key="edition">{edition?.editionCode ?? '–'}</LtrText>],
-              ['כפולה', formatNumber(cell.ordinal)],
+              [row.numbering === 'research' ? 'מספר מחקרי' : 'כפולה (מקום, טרם הוגדר מספור מחקרי)', formatNumber(cell.ordinal)],
+              ['מקום ברצף התמונות', formatNumber(cell.sequence)],
+              ['כיסוי הביקורים', VISIT_STATUS_LABELS[cell.visitStatus]],
               ['עמודים מודפסים', cell.image.pageLabel === null ? 'לא נרשם' : <LtrText key="page">{cell.image.pageLabel}</LtrText>],
               ['גרסת התמונה', formatNumber(cell.image.revision)],
               ['גרסת AOI מאושרת', approvedAoi === null ? 'אין' : formatNumber(approvedAoi.versionNumber)],
@@ -225,6 +228,8 @@ export function CellPanel({ state, row, cell, onClose }: CellPanelProps) {
               {cell.units.map((unit) => (
                 <UnitDetails
                   key={unit.recording.id}
+                  cell={cell}
+                  canDecide={model.hasIntegrityRecords}
                   unit={unit}
                   recordingKey={recordingKeyFor(dataset, unit.recording) ?? 'הקלטה'}
                   snapshot={snapshot}

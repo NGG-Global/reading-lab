@@ -109,6 +109,8 @@ function databaseTables(role: StudyAccessScope['role'] = 'researcher'): Tables {
     analysis_exports: [] as Row[],
     aoi_sets: [] as Row[],
     spread_decisions: [] as Row[],
+    edition_structures: [] as Row[],
+    integrity_decisions: [] as Row[],
   };
 }
 
@@ -135,6 +137,8 @@ const TABLE_OF: Record<string, string> = {
   analysis_export: 'analysis_exports',
   aoi_set: 'aoi_sets',
   spread_decision: 'spread_decisions',
+  edition_structure: 'edition_structures',
+  integrity_decision: 'integrity_decisions',
 };
 
 /** מועד השרת: כמו מיגרציה 0010, זמן הסקירה וזמן ההכרעה נקבעים בשרת ואינם נשלחים. */
@@ -154,6 +158,8 @@ const SERVER_TIME_COLUMN: Record<string, string> = {
   analysis_export: 'exported_at',
   aoi_set: 'edited_at',
   spread_decision: 'decided_at',
+  edition_structure: 'decided_at',
+  integrity_decision: 'decided_at',
 };
 
 /** ערכים שהשרת קובע ואינם נשלחים: ציר הזמן של מקטע קבוע (מיגרציה 0011). */
@@ -1013,6 +1019,34 @@ describe('SupabaseStudyRepository – saving', () => {
     await expect(
       repository.save([{ kind: 'create', entity: 'spreadDecision', record: { ...record, id: 'RL-SD-0002', decidedBy: 'RA-99' } }]),
     ).rejects.toBeInstanceOf(WriteError);
+  });
+
+  it('sends a structure and an integrity decision with the member from the session, and no time', async () => {
+    const { repository, fake } = setup();
+    await repository.getSnapshot();
+    const decidedAt = '2030-01-01T00:00:00.000Z';
+    await repository.save([
+      {
+        kind: 'create',
+        entity: 'editionStructure',
+        record: { id: 'RL-ES-1', editionId: uuid(50), revision: 1, entries: [{ sequence: 1, role: 'story_spread', researchNumber: 1, isExpected: true }], decidedBy: 'RA-01', decidedAt },
+      },
+      {
+        kind: 'create',
+        entity: 'integrityDecision',
+        record: { id: 'RL-ID-1', findingType: 'excluded_but_counted', subjectSha256: 'a'.repeat(64), evidenceSha256: 'b'.repeat(64), conditionId: uuid(5), recordingId: null, runId: null, revision: 1, resolution: 'keep', reason: 'source_checked', decidedBy: 'RA-01', decidedAt },
+      },
+    ]);
+    const operations = fake.rpcCalls[0]?.args.p_operations as { entity: string; values: Record<string, unknown> }[];
+    expect(operations.map((entry) => entry.entity)).toEqual(['edition_structure', 'integrity_decision']);
+    expect(operations[0]?.values).toMatchObject({
+      edition_id: uuid(50),
+      revision: 1,
+      entries: [{ sequence: 1, role: 'story_spread', research_number: 1, is_expected: true }],
+      decided_by_member_id: MEMBERSHIP_ID,
+    });
+    expect(operations[1]?.values).toMatchObject({ finding_type: 'excluded_but_counted', resolution: 'keep', reason_code: 'source_checked', condition_id: uuid(5), decided_by_member_id: MEMBERSHIP_ID });
+    expect(JSON.stringify(operations)).not.toContain(decidedAt);
   });
 
   it('rejects an AOI set by someone who is not a member, and never sends a version that is not stored', async () => {

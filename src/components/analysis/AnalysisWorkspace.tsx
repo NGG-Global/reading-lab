@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useGazeAnalysis } from '../../hooks/useGazeAnalysis';
+import { useIntegrityReport } from '../../hooks/useIntegrity';
 import type { StudyDataset } from '../../models';
 import { buildAnalysisExportTables } from '../../services/analysisExports';
 import { AnalysisExportsCard } from './AnalysisExportsCard';
@@ -23,7 +24,9 @@ import { PupilExportCard } from './PupilExportCard';
  * וההגדרות השמורים עם הסכומים השמורים.
  */
 export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
-  const { analysis, saved, sections, options, analyses } = useGazeAnalysis(dataset);
+  const gaze = useGazeAnalysis(dataset);
+  const { analysis, saved, sections, options, analyses } = gaze;
+  const { report: integrity } = useIntegrityReport(dataset, gaze);
   const { sessionSelections, cdiScoringVerified } = options;
   const savedByKey = useMemo(
     () =>
@@ -68,7 +71,7 @@ export function AnalysisWorkspace({ dataset }: { dataset: StudyDataset }) {
       <GazeFindingsCard analysis={analysis} />
       <LocalAoiComparisonCard dataset={dataset} analysis={analysis} />
       <PrintAttentionCard analyses={analyses} />
-      <AnalysisExportsCard dataset={dataset} tables={tables} controlled={controlled} />
+      <AnalysisExportsCard dataset={dataset} tables={tables} controlled={controlled} integrity={integrity} />
     </div>
   );
 }

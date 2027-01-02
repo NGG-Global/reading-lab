@@ -15,7 +15,7 @@ import { strongestEvidence } from './enrichmentNames';
 import { followUpOf, linkedRecordings } from './enrichmentImport';
 import { recordingIdsOfEnrichment } from './pupilStorage';
 import { filesOfEnrichment, replacedEnrichmentIds } from './researchFiles';
-import { listActiveEditions, listEditionSlots } from './stimulusLibrary';
+import { listActiveEditions, listEditionSlots, type EditionSlot } from './stimulusLibrary';
 
 /*
  * רשימת ההעשרות (שלב 21A): שורה לכל ייצוא – שמור במאגר, פתוח בביקור או רשום בריצה.
@@ -38,7 +38,10 @@ export interface EnrichmentPlace {
   editionCode: string;
   storyId: StoryId | null;
   language: CoverageLanguage | null;
+  /** המקום בין תמונות הכפולה. */
   ordinal: number | null;
+  researchNumber: number | null;
+  slot: Pick<EditionSlot, 'kind' | 'ordinal' | 'research'>;
   imageId: string;
   revision: number;
 }
@@ -100,6 +103,8 @@ export function buildEnrichmentInventory(input: EnrichmentInventoryInput): Enric
           storyId: edition.storyId,
           language: edition.printedLanguage === 'fictional_script' ? null : edition.printedLanguage,
           ordinal: slot.ordinal,
+          researchNumber: slot.research?.researchNumber ?? null,
+          slot,
           imageId: image.id,
           revision: image.revision,
         });

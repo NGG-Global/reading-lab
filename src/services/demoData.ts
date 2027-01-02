@@ -46,6 +46,7 @@ import {
 } from './studyProtocol';
 import { buildDemoAoiSets } from './demoAoi';
 import { buildDemoStimuli } from './demoStimuli';
+import { buildDemoIntegrity } from './demoIntegrity';
 import { buildDemoSpreadDecisions } from './demoSpreadDecisions';
 import { assessH3 } from './h3Assessment';
 import { CURRENT_PAGE_TURN_CODING_VERSION } from './pageTurnCoding';
@@ -136,6 +137,12 @@ export const DEMO_SCENARIOS = {
    */
   spreadDecisionSkipped: 17,
   spreadDecisionExcluded: 10,
+  /**
+   * תקינות הנתונים (שלב 21B): מבנה מחקרי למהדורה אחת (מקומה ברשימה), שבה הכפולה הראשונה
+   * היא דפי בטנה והמספור המחקרי מתחיל אחריה; והחרגה של הביקור השני בכפולה שהילד/ה חזר/ה אליה.
+   */
+  structuredEdition: 2,
+  excludedVisit: 16,
   /**
    * הגדרות AOI (שלב 16), לפי המקום ברצף במהדורה העברית הראשונה (3 היא הכפולה
    * הראשונה, שתמונתה כלולה גם בייצוא Pupil Cloud של ההדגמה): גרסה מאושרת עם טיוטה
@@ -1287,12 +1294,18 @@ export function generateDemoDataset(options: DemoDatasetOptions = {}): StudyData
     analysisExports: [],
     aoiSets: [],
     spreadDecisions: [],
+    editionStructures: [],
+    integrityDecisions: [],
   };
   return {
     ...dataset,
     spreadDecisions: buildDemoSpreadDecisions(dataset, (index) => code('C', index, 3), {
       skipped: DEMO_SCENARIOS.spreadDecisionSkipped,
       excluded: DEMO_SCENARIOS.spreadDecisionExcluded,
+    }),
+    ...buildDemoIntegrity(dataset, (index) => code('C', index, 3), {
+      structuredEdition: DEMO_SCENARIOS.structuredEdition,
+      excludedVisitChild: DEMO_SCENARIOS.excludedVisit,
     }),
     aoiSets: buildDemoAoiSets(
       { referenceDate, stimulusEditions: dataset.stimulusEditions, referenceImages: dataset.referenceImages, idOf: code },

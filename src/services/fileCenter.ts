@@ -8,6 +8,7 @@ import type {
   ResearchFileSnapshot,
   ResearchFileUploadStatus,
   ResearchFileValidation,
+  StructureRole,
   StudyDataset,
 } from '../models';
 import { deriveExperimentDate } from './experimentDate';
@@ -22,7 +23,7 @@ import {
   storedFileOfImage,
   storedPackageBytes,
 } from './researchFiles';
-import { listActiveEditions, listEditionSlots, recordingBook } from './stimulusLibrary';
+import { listActiveEditions, listEditionSlots, recordingBook, type EditionSlot } from './stimulusLibrary';
 
 /*
  * מרכז הקבצים (שלב 18C.4). פונקציות טהורות: שורות, מונים, סינון ואפשרויות סינון. המידע על
@@ -39,7 +40,7 @@ export type FileCondition =
   | 'archived';
 
 /** מקום בספר: כריכה, עמוד שער או כפולה לפי מספרה. */
-export type FilePlace = 'cover' | 'title' | `spread:${number}`;
+export type FilePlace = 'cover' | 'title' | `spread:${number}` | `role:${StructureRole}`;
 
 export interface FileBook {
   storyId: string | null;
@@ -53,12 +54,14 @@ export interface FileRow {
   sessionIds: string[];
   participants: { id: string; code: string }[];
   books: FileBook[];
-  places: { place: FilePlace; kind: ReferenceImageKind; ordinal: number | null }[];
+  places: { place: FilePlace; kind: ReferenceImageKind; ordinal: number | null; research: EditionSlot['research'] }[];
   conditions: FileCondition[];
 }
 
-function placeOf(kind: ReferenceImageKind, ordinal: number | null): FilePlace {
-  return kind === 'spread' ? `spread:${ordinal ?? 0}` : kind;
+/** מקום בספר לסינון: לפי המספר המחקרי או התפקיד כשהוגדרו, כמו התווית שמוצגת. */
+function placeOf({ kind, ordinal, research }: Pick<EditionSlot, 'kind' | 'ordinal' | 'research'>): FilePlace {
+  if (research?.researchNumber === null) return `role:${research.role}`;
+  return kind === 'spread' ? `spread:${research?.researchNumber ?? ordinal ?? 0}` : kind;
 }
 
 /** התמונות שאושרו לתיקיות ההעשרה, בכל הריצות. */
@@ -78,10 +81,10 @@ export function buildFileRows(dataset: StudyDataset, snapshot: ResearchFileSnaps
   const sessions = new Map(dataset.sessions.map((entry) => [entry.id, entry]));
   const children = new Map(dataset.participants.filter(isChild).map((entry) => [entry.id, entry]));
   const editions = new Map(dataset.stimulusEditions.map((entry) => [entry.id, entry]));
-  const imageInfo = new Map<string, { editionId: string; kind: ReferenceImageKind; ordinal: number | null }>();
+  const imageInfo = new Map<string, { editionId: string; kind: ReferenceImageKind; ordinal: number | null; research: EditionSlot['research'] }>();
   for (const edition of dataset.stimulusEditions) {
     for (const slot of listEditionSlots(dataset, edition.id)) {
-      for (const image of slot.revisions) imageInfo.set(image.id, { editionId: edition.id, kind: slot.kind, ordinal: slot.ordinal });
+      for (const image of slot.revisions) imageInfo.set(image.id, { editionId: edition.id, kind: slot.kind, ordinal: slot.ordinal, research: slot.research });
     }
   }
   const imagesOfGroup = confirmedImages(dataset);
@@ -124,8 +127,8 @@ export function buildFileRows(dataset: StudyDataset, snapshot: ResearchFileSnaps
       const info = imageInfo.get(id);
       if (info === undefined) continue;
       addBook(editions.get(info.editionId) ?? null);
-      const place = placeOf(info.kind, info.ordinal);
-      places.set(place, { place, kind: info.kind, ordinal: info.ordinal });
+      const place = placeOf(info);
+      places.set(place, { place, kind: info.kind, ordinal: info.ordinal, research: info.research });
     }
     for (const recording of linked) addBook(recordingBook(dataset, recording));
 

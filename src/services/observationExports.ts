@@ -46,7 +46,7 @@ export const REQUIRED_EXPORT_COLUMNS: readonly FixationColumnId[] = [
   'included_in_pa',
 ];
 
-export type ObservationExportBlocker = 'nothing_selected' | 'not_reconciled' | 'files_missing' | 'nothing_counted';
+export type ObservationExportBlocker = 'integrity_conflict' | 'nothing_selected' | 'not_reconciled' | 'files_missing' | 'nothing_counted';
 
 export interface ObservationExportInput {
   dataset: StudyDataset;
@@ -87,8 +87,11 @@ export function exportBlockerOf(
   scope: ObservationExportScope,
   rowCount: number,
   reconciliation: FixationReconciliation,
+  /** יש סתירה מהותית פתוחה בנתונים שנספרים (שלב 21B). */
+  hasOpenConflict = false,
 ): ObservationExportBlocker | null {
   if (scope === 'approved') {
+    if (hasOpenConflict) return 'integrity_conflict';
     if (reconciliation.status === 'discrepancy') return 'not_reconciled';
     if (reconciliation.status === 'incomplete') return 'files_missing';
     if (reconciliation.status === 'nothing_counted') return 'nothing_counted';

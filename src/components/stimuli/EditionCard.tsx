@@ -1,4 +1,4 @@
-import { Archive, BookOpen, CircleCheck, CloudUpload, Download, Images, Shapes, TriangleAlert } from 'lucide-react';
+import { Archive, BookOpen, CircleCheck, CloudUpload, Download, Images, ListOrdered, Shapes, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useReferenceImageStore, useStoredReferenceImages } from '../../hooks/useReferenceImageStore';
 import { useSaveAction } from '../../hooks/useSaveAction';
@@ -36,6 +36,7 @@ import { BookDownloadDialog } from './BookDownloadDialog';
 import { BOOK_CLOUD_STATUS_LABELS, BOOK_CLOUD_STATUS_TONES } from './bookText';
 import { BookUploadDialog, type BookUploadMode } from './BookUploadDialog';
 import { BookViewerDialog } from './BookViewerDialog';
+import { EditionStructureDialog } from './EditionStructureDialog';
 import { ImageSetIssues, ImageSetPicker } from './ImageSetPicker';
 import { LazyReferenceImage } from './LazyReferenceImage';
 import { ReferenceImageView } from './ReferenceImageView';
@@ -47,7 +48,7 @@ interface EditionCardProps {
   book: BookSummary;
 }
 
-type OpenDialog = 'book' | 'spreads' | 'aoi' | 'download' | BookUploadMode | null;
+type OpenDialog = 'book' | 'spreads' | 'aoi' | 'structure' | 'download' | BookUploadMode | null;
 
 /**
  * ספר אחד בספרייה (שלב 19A): הכריכה, מצב הענן, הנפח והתקדמות אזורי העניין, והפעולות עליו.
@@ -233,6 +234,9 @@ export function EditionCard({ dataset, book }: EditionCardProps) {
         </Button>
         <Button icon={<Shapes size={16} aria-hidden="true" />} onClick={() => { setOpened('aoi'); }}>
           {canEdit && !archived ? 'עריכת אזורי עניין' : 'צפייה באזורי עניין'}
+        </Button>
+        <Button icon={<ListOrdered size={16} aria-hidden="true" />} onClick={() => { setOpened('structure'); }}>
+          מבנה מחקרי
         </Button>
         {canDownload && savedCount > 0 ? (
           <Button icon={<Download size={16} aria-hidden="true" />} onClick={() => { setOpened('download'); }}>
@@ -456,6 +460,7 @@ export function EditionCard({ dataset, book }: EditionCardProps) {
         <BookViewerDialog dataset={dataset} book={book} spreadsOnly={opened === 'spreads'} onClose={closeDialog} />
       ) : null}
       {opened === 'aoi' ? <BookAoiDialog dataset={dataset} book={book} onClose={closeDialog} /> : null}
+      {opened === 'structure' ? <EditionStructureDialog dataset={dataset} edition={edition} slots={book.slots} onClose={closeDialog} /> : null}
       {opened === 'download' ? <BookDownloadDialog dataset={dataset} book={book} onClose={closeDialog} /> : null}
       {opened === 'attach' || opened === 'repair' || opened === 'new_version' ? (
         <BookUploadDialog dataset={dataset} edition={edition} mode={opened} onClose={closeDialog} />

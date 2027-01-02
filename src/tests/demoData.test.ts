@@ -806,6 +806,24 @@ describe('synthetic AOI definitions (Phase 16)', () => {
   });
 });
 
+describe('demo structures and visit decisions (Phase 21B)', () => {
+  it('defines the research structure of one edition, with an endpaper stored as a spread', () => {
+    const [structure] = dataset.editionStructures ?? [];
+    expect(dataset.editionStructures).toHaveLength(1);
+    expect(structure?.editionId).toBe(dataset.stimulusEditions[DEMO_SCENARIOS.structuredEdition]?.id);
+    expect(structure?.entries.filter((entry) => entry.role === 'opening_endpapers')).toHaveLength(1);
+    expect(structure?.entries.flatMap((entry) => entry.researchNumber ?? [])).toEqual(Array.from({ length: 11 }, (_, index) => index + 1));
+  });
+
+  it('excludes one visit of a spread that was visited twice, and nothing else', () => {
+    const decisions = dataset.integrityDecisions ?? [];
+    expect(decisions.map((entry) => [entry.findingType, entry.resolution])).toEqual([['visit_coverage', 'visit_excluded']]);
+    const recording = dataset.recordings.find((entry) => entry.id === decisions[0]?.recordingId);
+    const session = dataset.sessions.find((entry) => entry.id === recording?.sessionId);
+    expect(session?.childId).toBe(childAt(DEMO_SCENARIOS.excludedVisit).id);
+  });
+});
+
 describe('demo spread decisions (Phase 21A)', () => {
   const decisions = dataset.spreadDecisions ?? [];
   const childOf = (conditionId: string) => {

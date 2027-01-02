@@ -82,7 +82,9 @@ export function MatrixGrid({ groups, titleOf, stories, isCompact, onOpen }: Matr
     setLastItems(items);
     setPosition(null);
   }
-  const spreadCount = Math.max(0, ...groups.map((group) => group.columns.length));
+  // מספור מחקרי אינו חייב להיות רציף, ולכן העמודות הן המספרים שקיימים בפועל.
+  const numbers = useMemo(() => [...new Set(groups.flatMap((group) => group.columns.map((column) => column.ordinal)))].sort((a, b) => a - b), [groups]);
+  const spreadCount = numbers.length;
   const columnCount = FIXED_COLUMNS + spreadCount;
 
   useLayoutEffect(() => {
@@ -120,7 +122,8 @@ export function MatrixGrid({ groups, titleOf, stories, isCompact, onOpen }: Matr
   // כשהתא הפעיל נגלל אל מחוץ לחלון, תא נראה אחר מקבל את מקומו ברצף ה-Tab.
   const visibleFirst = items.slice(visible.start, visible.end).findIndex(hasCells);
   const firstWithCells = visibleFirst === -1 ? items.findIndex(hasCells) : visible.start + visibleFirst;
-  const tabStop = isVisible ? position : { item: firstWithCells, ordinal: 1 };
+  const firstItem = items[firstWithCells];
+  const tabStop = isVisible ? position : { item: firstWithCells, ordinal: firstItem?.kind === 'row' ? (firstItem.row.cells[0]?.ordinal ?? 0) : 0 };
 
   const move = (item: number, ordinal: number) => {
     shouldFocus.current = true;
@@ -135,7 +138,10 @@ export function MatrixGrid({ groups, titleOf, stories, isCompact, onOpen }: Matr
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>, item: number, row: CoverageRow, ordinal: number) => {
-    const last = row.cells.length;
+    const index = row.cells.findIndex((cell) => cell.ordinal === ordinal);
+    const moveTo = (cell: CoverageCell | undefined) => {
+      if (cell !== undefined) move(item, cell.ordinal);
+    };
     const vertical = (direction: 1 | -1, steps: number) => {
       let target: number | null = null;
       let remaining = steps;
@@ -146,15 +152,18 @@ export function MatrixGrid({ groups, titleOf, stories, isCompact, onOpen }: Matr
         remaining -= 1;
       }
       const entry = target === null ? undefined : items[target];
-      if (target !== null && entry?.kind === 'row') move(target, Math.min(ordinal, entry.row.cells.length));
+      if (target === null || entry?.kind !== 'row') return;
+      // אותה כפולה, ואם אינה קיימת במהדורה – הקרובה לפניה.
+      const cell = entry.row.cells.findLast((candidate) => candidate.ordinal <= ordinal) ?? entry.row.cells[0];
+      if (cell !== undefined) move(target, cell.ordinal);
     };
     const page = Math.max(1, Math.floor((height - HEAD_HEIGHT_PX) / ROW_HEIGHT_PX) - 1);
     const actions: Record<string, () => void> = {
       ArrowLeft: () => {
-        if (ordinal < last) move(item, ordinal + 1);
+        moveTo(row.cells[index + 1]);
       },
       ArrowRight: () => {
-        if (ordinal > 1) move(item, ordinal - 1);
+        if (index > 0) moveTo(row.cells[index - 1]);
       },
       ArrowDown: () => {
         vertical(1, 1);
@@ -170,11 +179,11 @@ export function MatrixGrid({ groups, titleOf, stories, isCompact, onOpen }: Matr
       },
       Home: () => {
         if (event.ctrlKey) vertical(-1, items.length);
-        else move(item, 1);
+        else moveTo(row.cells[0]);
       },
       End: () => {
         if (event.ctrlKey) vertical(1, items.length);
-        else move(item, last);
+        else moveTo(row.cells.at(-1));
       },
     };
     const action = actions[event.key];
@@ -219,12 +228,12 @@ export function MatrixGrid({ groups, titleOf, stories, isCompact, onOpen }: Matr
             <th scope="col" className={cn(HEAD_CELL, 'text-start')}>
               הושלם
             </th>
-            {Array.from({ length: spreadCount }, (_, index) => {
-              const column = headGroup?.columns[index];
+            {numbers.map((ordinal, index) => {
+              const column = headGroup?.columns.find((entry) => entry.ordinal === ordinal);
               return (
-                <th key={index} scope="col" aria-colindex={FIXED_COLUMNS + index + 1} className={cn(HEAD_CELL, 'text-center')}>
+                <th key={ordinal} scope="col" aria-colindex={FIXED_COLUMNS + index + 1} className={cn(HEAD_CELL, 'text-center')}>
                   <span className="sr-only">כפולה </span>
-                  <span className="tabular-nums">{formatNumber(index + 1)}</span>
+                  <span className="tabular-nums">{formatNumber(ordinal)}</span>
                   {column?.pageLabel == null ? null : <LtrText className="block text-[0.6875rem] font-normal text-ink-3">{column.pageLabel}</LtrText>}
                 </th>
               );
@@ -266,12 +275,12 @@ export function MatrixGrid({ groups, titleOf, stories, isCompact, onOpen }: Matr
                     {row.issues.map((issue) => ROW_ISSUE_LABELS[issue]).join(' · ') || 'אין כפולות להצגה'}
                   </td>
                 ) : (
-                  Array.from({ length: spreadCount }, (_, index) => {
-                    const cell = cellAt(row, index + 1);
-                    if (cell === null) return <td key={index} aria-colindex={FIXED_COLUMNS + index + 1} className="border-b border-line" />;
+                  numbers.map((ordinal, index) => {
+                    const cell = cellAt(row, ordinal);
+                    if (cell === null) return <td key={ordinal} aria-colindex={FIXED_COLUMNS + index + 1} className="border-b border-line" />;
                     const isTabStop = tabStop.item === item && tabStop.ordinal === cell.ordinal;
                     return (
-                      <td key={index} role="gridcell" aria-colindex={FIXED_COLUMNS + index + 1} className="border-b border-line p-0 text-center">
+                      <td key={ordinal} role="gridcell" aria-colindex={FIXED_COLUMNS + index + 1} className="border-b border-line p-0 text-center">
                         <button
                           type="button"
                           data-cell={`${String(item)}-${String(cell.ordinal)}`}

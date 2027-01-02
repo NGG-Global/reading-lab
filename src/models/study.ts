@@ -21,6 +21,7 @@ import type { Recording } from './recording';
 import type { Session } from './session';
 import type { AoiSet } from './aoi';
 import type { ReferenceImage, SpreadSegment, StimulusEdition } from './stimulus';
+import type { EditionStructure, IntegrityDecision } from './dataIntegrity';
 import type { SpreadDecision } from './spreadDecision';
 import type { ResearchTask } from './task';
 
@@ -69,6 +70,10 @@ export interface StudyDataset {
    * את הטבלה (מיגרציה 0020), ולכן אי אפשר לדעת אם נרשמו החלטות.
    */
   spreadDecisions: SpreadDecision[] | null;
+  /** המבנה המחקרי של המהדורות (שלב 21B), כל הגרסאות. `null` – מיגרציה 0021 טרם הורצה. */
+  editionStructures: EditionStructure[] | null;
+  /** החלטות על ממצאי תקינות (שלב 21B), כל הגרסאות. `null` – מיגרציה 0021 טרם הורצה. */
+  integrityDecisions: IntegrityDecision[] | null;
 }
 
 /**
@@ -214,7 +219,9 @@ export type DataEntity =
   | 'analysis_session_choice'
   | 'analysis_export'
   | 'aoi_set'
-  | 'spread_decision';
+  | 'spread_decision'
+  | 'edition_structure'
+  | 'integrity_decision';
 
 export interface DataIssue {
   code: DataIssueCode;

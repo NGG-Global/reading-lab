@@ -66,6 +66,8 @@ export interface ObservationContext {
   referenceCode: string | null;
   imageKind: ReferenceImageKind | null;
   spreadNumber: number | null;
+  /** מספר כפולת הסיפור במבנה המחקרי של המהדורה. `null` – לא הוגדר, או שאינה כפולת סיפור. */
+  researchSpreadNumber: number | null;
   measurementSource: AnalysisMeasurementSource;
   /** גרסת ה-AOI שלפיה נקבעה הקטגוריה הנבחרת. */
   aoiVersion: string | null;
@@ -323,6 +325,7 @@ export function buildFixationDataset(input: FixationDatasetInput): FixationObser
       referenceCode: referenceCode(dataset, image?.id ?? null),
       imageKind: image?.kind ?? null,
       spreadNumber: image?.kind === 'spread' ? (slot?.ordinal ?? null) : null,
+      researchSpreadNumber: slot?.research?.researchNumber ?? null,
       measurementSource: analysis.measurementSource,
       aoiVersion: section === null || section.aoiVersion === '' ? null : section.aoiVersion,
       algorithm: isLocal ? LOCAL_CLASSIFICATION_ALGORITHM : null,

@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { useSaveAction } from '../../hooks/useSaveAction';
 import { useReviewerCode, useWorkspace } from '../../hooks/useWorkspace';
 import type { AnalysisRun, StudyDataset } from '../../models';
 import {
+  EXCLUSIONS_EXPORT_FILENAME,
   referenceCode,
   toExportFile,
   type AnalysisExportTable,
@@ -16,6 +18,8 @@ import {
   buildManifest,
   MANIFEST_FILENAME,
 } from '../../services/analysisManifest';
+import { exportableTables, integrityWarnings } from '../../services/integrityExports';
+import type { IntegrityReport } from '../../services/dataIntegrity';
 import type { CountableSection } from '../../services/printAttention';
 import { toIsoDate } from '../../utils/dates';
 import { downloadFile } from '../../utils/download';
@@ -37,6 +41,8 @@ export interface ControlledExportScope {
   verifiedSectionCount: number;
   storedSectionCount: number;
   outdatedSectionCount: number;
+  /** סתירות פתוחות חוסמות את הקבצים שהן נוגעות להם (שלב 21B). */
+  integrity: IntegrityReport;
 }
 
 /**
@@ -56,8 +62,9 @@ export function ControlledExportDialog({
   const workspace = useWorkspace();
   const reviewerCode = useReviewerCode();
   const { save, failure, isBusy } = useSaveAction();
+  const { tables, blockedFilenames } = useMemo(() => exportableTables(scope.tables, scope.analyses, scope.integrity), [scope]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(
-    () => new Set(scope.tables.map((table) => table.filename)),
+    () => new Set(tables.map((table) => table.filename)),
   );
   const [confirmed, setConfirmed] = useState(false);
   const [done, setDone] = useState(false);
@@ -75,15 +82,17 @@ export function ControlledExportDialog({
     [allFiles, scope],
   );
   const warnings = useMemo(
-    () =>
-      analysisWarnings(scope.analyses, {
+    () => [
+      ...analysisWarnings(scope.analyses, {
         cdiScoringVerified: scope.cdiScoringVerified,
         storedSectionCount: scope.storedSectionCount,
         outdatedSectionCount: scope.outdatedSectionCount,
       }),
+      ...integrityWarnings(scope.integrity),
+    ],
     [scope],
   );
-  const chosenTables = scope.tables.filter((table) => selected.has(table.filename));
+  const chosenTables = tables.filter((table) => selected.has(table.filename));
 
   const runExport = async () => {
     if (reviewerCode === null || chosenTables.length === 0) return;
@@ -192,7 +201,7 @@ export function ControlledExportDialog({
 
         <fieldset className="space-y-1">
           <legend className="mb-1 font-semibold text-ink">היקף הייצוא</legend>
-          {scope.tables.map((table) => (
+          {tables.map((table) => (
             <CheckboxField
               key={table.filename}
               checked={selected.has(table.filename)}
@@ -207,8 +216,27 @@ export function ControlledExportDialog({
               }}
             >
               <LtrText mono>{table.filename}</LtrText> – {formatCount(table.rows.length, 'שורה אחת', 'שורות')}
+              {table.filename === EXCLUSIONS_EXPORT_FILENAME && blockedFilenames.length > 0 ? ' (H3 בלבד)' : ''}
             </CheckboxField>
           ))}
+          {blockedFilenames.length === 0 ? null : (
+            <div role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-danger-ink">
+              <p>
+                קבצים שאינם זמינים עד להכרעה בסתירות בעמוד{' '}
+                <Link to="/integrity" className="underline underline-offset-2">
+                  תקינות נתוני המחקר
+                </Link>
+                :
+              </p>
+              <ul className="list-disc ps-5">
+                {blockedFilenames.map((name) => (
+                  <li key={name}>
+                    <LtrText mono>{name}</LtrText>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="text-xs text-ink-2">
             <LtrText mono>{MANIFEST_FILENAME}</LtrText> נכלל תמיד: גרסת המפרט והניתוח, גיבוב כל קובץ, מספרי השורות
             והעמודות, האזהרות והעקיבות.

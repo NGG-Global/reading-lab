@@ -315,7 +315,7 @@ export class FakeDatabase {
       JSON.stringify({ ...(record as object), decidedAt: null, archivedOn: null });
     return operations.some((operation) => {
       if (operation.kind === 'archive') return false;
-      if (operation.entity === 'spreadDecision') return operation.record.decidedBy !== researcherCode;
+      if (operation.entity === 'spreadDecision' || operation.entity === 'editionStructure' || operation.entity === 'integrityDecision') return operation.record.decidedBy !== researcherCode;
       if (operation.entity.startsWith('analysis') && operation.entity !== 'analysisExport') {
         if (operation.entity === 'analysisCoordinateVerification' && operation.kind === 'update') {
           return operation.record.withdrawnBy !== researcherCode;
@@ -481,7 +481,8 @@ export class FakeStudyRepository implements SessionScopedStudyRepository {
       if (this.scope.role === 'viewer') throw new WriteError('forbidden');
       if (
         this.scope.role !== 'admin' &&
-        (operations.some((operation) => operation.kind === 'archive') ||
+        // המבנה המחקרי של מהדורה נקבע בידי מנהלי המחקר בלבד (מיגרציה 0021).
+        (operations.some((operation) => operation.kind === 'archive' || operation.entity === 'editionStructure') ||
           (await this.database.changesArchiveState(operations)))
       ) {
         throw new WriteError('forbidden');

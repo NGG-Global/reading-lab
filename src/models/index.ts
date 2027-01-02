@@ -25,6 +25,7 @@ export type * from './researchFile';
 export type * from './sceneVideo';
 export type * from './session';
 export type * from './spreadDecision';
+export type * from './dataIntegrity';
 export type * from './stimulus';
 export type * from './study';
 export type * from './sync';

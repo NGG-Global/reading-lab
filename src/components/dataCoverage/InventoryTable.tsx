@@ -13,6 +13,7 @@ import {
   storyLabel,
 } from '../../utils/coverageLabels';
 import { formatDateTime, formatNumber } from '../../utils/format';
+import { formatSlotLabel } from '../../utils/labels';
 import { exportName } from '../analysis/pupilGroupName';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -96,7 +97,7 @@ export function InventoryTable({ dataset, rows, isBusy, onReview }: InventoryTab
                       <MissingValue label="טרם שויכה" />
                     ) : (
                       <>
-                        {row.place.ordinal === null ? 'לא כפולה' : formatNumber(row.place.ordinal)}
+                        {formatSlotLabel(row.place.slot)}
                         <LtrText className="block text-xs text-ink-2">{`${row.place.editionCode} r${String(row.place.revision)}`}</LtrText>
                       </>
                     )}

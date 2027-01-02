@@ -342,6 +342,13 @@ and four operational export files; backup version 11. No Edge Function, secret o
 mocks and a local PostgreSQL only and **never tried on the live project**. Read `docs/phase-21a-coverage.md` and
 `docs/phase-21a-deployment.md` before changing it.
 
+Phase 21B adds the **research data integrity** page ("תקינות נתוני המחקר", `#/integrity`), an explicit research structure per
+edition (roles and research numbers over the physical sequence), coverage of every visit, explicit decisions on findings, and
+a block of the analysis files that an open material conflict concerns. Migration 0021 (`edition_structures`,
+`integrity_decisions`), backup version 12. No Edge Function, secret or switch. It was built on synthetic data, mocks and a
+local PostgreSQL only and **never tried on the live project**. Read `docs/phase-21b-data-integrity.md` and
+`docs/phase-21b-deployment.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -454,6 +461,8 @@ src/
                     `coverage`: git, ESLint and Tailwind ignore it.
     CoverageProvider.tsx  Tab, filters, grouping, aliases and the open cell of the coverage page,
                     in memory only (Phase 21A).
+    dataIntegrity/  Integrity page (Phase 21B): summary, filters, findings, resolution dialog, history.
+    IntegrityProvider.tsx  Filters and grouping of the integrity page, in memory only (Phase 21B).
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps),
                     and the data diagnostic (`DataDiagnosticsCard`, Phase 18A).
@@ -514,6 +523,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `book-mapping.md`, `acceptance-phase20a.md`,
                   `phase-21a-coverage.md`, `phase-21a-deployment.md`,
                   `acceptance-phase21a.md`,
+                  `phase-21b-data-integrity.md`, `phase-21b-deployment.md`,
+                  `acceptance-phase21b.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -878,6 +889,14 @@ The rules below are binding.
   append-only and changes no total. Status precedence is documented and tested; change both together. A name or
   dimensions only suggest an association, and a name read from Pupil Cloud is never saved. Tasks are created one at a time, by an
   explicit save. Phase 20A results are never used here.
+- **Research data integrity (Phase 21B)** (`models/dataIntegrity.ts`, `services/editionStructure.ts`, `visitCoverage.ts`,
+  `dataIntegrity.ts`, `integrityDecisions.ts`, `integrityExports.ts`). A research number comes from the edition's structure
+  only: never derive it from a position, a name or a file, never fill it without review, and never renumber images. A visit is
+  complete or partial only by an explicit decision whose evidence is unchanged; **never assign a measurement to a visit from
+  times, and never split, move or drop a fixation at a visit boundary** (the protocol defines no rule). Findings change
+  nothing: a measurement leaves the calculation only through the existing approval mechanism. An open blocking finding stops
+  the files it concerns and never H3. A decision is append-only and lapses when its evidence changes. Add no threshold or
+  exclusion rule, and never show an unchecked figure as 0. The server does not enforce the block.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -1226,7 +1245,7 @@ backup"). The points below are binding.
   only after validation against a strict Zod schema; unknown keys reject the
   file. Keep the schema in step with `src/models/` (the `satisfies` clause
   enforces it) and raise `BACKUP_SCHEMA_VERSION` on incompatible changes. The
-  current version is 11 (spread decisions); version 10 is read without them, version 9 also as `pupil_aoi`, version 8 also without AOI versions,
+  current version is 12 (edition structures and integrity decisions); version 11 is read without them, version 10 also without spread decisions, version 9 also as `pupil_aoi`, version 8 also without AOI versions,
   version 7 also without persistent analysis runs and export records, version 6 also without the stimulus library
   and spread timeline, version 5 also without decisions, versions 4 and 3 also
   with every recording `pending`,
@@ -1440,7 +1459,7 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/stimuli`,
-`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/eye-tracking`, `#/coverage`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/eye-tracking`, `#/coverage`, `#/integrity`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
@@ -2025,6 +2044,10 @@ or analysis exports.
   `coverageInventory.test.ts`; the page, roles, a concurrent decision, study switch, keyboard, visible rows only and the export in
   `coveragePage.test.tsx`; the batch download with a retry in `enrichmentImport.test.tsx`; migration 0020 in
   `rls-tests.sql` (2400–2429). Fixtures in `coverageFixtures.ts`.
+- Research data integrity (Phase 21B): structures, numbering, repeated, partial, overlapping and excluded visits, findings,
+  blocked files, decisions and their evidence in `dataIntegrity.test.ts`; the page, roles, history, the controlled export with
+  H3 only, the visit form and the structure dialog with a concurrent administrator in `integrityPage.test.tsx`; migration 0021
+  in `rls-tests.sql` (2500–2554).
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -2101,6 +2124,7 @@ branch for review. Nothing is merged automatically.
 | 19B   | Watching recordings from Pupil Cloud without a copy; video next to the book with mapped fixations and gaze (no migration) | In review |
 | 20A   | Experimental mapping of gaze to the book images without an enrichment, display and comparison only (no migration) | In review |
 | 21A   | Research data coverage: matrix, enrichment list, readiness, problems, spread decisions, operational export, migration 0020, backup version 11 | In review |
+| 21B   | Research data integrity: edition structures, coverage per visit, findings and decisions, export block, migration 0021, backup version 12 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -2201,7 +2225,7 @@ that 0016 was run on the Supabase project. On 26 December 2026 they reported
 that the three functions were deployed; the acceptance results were not reported, and
 no address was reported as tried on a live account. A build of Phase 18D loads the study without 0016; an older
 build cannot read the file registry once a file of a new kind is stored. The current
-`rls-tests.sql` assumes all twenty migrations. Phase 18E was built on the Phase 18D branch,
+`rls-tests.sql` assumes all twenty-one migrations. Phase 18E was built on the Phase 18D branch,
 and added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
 checklist `docs/acceptance-phase18e.md`), which the project owner reported on 25 December 2026 as run
 on the Supabase project. On the project owner's instruction both phases were merged into `main` and
@@ -2233,6 +2257,10 @@ Phase 21A added migration 0020 (`docs/phase-21a-deployment.md`; acceptance check
 the verification query and of `rls-tests.sql` on the project were not reported, and the acceptance checklist has not been
 reported as completed. A build of Phase 21A loads the study without 0020 and then offers no spread decision
 or operational export; an older build keeps working after it.
+
+Phase 21B added migration 0021 (`docs/phase-21b-deployment.md`; acceptance checklist `docs/acceptance-phase21b.md`), not
+reported as run. It is on a development branch and was not merged. A build of Phase 21B loads the study without 0021 and then
+offers no structure or decision; an older build keeps working after it.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -2421,6 +2449,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
   `docs/data-model.md`, open question 47).
 - Research data coverage (Phase 21A): who documents presentation and from what source, the reason codes, and whether a child with
   partial coverage is analysed (see `docs/data-model.md`, open question 48).
+- Research data integrity (Phase 21B): fixations across a visit boundary, cover and endpaper sections in the ratio, who decides
+  that a visit was fully measured, and which findings stop an export (see `docs/data-model.md`, open question 49).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).

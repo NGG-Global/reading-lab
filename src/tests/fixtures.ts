@@ -188,6 +188,8 @@ export function datasetOf(parts: Partial<StudyDataset> = {}): StudyDataset {
     referenceImages: [],
     spreadSegments: [],
     spreadDecisions: [],
+    editionStructures: [],
+    integrityDecisions: [],
     analysisRuns: [],
     analysisSourceFiles: [],
     analysisLabelAssignments: [],

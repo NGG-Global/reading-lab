@@ -59,7 +59,9 @@ export type RpcEntity =
   | 'analysis_session_choice'
   | 'analysis_export'
   | 'aoi_set'
-  | 'spread_decision';
+  | 'spread_decision'
+  | 'edition_structure'
+  | 'integrity_decision';
 
 /** פעולה אחת כפי שהיא נשלחת לפונקציה במסד. */
 export interface RpcOperation {
@@ -100,6 +102,8 @@ export interface RpcChangeSet {
     analysisExports: string[];
     aoiSets: string[];
     spreadDecisions: string[];
+    editionStructures: string[];
+    integrityDecisions: string[];
   };
 }
 
@@ -460,6 +464,8 @@ export function buildRpcChangeSet(
     analysisExports: [],
     aoiSets: [],
     spreadDecisions: [],
+    editionStructures: [],
+    integrityDecisions: [],
   };
 
   const rpcOperations = operations.map((operation): RpcOperation => {
@@ -604,6 +610,50 @@ export function buildRpcChangeSet(
             sequence_position: record.sequence,
             revision: record.revision,
             decision: record.decision,
+            reason_code: record.reason,
+            decided_by_member_id: decider,
+          },
+        };
+      }
+      case 'editionStructure': {
+        // נוצר בלבד, בידי מנהל/ת מחקר: המסד בודק את התפקיד ואת כל הכללים.
+        const { record } = operation;
+        const decider = researcher(record.decidedBy);
+        if (decider === null) throw new WriteError('unknown_reference', null, 'A structure without a member');
+        affected.editionStructures.push(target.id);
+        return {
+          entity: 'edition_structure',
+          ...target,
+          values: {
+            edition_id: ref(record.editionId),
+            revision: record.revision,
+            entries: record.entries.map((entry) => ({
+              sequence: entry.sequence,
+              role: entry.role,
+              research_number: entry.researchNumber,
+              is_expected: entry.isExpected,
+            })),
+            decided_by_member_id: decider,
+          },
+        };
+      }
+      case 'integrityDecision': {
+        const { record } = operation;
+        const decider = researcher(record.decidedBy);
+        if (decider === null) throw new WriteError('unknown_reference', null, 'A decision without a member');
+        affected.integrityDecisions.push(target.id);
+        return {
+          entity: 'integrity_decision',
+          ...target,
+          values: {
+            finding_type: record.findingType,
+            subject_sha256: record.subjectSha256,
+            evidence_sha256: record.evidenceSha256,
+            condition_id: record.conditionId === null ? null : ref(record.conditionId),
+            recording_id: record.recordingId === null ? null : ref(record.recordingId),
+            run_id: record.runId === null ? null : ref(record.runId),
+            revision: record.revision,
+            resolution: record.resolution,
             reason_code: record.reason,
             decided_by_member_id: decider,
           },
