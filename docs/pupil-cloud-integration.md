@@ -314,6 +314,13 @@ Pupil Cloud ──GET──► Edge Function ──bounded stream──► brows
 - **History** (`research_acquisitions`, migration 0016): one row per pull with codes, counts
   and the archive hash. No enrichment name, address or content.
 
+### Centralised collection (Phase 22A)
+
+The "ניהול העשרות" page (`#/enrichments`) collects many enrichments in one batch. It uses the same function
+(`pupil-enrichment-import`), one archive per request, two at a time. The browser does the work and the database keeps
+the state, so an open signed-in tab is required and a closed one loses no finished item. Since 22A the function exports
+only an enrichment that the verified project lists. See `phase-22a-enrichment-collection.md`.
+
 ## 7b. Private copies of scene videos (Phase 18F)
 
 Separate from the acquisition above: one recording per action, copied from server to private

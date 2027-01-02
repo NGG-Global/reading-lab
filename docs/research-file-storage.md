@@ -183,6 +183,13 @@ person's name must not be stored.
 
 A build older than 18D cannot read the registry once a file of a new kind is stored.
 
+### Centralised collection (Phase 22A)
+
+A collected export is stored by the same rules: mapped fixations, AOI files, sections and the reference image, each
+content once. The archive and `gaze.csv` are not stored, although they pass through the download. Every changed
+export stores another full version of its fixations; nothing is removed. Estimates: `phase-22a-enrichment-collection.md`,
+section 7.
+
 ## Scene videos (Phase 18F)
 
 Private copies of scene videos have a bucket, table, switch and function of their own, and are

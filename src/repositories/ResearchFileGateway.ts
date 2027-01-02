@@ -1,7 +1,12 @@
 import type {
   BookPackage,
   BookPackagePart,
+  EnrichmentBatch,
+  EnrichmentBatchItem,
+  EnrichmentItemPatch,
   NewBookPackage,
+  NewEnrichmentBatch,
+  NewEnrichmentReferenceApproval,
   NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
@@ -61,6 +66,14 @@ export interface ResearchFileGateway {
     enrichment: ResearchEnrichment,
     patch: { fileSha256s?: readonly string[]; archived?: boolean },
   ): Promise<void>;
+  /** פותח אצוות איסוף עם כל הפריטים שלה, בפעולה אחת. העשרה שכבר באיסוף – `duplicate`. בלי מיגרציה 0022 – `not_ready`. */
+  createBatch(input: NewEnrichmentBatch): Promise<string>;
+  /** מבטל אצווה. הפריטים הפתוחים נסגרים; מה שיובא נשאר. */
+  cancelBatch(batch: EnrichmentBatch): Promise<void>;
+  /** תופס פריט, מחדש תפיסה או מדווח תוצאה. פריט שחבר/ה אחר/ת עובד/ת עליו – `conflict`. */
+  updateBatchItem(item: Pick<EnrichmentBatchItem, 'id' | 'version'>, patch: EnrichmentItemPatch): Promise<void>;
+  /** רושם אישור של תמונת ייחוס, או ביטול שלו, כגרסה הבאה. */
+  approveReference(input: NewEnrichmentReferenceApproval): Promise<void>;
   /** רושם חבילת ספר עם המניפסט של כל חלקיה, בפעולה אחת. בלי מיגרציה 0019 – `not_ready`. */
   reservePackage(input: NewBookPackage): Promise<string>;
   uploadPart(part: Pick<BookPackagePart, 'id'>, bytes: Uint8Array, options?: TransferOptions): Promise<void>;

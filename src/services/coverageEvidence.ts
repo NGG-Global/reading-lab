@@ -196,7 +196,7 @@ export function collectStoredEnrichments(dataset: StudyDataset, snapshot: Resear
         enrichment,
         recordingIds: recordingIdsOfEnrichment(snapshot, enrichment),
         imageId: 'choice' in reference ? reference.choice.imageId : null,
-        isReferenceConfirmed: reference.status === 'confirmed',
+        isReferenceConfirmed: reference.status === 'confirmed' || reference.status === 'approved',
       };
     });
 }

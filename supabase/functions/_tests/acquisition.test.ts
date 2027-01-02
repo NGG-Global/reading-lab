@@ -158,7 +158,7 @@ describe.each(EVERY)('%s: access', (_name, handler, body) => {
   beforeEach(() => {
     answers.set(exportUrl, () => zipResponse());
     answers.set(enrichmentUrl, () => zipResponse());
-    answers.set(listUrl, () => pupilEnvelope([]));
+    answers.set(listUrl, () => pupilEnvelope([{ id: ENRICHMENT_ID }]));
   });
 
   it.each([
@@ -417,7 +417,7 @@ describe('pupil-enrichment-import', () => {
   it('lists identifiers, names and the reported values, and nothing else', async () => {
     answers.set(listUrl, () =>
       pupilEnvelope([
-        { id: ENRICHMENT_ID.toUpperCase(), name: '  ספר\u0000 א \n', kind: 'reference-image-mapper', status: 'SUCCESS', owner: 'a named person' },
+        { id: ENRICHMENT_ID.toUpperCase(), name: '  ספר\u0000 א \n', kind: 'reference-image-mapper', status: 'SUCCESS', owner: 'a named person', created_at: '2026-12-30T08:00:00.123Z', updated_at: 'a named person' },
         { id: '88888888-8888-4888-8888-888888888802', status: { nested: 'a named person' }, type: 'x'.repeat(60) },
       ]),
     );
@@ -425,8 +425,8 @@ describe('pupil-enrichment-import', () => {
     expect(JSON.stringify(body)).not.toContain('named person');
     expect(body).toMatchObject({ state: 'ok', total: 2 });
     expect(body.enrichments).toEqual([
-      { enrichmentId: ENRICHMENT_ID, name: 'ספר א', reportedType: 'reference-image-mapper', reportedStatus: 'SUCCESS' },
-      { enrichmentId: '88888888-8888-4888-8888-888888888802', name: null, reportedType: null, reportedStatus: null },
+      { enrichmentId: ENRICHMENT_ID, name: 'ספר א', reportedType: 'reference-image-mapper', reportedStatus: 'SUCCESS', reportedCreatedAt: '2026-12-30T08:00:00.123Z', reportedUpdatedAt: null },
+      { enrichmentId: '88888888-8888-4888-8888-888888888802', name: null, reportedType: null, reportedStatus: null, reportedCreatedAt: null, reportedUpdatedAt: null },
     ]);
   });
 
@@ -446,6 +446,7 @@ describe('pupil-enrichment-import', () => {
   });
 
   it('asks for an export of the configured project only, while the category is open', async () => {
+    answers.set(listUrl, () => pupilEnvelope([{ id: ENRICHMENT_ID.toUpperCase() }]));
     answers.set(enrichmentUrl, () => zipResponse());
     const response = await call(handleEnrichmentImport, exportBody, { env: EXPERIMENTAL });
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(archive));
@@ -456,7 +457,28 @@ describe('pupil-enrichment-import', () => {
   });
 
   it('reports a missing permission for the export', async () => {
+    answers.set(listUrl, () => pupilEnvelope([{ id: ENRICHMENT_ID }]));
     answers.set(enrichmentUrl, () => pupilError(403));
     expect(await read(await call(handleEnrichmentImport, exportBody, { env: EXPERIMENTAL }))).toMatchObject({ reason: 'access_denied' });
+  });
+
+  it('exports no enrichment that the project does not list, and none while the list is unread', async () => {
+    const asked = () => upstream.pupilRequests.some((request) => request.url.endsWith('/export'));
+    answers.set(enrichmentUrl, () => zipResponse());
+    answers.set(listUrl, () => pupilEnvelope([{ id: '88888888-8888-4888-8888-888888888802' }]));
+    const refused = await call(handleEnrichmentImport, exportBody, { env: EXPERIMENTAL });
+    expect(refused.status).toBe(403);
+    expect(await read(refused)).toMatchObject({ state: 'refused', reason: 'enrichment_not_in_project', enrichments: null });
+    answers.set(listUrl, () => pupilError(429, { 'retry-after': '30' }));
+    expect(await read(await call(handleEnrichmentImport, exportBody, { env: EXPERIMENTAL }))).toMatchObject({ reason: 'rate_limited', retryAfterSeconds: 30 });
+    expect(asked()).toBe(false);
+  });
+
+  it('lists up to 1,000 enrichments and says how many there are', async () => {
+    const id = (index: number) => `88888888-8888-4888-8888-${String(index).padStart(12, '0')}`;
+    answers.set(listUrl, () => pupilEnvelope(Array.from({ length: 1100 }, (_entry, index) => ({ id: id(index) }))));
+    const body = await read(await call(handleEnrichmentImport, listBody, { env: EXPERIMENTAL }));
+    expect(body.enrichments).toHaveLength(1000);
+    expect(body.total).toBe(1100);
   });
 });

@@ -970,6 +970,7 @@ export const ACQUISITION_REASONS = [
   'storage_not_ready',
   'study_data_unavailable',
   'experimental_disabled',
+  'enrichment_not_in_project',
   'export_not_ready',
   'address_not_found',
   'access_denied',

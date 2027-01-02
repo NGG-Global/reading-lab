@@ -349,6 +349,13 @@ a block of the analysis files that an open material conflict concerns. Migration
 local PostgreSQL only and **never tried on the live project**. Read `docs/phase-21b-data-integrity.md` and
 `docs/phase-21b-deployment.md` before changing it.
 
+Phase 22A adds **centralised enrichment collection** ("ניהול העשרות", `#/enrichments`): one list of the enrichments of the
+verified project, persistent and resumable batch imports, decisions on changed or uncertain exports and one-time approval
+of reference images. Migration 0022 (`enrichment_batches`, `enrichment_batch_items`, `enrichment_reference_approvals`) and an
+updated `pupil-enrichment-import`; no secret, switch or backup version. It was built on synthetic data, mocks and a local
+PostgreSQL only and **never tried on a live account or project**. Read `docs/phase-22a-enrichment-collection.md` and
+`docs/phase-22a-deployment.md` before changing it.
+
 The purpose of the application is to prepare clean, traceable, research-ready
 datasets for statistical analysis in JASP. The planned hypotheses, variables
 and exports are specified in `docs/research-analysis-specification.md`; read it
@@ -463,6 +470,8 @@ src/
                     in memory only (Phase 21A).
     dataIntegrity/  Integrity page (Phase 21B): summary, filters, findings, resolution dialog, history.
     IntegrityProvider.tsx  Filters and grouping of the integrity page, in memory only (Phase 21B).
+    enrichments/    Enrichment page (Phase 22A): collection, batch summary, list, review queue, reference approval.
+    EnrichmentCollectionProvider.tsx  Cloud list and the batch this browser is working on (Phase 22A).
     integrations/   Pupil Cloud card, counters and the onboarding wizard
                     (SyncPreviewDialog with participant, session and summary steps),
                     and the data diagnostic (`DataDiagnosticsCard`, Phase 18A).
@@ -525,6 +534,8 @@ docs/             Project documentation (`data-model.md`, `database-schema.md`,
                   `acceptance-phase21a.md`,
                   `phase-21b-data-integrity.md`, `phase-21b-deployment.md`,
                   `acceptance-phase21b.md`,
+                  `phase-22a-enrichment-collection.md`, `phase-22a-deployment.md`,
+                  `acceptance-phase22a.md`,
                   `phase-10b2-remote-playback.md`,
                   `phase-15-playback-report.md`,
                   `pupil-cloud-export-formats.md`,
@@ -897,6 +908,15 @@ The rules below are binding.
   nothing: a measurement leaves the calculation only through the existing approval mechanism. An open blocking finding stops
   the files it concerns and never H3. A decision is append-only and lapses when its evidence changes. Add no threshold or
   exclusion rule, and never show an unchecked figure as 0. The server does not enforce the block.
+- **Enrichment collection (Phase 22A)** (`models/enrichmentCollection.ts`, `services/enrichmentCollector.ts`,
+  `exportStore.ts`, `enrichmentReferences.ts`, `enrichmentWorkspace.ts`). The database keeps the state and the browser does the
+  work: bounded steps, a ten-minute lease, two downloads at a time, and never a claim of background processing. An
+  enrichment belongs to many children: associate only through the recording identifiers inside the export, and refuse it
+  whole for one unknown recording. Changed content never replaces an export that approved sections rely on without an
+  explicit decision, and a decision applies only to the content it was made on. A reference approval is bound to the SHA-256
+  of the export image; a name or dimensions never approve. It approves no section and verifies no coordinates. An unknown
+  processing state is neither ready nor failed, and a field the API did not return is unavailable, never empty. Raise
+  `PUPIL_EXPORT_PARSER_VERSION` when the reading rule changes.
 - **Quality flags are findings, not decisions.** A flag never changes the
   quality review status and never excludes a recording from the research.
 - **A missing expected recording is not a recording.** A presented condition of
@@ -1459,7 +1479,7 @@ API sources: `docs/pupil-cloud-api.md`; deployment (Hebrew):
 ### Routing
 
 Hash-based routes: `#/`, `#/participants`, `#/recordings`, `#/stimuli`,
-`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/eye-tracking`, `#/coverage`, `#/integrity`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
+`#/tasks`, `#/files`, `#/import-export`, `#/analysis`, `#/eye-tracking`, `#/coverage`, `#/integrity`, `#/enrichments`, `#/integrations`, `#/settings`. The dashboard metrics and the "דורש טיפול" list open the
 participants table with a filter preset (`DASHBOARD_FILTER_PRESETS`,
 `ATTENTION_FILTER_PRESETS`) that is set in `ParticipantFiltersProvider` before
 navigating; nothing is passed in the URL or in router state. Participant details
@@ -2048,6 +2068,11 @@ or analysis exports.
   blocked files, decisions and their evidence in `dataIntegrity.test.ts`; the page, roles, history, the controlled export with
   H3 only, the visit form and the structure dialog with a concurrent administrator in `integrityPage.test.tsx`; migration 0021
   in `rls-tests.sql` (2500–2554).
+- Enrichment collection (Phase 22A): the engine (provenance, duplicates, retries, rate limits, another project, interruption,
+  two members, cancellation, changed content) in `enrichmentCollector.test.ts` on `collectionHarness.ts`; 200 children in four
+  editions, the list and one-time approvals in `enrichmentWorkspace.test.ts`; the page, a reload, decisions and roles in
+  `enrichmentsPage.test.tsx`; the recorded requests in `supabaseResearchFiles.test.ts`; migration 0022 in `rls-tests.sql`
+  (2600–2657).
 - Boot animation: the timeline (the supplied timing, under 5 s, reduced
   motion), every animated part present, fade-out and removal, skipping by a
   key or a tap, the time limit when the browser never reports the end, an
@@ -2125,6 +2150,7 @@ branch for review. Nothing is merged automatically.
 | 20A   | Experimental mapping of gaze to the book images without an enrichment, display and comparison only (no migration) | In review |
 | 21A   | Research data coverage: matrix, enrichment list, readiness, problems, spread decisions, operational export, migration 0020, backup version 11 | In review |
 | 21B   | Research data integrity: edition structures, coverage per visit, findings and decisions, export block, migration 0021, backup version 12 | In review |
+| 22A   | Centralised enrichment collection: batches, review queue, one-time reference approvals, migration 0022 | In review |
 
 Phase 6 produced reviewed SQL only; it was verified on a local PostgreSQL and
 must still be verified on the Supabase project (see `docs/supabase-setup.md`).
@@ -2225,7 +2251,7 @@ that 0016 was run on the Supabase project. On 26 December 2026 they reported
 that the three functions were deployed; the acceptance results were not reported, and
 no address was reported as tried on a live account. A build of Phase 18D loads the study without 0016; an older
 build cannot read the file registry once a file of a new kind is stored. The current
-`rls-tests.sql` assumes all twenty-one migrations. Phase 18E was built on the Phase 18D branch,
+`rls-tests.sql` assumes all twenty-two migrations. Phase 18E was built on the Phase 18D branch,
 and added migration 0017 (`docs/phase-18e-deployment.md`; acceptance
 checklist `docs/acceptance-phase18e.md`), which the project owner reported on 25 December 2026 as run
 on the Supabase project. On the project owner's instruction both phases were merged into `main` and
@@ -2261,6 +2287,11 @@ or operational export; an older build keeps working after it.
 Phase 21B added migration 0021 (`docs/phase-21b-deployment.md`; acceptance checklist `docs/acceptance-phase21b.md`), not
 reported as run. It is on a development branch and was not merged. A build of Phase 21B loads the study without 0021 and then
 offers no structure or decision; an older build keeps working after it.
+
+Phase 22A was built on the Phase 21B branch and added migration 0022 and an updated `pupil-enrichment-import`
+(`docs/phase-22a-deployment.md`; acceptance checklist `docs/acceptance-phase22a.md`); neither was reported as run or deployed, and
+it was not merged. 0021 runs before 0022, and the site is published before the function: an older build refuses a
+list of more than 200 enrichments. A build of Phase 22A loads the study without 0022 and then offers the manual import only.
 
 **Review status (19 December 2026, updated).** Earlier the same day this file
 recorded that the security and ethics review had not been confirmed. The
@@ -2451,6 +2482,8 @@ These were decided provisionally in Phase 1 and should be confirmed:
   partial coverage is analysed (see `docs/data-model.md`, open question 48).
 - Research data integrity (Phase 21B): fixations across a visit boundary, cover and endpaper sections in the ratio, who decides
   that a visit was fully measured, and which findings stop an export (see `docs/data-model.md`, open question 49).
+- Enrichment collection (Phase 22A): permission for the addresses, real processing states, when to collect, and who approves a
+  reference image (see `docs/data-model.md`, open question 50).
 - Data pipeline (Phase 18A): the agreement threshold, and whether fixation data may be downloaded through the
   server once Pupil Labs confirms the export address (see
   `docs/data-model.md`, open question 39).

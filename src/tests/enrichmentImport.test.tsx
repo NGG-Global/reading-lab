@@ -111,7 +111,7 @@ describe('importing from Pupil Cloud', () => {
     // הראשונה נכשלת בתקלה שלה בלבד, ולכן התור ממשיך לשנייה.
     cloud.failures.push('upstream_timeout');
     const view = await openAs('researcher', memory, cloud, fixture.dataset, '/coverage');
-    await view.user.click(await screen.findByRole('tab', { name: 'ניהול העשרות' }));
+    await view.user.click(await screen.findByRole('tab', { name: 'ייצואים וחוסרים' }));
     await view.user.click(await within(await screen.findByRole('region', { name: 'ייבוא העשרות' })).findByRole('button', { name: 'הצגת ההעשרות בפרויקט' }));
     expect(await within(card()).findByText(/לפי השם: .*עברית, כפולה 1 \(לפי המקום, טרם הוגדר מספור מחקרי\) \(הצעה בלבד\)/)).toBeInTheDocument();
     await view.user.click(within(card()).getByRole('button', { name: 'סימון מה שלא יובא' }));

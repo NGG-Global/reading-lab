@@ -1,7 +1,13 @@
 import type {
   BookPackage,
   BookPackagePart,
+  EnrichmentBatch,
+  EnrichmentBatchItem,
+  EnrichmentCollectionRecords,
+  EnrichmentItemPatch,
   NewBookPackage,
+  NewEnrichmentBatch,
+  NewEnrichmentReferenceApproval,
   NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
@@ -32,6 +38,8 @@ export class ResearchFileMemory {
   acquisitions: ResearchAcquisition[] | null = [];
   /** `null` – כמו מסד שמיגרציה 0019 לא הורצה בו. */
   packages: BookPackage[] | null = [];
+  /** `null` – כמו מסד שמיגרציה 0022 לא הורצה בו. */
+  collection: EnrichmentCollectionRecords | null = { batches: [], items: [], approvals: [] };
   readonly partObjects = new Map<string, Uint8Array>();
   readonly objects = new Map<string, Uint8Array>();
   private counter = 0;
@@ -84,6 +92,7 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
       enrichments: raw ? structuredClone(this.memory.enrichments) : [],
       acquisitions: raw ? structuredClone(this.memory.acquisitions) : [],
       packages: raw ? structuredClone(this.memory.packages) : [],
+      collection: raw ? this.loadCollection() : { batches: [], items: [], approvals: [] },
     }));
   }
 
@@ -251,6 +260,194 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
     });
   }
 
+  /** כללי המסד של מיגרציה 0022 (`private.guard_enrichment_batch_item`), בזיכרון. */
+  createBatch(input: NewEnrichmentBatch): Promise<string> {
+    return this.run(() => {
+      this.assertWriter();
+      const collection = this.collection();
+      if (!this.memory.enabled.enrichments) throw new ResearchFileError('forbidden');
+      const ids = new Set(input.enrichmentIds);
+      if (ids.size === 0 || ids.size > 1000) throw new ResearchFileError('invalid');
+      if (ids.size !== input.enrichmentIds.length || collection.items.some((item) => isOpenItem(item) && ids.has(item.pupilEnrichmentId))) {
+        throw new ResearchFileError('duplicate');
+      }
+      const id = this.memory.nextId('EB');
+      const now = this.now();
+      collection.batches.push({
+        id,
+        discoveredCount: input.discoveredCount,
+        startedBy: this.actor().memberCode,
+        startedAt: now,
+        cancelledBy: null,
+        cancelledAt: null,
+        version: 1,
+      });
+      for (const pupilEnrichmentId of ids) {
+        collection.items.push({
+          id: this.memory.nextId('EI'),
+          batchId: id,
+          pupilEnrichmentId,
+          status: 'queued',
+          attemptCount: 0,
+          nextAttemptAt: null,
+          claimedBy: null,
+          isClaimedByMe: false,
+          claimedUntil: null,
+          archiveSha256: null,
+          archiveBytes: null,
+          groupSha256: null,
+          enrichmentId: null,
+          candidateEnrichmentId: null,
+          result: null,
+          reasonCode: null,
+          recordingCount: null,
+          unmatchedCount: null,
+          parserVersion: null,
+          decision: null,
+          decidedBy: null,
+          completedAt: null,
+          updatedAt: now,
+          version: 1,
+        });
+      }
+      return id;
+    });
+  }
+
+  cancelBatch(batch: EnrichmentBatch): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      const collection = this.collection();
+      const stored = collection.batches.find((entry) => entry.id === batch.id);
+      if (stored === undefined) throw new ResearchFileError('failed');
+      if (stored.version !== batch.version) throw new ResearchFileError('conflict');
+      if (stored.cancelledAt !== null) throw new ResearchFileError('forbidden');
+      const now = this.now();
+      Object.assign(stored, { cancelledAt: now, cancelledBy: this.actor().memberCode, version: stored.version + 1 });
+      collection.items = collection.items.map((item) =>
+        item.batchId === stored.id && isOpenItem(item)
+          ? { ...item, status: 'cancelled', claimedUntil: null, nextAttemptAt: null, decision: null, decidedBy: null, completedAt: now, updatedAt: now, version: item.version + 1 }
+          : item,
+      );
+    });
+  }
+
+  updateBatchItem(item: Pick<EnrichmentBatchItem, 'id' | 'version'>, patch: EnrichmentItemPatch): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      const collection = this.collection();
+      const old = collection.items.find((entry) => entry.id === item.id);
+      if (old === undefined) throw new ResearchFileError('failed');
+      if (old.version !== item.version) throw new ResearchFileError('conflict');
+      const me = this.actor().memberCode;
+      const now = this.now();
+      const isHolder = old.claimedBy === me;
+      const isLive = old.claimedUntil !== null && old.claimedUntil > now;
+      const allowed: Record<EnrichmentBatchItem['status'], readonly EnrichmentBatchItem['status'][]> = {
+        queued: ['running'],
+        running: ['queued', 'running', 'imported', 'needs_review', 'failed'],
+        failed: ['queued'],
+        needs_review: ['queued', 'cancelled'],
+        imported: [],
+        cancelled: [],
+      };
+      if (!allowed[old.status].includes(patch.status)) throw new ResearchFileError('forbidden');
+      if (collection.batches.find((batch) => batch.id === old.batchId)?.cancelledAt !== null) throw new ResearchFileError('forbidden');
+      if (old.status === 'running' && !isHolder && (patch.status !== 'running' || isLive)) throw new ResearchFileError('conflict');
+      if (old.status === 'queued' && old.nextAttemptAt !== null && old.nextAttemptAt > now) throw new ResearchFileError('conflict');
+      const next: EnrichmentBatchItem = {
+        ...old,
+        status: patch.status,
+        claimedUntil: null,
+        nextAttemptAt: null,
+        completedAt: null,
+        enrichmentId: null,
+        result: null,
+        reasonCode: patch.reasonCode ?? null,
+        archiveSha256: patch.archiveSha256 ?? old.archiveSha256,
+        archiveBytes: patch.archiveBytes ?? old.archiveBytes,
+        recordingCount: patch.recordingCount ?? old.recordingCount,
+        unmatchedCount: patch.unmatchedCount ?? old.unmatchedCount,
+        parserVersion: patch.parserVersion ?? old.parserVersion,
+        updatedAt: now,
+        version: old.version + 1,
+      };
+      if (patch.status === 'running') {
+        if (old.status === 'queued' || !isHolder || !isLive) next.attemptCount = old.attemptCount + 1;
+        next.claimedBy = me;
+        next.claimedUntil = after(now, 600);
+        next.reasonCode = null;
+      } else if (patch.status === 'queued') {
+        if (old.status === 'running') {
+          next.nextAttemptAt = after(now, patch.retryAfterSeconds ?? 0);
+        } else {
+          if (collection.items.some((entry) => entry.id !== old.id && isOpenItem(entry) && entry.pupilEnrichmentId === old.pupilEnrichmentId)) {
+            throw new ResearchFileError('duplicate');
+          }
+          next.attemptCount = 0;
+          next.decision = patch.decision ?? null;
+          next.decidedBy = patch.decision === undefined ? null : me;
+          if (patch.decision !== undefined && !['changed_revision', 'possible_revision'].includes(old.reasonCode ?? '')) {
+            throw new ResearchFileError('invalid');
+          }
+        }
+      } else {
+        next.completedAt = now;
+        next.groupSha256 = patch.groupSha256 ?? old.groupSha256;
+        next.candidateEnrichmentId = patch.candidateEnrichmentId ?? null;
+        if (patch.status === 'imported') {
+          const stored = this.memory.enrichments.find((entry) => entry.id === patch.enrichmentId);
+          if (stored?.archivedAt !== null || stored.groupSha256 !== next.groupSha256 || patch.result === undefined) {
+            throw new ResearchFileError('invalid');
+          }
+          next.enrichmentId = stored.id;
+          next.result = patch.result;
+        } else {
+          if (patch.reasonCode === undefined && patch.status !== 'cancelled') throw new ResearchFileError('invalid');
+          next.decision = null;
+          next.decidedBy = null;
+        }
+      }
+      collection.items = collection.items.map((entry) => (entry.id === old.id ? next : entry));
+    });
+  }
+
+  approveReference(input: NewEnrichmentReferenceApproval): Promise<void> {
+    return this.run(() => {
+      this.assertWriter();
+      const { approvals } = this.collection();
+      const [last] = approvals
+        .filter((entry) => entry.exportImageSha256 === input.exportImageSha256)
+        .sort((a, b) => b.revision - a.revision);
+      if (input.revision !== (last?.revision ?? 0) + 1) throw new ResearchFileError('duplicate');
+      const image = this.memory.files.find(
+        (file) => file.kind === 'export_reference_image' && file.sha256 === input.exportImageSha256 && file.uploadStatus === 'stored',
+      );
+      if (image?.widthPx !== input.widthPx || image.heightPx !== input.heightPx) throw new ResearchFileError('invalid');
+      if (input.referenceImageId === null && (last?.referenceImageId ?? null) === null) throw new ResearchFileError('invalid');
+      approvals.push({
+        ...input,
+        id: this.memory.nextId('ER'),
+        // כאן אין גישה לספרייה. במסד הגיבוב של תמונת הספרייה והבסיס נקבעים מהרשומה שלה.
+        libraryImageSha256: null,
+        basis: input.referenceImageId === null ? null : 'visual',
+        decidedBy: this.actor().memberCode,
+        decidedAt: this.now(),
+      });
+    });
+  }
+
+  private loadCollection(): EnrichmentCollectionRecords | null {
+    const copy = structuredClone(this.memory.collection);
+    for (const item of copy?.items ?? []) item.isClaimedByMe = item.claimedBy === (this.actor().memberCode ?? '');
+    return copy;
+  }
+
+  private collection(): EnrichmentCollectionRecords {
+    if (this.memory.collection === null) throw new ResearchFileError('not_ready');
+    return this.memory.collection;
+  }
+
   reservePackage(input: NewBookPackage): Promise<string> {
     return this.run(() => {
       this.assertWriter();
@@ -411,6 +608,14 @@ export class InMemoryResearchFileGateway implements ResearchFileGateway {
 
 function isActive(file: ResearchFile): boolean {
   return file.archivedAt === null && file.validation !== 'invalid' && (file.uploadStatus === 'reserved' || file.uploadStatus === 'stored');
+}
+
+function isOpenItem(item: EnrichmentBatchItem): boolean {
+  return item.status === 'queued' || item.status === 'running';
+}
+
+function after(now: string, seconds: number): string {
+  return new Date(Date.parse(now) + seconds * 1000).toISOString();
 }
 
 /** מאגר ההדגמה: כל הקטגוריות מופעלות, בזיכרון הדפדפן בלבד. */

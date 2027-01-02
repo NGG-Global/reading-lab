@@ -35,8 +35,10 @@ export const MAX_PUPIL_CSV_BYTES = 32 * 1024 * 1024;
 export const MAX_PUPIL_ROWS = 200_000;
 /** גודל מרבי של תמונת הייחוס שבייצוא. התמונה מגובבת ואינה נשמרת. */
 export const MAX_REFERENCE_IMAGE_BYTES = 50 * 1024 * 1024;
-/** מספר תיקיות ההעשרה המרבי בזיכרון. */
-export const MAX_PUPIL_GROUPS = 40;
+/** גרסת הקריאה של הייצוא, נרשמת עם כל איסוף. מועלית כשמשתנה מה שנקרא או נשמר מהקבצים. */
+export const PUPIL_EXPORT_PARSER_VERSION = 'pupil-export-1';
+/** מספר תיקיות ההעשרה המרבי בזיכרון: ארבע מהדורות עם העשרה לכל כפולה (שלב 22A). */
+export const MAX_PUPIL_GROUPS = 120;
 /** מספר הקבצים המרבי בבחירה אחת (תיקייה או קבצים). */
 export const MAX_PUPIL_ENTRIES = 1000;
 /** ההפרש המרבי בין המשך לבין סוף פחות התחלה, בננושניות (1 ms). זמני (שאלה פתוחה). */

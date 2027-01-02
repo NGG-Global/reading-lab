@@ -58,6 +58,9 @@ export interface CloudEnrichment {
   name: string | null;
   reportedType: string | null;
   reportedStatus: string | null;
+  /** `null` – השדה לא דווח, או שהפונקציה המותקנת קודמת לשלב 22A. */
+  reportedCreatedAt: string | null;
+  reportedUpdatedAt: string | null;
 }
 
 export interface CloudEnrichmentList {

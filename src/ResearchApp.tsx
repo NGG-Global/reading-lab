@@ -9,6 +9,7 @@ import { FileCenterFiltersProvider } from './components/FileCenterFiltersProvide
 import { IntegrityProvider } from './components/IntegrityProvider';
 import { ParticipantFiltersProvider } from './components/ParticipantFiltersProvider';
 import { RecordingFiltersProvider } from './components/RecordingFiltersProvider';
+import { EnrichmentCollectionProvider } from './components/EnrichmentCollectionProvider';
 import { EyeTrackingProvider } from './components/EyeTrackingProvider';
 import { GazeImportProvider } from './components/GazeImportProvider';
 import { ReferenceImageStoreProvider } from './components/ReferenceImageStoreProvider';
@@ -52,6 +53,9 @@ const CoveragePage = lazy(() =>
 const IntegrityPage = lazy(() =>
   import('./pages/IntegrityPage').then((module) => ({ default: module.IntegrityPage })),
 );
+const EnrichmentsPage = lazy(() =>
+  import('./pages/EnrichmentsPage').then((module) => ({ default: module.EnrichmentsPage })),
+);
 const FilesPage = lazy(() => import('./pages/FilesPage').then((module) => ({ default: module.FilesPage })));
 const IntegrationsPage = lazy(() =>
   import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })),
@@ -87,6 +91,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles, 
             <SceneVideosProvider gateway={sceneVideos}>
             <RecordingViewsProvider gateway={sceneVideos}>
               <DataAcquisitionProvider>
+              <EnrichmentCollectionProvider>
               <BookUploadsProvider>
               <FileCenterFiltersProvider>
               <ReferenceImageStoreProvider>
@@ -149,6 +154,14 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles, 
                         }
                       />
                       <Route
+                        path="enrichments"
+                        element={
+                          <Suspense fallback={<PageFallback />}>
+                            <EnrichmentsPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
                         path="files"
                         element={
                           <Suspense fallback={<PageFallback />}>
@@ -184,6 +197,7 @@ export function ResearchApp({ repository, workspace, pupilCloud, researchFiles, 
               </ReferenceImageStoreProvider>
               </FileCenterFiltersProvider>
               </BookUploadsProvider>
+              </EnrichmentCollectionProvider>
               </DataAcquisitionProvider>
             </RecordingViewsProvider>
             </SceneVideosProvider>

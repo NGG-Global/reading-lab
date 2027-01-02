@@ -1,4 +1,5 @@
 export type * from './acquisition';
+export type * from './enrichmentCollection';
 export type * from './analysis';
 export type * from './analysisRun';
 export type * from './aoi';

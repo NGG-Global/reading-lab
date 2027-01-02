@@ -136,6 +136,7 @@ export type PupilServiceReason =
   | 'storage_disabled'
   | 'storage_not_ready'
   | 'experimental_disabled'
+  | 'enrichment_not_in_project'
   | 'export_not_ready'
   | 'address_not_found'
   | 'access_denied'

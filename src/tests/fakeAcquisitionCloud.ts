@@ -12,7 +12,7 @@ export class FakeAcquisitionCloud extends NotConfiguredPupilCloudGateway {
     acquisition: true,
   };
   readonly recordings = new Map<string, Uint8Array>();
-  readonly enrichments = new Map<string, { name: string; archive: Uint8Array }>();
+  readonly enrichments = new Map<string, { name: string; archive: Uint8Array; status?: string | null; updatedAt?: string }>();
   /** תקלות לפי סדר: ההורדה הבאה נכשלת בסיבה הראשונה. */
   readonly failures: PupilServiceReason[] = [];
   readonly downloads: string[] = [];
@@ -62,11 +62,13 @@ export class FakeAcquisitionCloud extends NotConfiguredPupilCloudGateway {
   override listEnrichments(): Promise<CloudEnrichmentList> {
     if (this.listFailure !== null) return Promise.reject(new PupilCloudError('unavailable', this.listFailure));
     return Promise.resolve({
-      enrichments: [...this.enrichments].map(([enrichmentId, { name }]) => ({
+      enrichments: [...this.enrichments].map(([enrichmentId, { name, status = 'SUCCESS', updatedAt = null }]) => ({
         enrichmentId,
         name,
         reportedType: 'reference-image-mapper',
-        reportedStatus: 'SUCCESS',
+        reportedStatus: status,
+        reportedCreatedAt: null,
+        reportedUpdatedAt: updatedAt,
       })),
       total: this.enrichments.size,
       checkedAt: '2026-12-23T10:00:00Z',

@@ -1,6 +1,11 @@
 import { createContext } from 'react';
 import type {
   BookPackage,
+  EnrichmentBatch,
+  EnrichmentBatchItem,
+  EnrichmentItemPatch,
+  NewEnrichmentBatch,
+  NewEnrichmentReferenceApproval,
   NewResearchAcquisition,
   NewResearchEnrichment,
   ResearchEnrichment,
@@ -11,6 +16,8 @@ import type {
   ResearchFileSnapshot,
 } from '../models';
 import type { BookUploadOptions, BookUploadOutcome, BookUploadRequest } from '../services/bookPackageStore';
+import type { StoreResult } from '../services/enrichmentCollector';
+import type { ReviewedExport } from '../services/enrichmentImport';
 import type { ReconcileOutcome, StoreFileRequest } from '../services/researchFileStore';
 
 /** `not_ready` – מיגרציה 0015 לא הורצה; שאר המערכת פועלת כרגיל. */
@@ -78,6 +85,15 @@ export interface ResearchFilesValue {
   recordAcquisition: (acquisition: NewResearchAcquisition) => Promise<void>;
   createEnrichment: (enrichment: NewResearchEnrichment) => Promise<void>;
   addEnrichmentFiles: (enrichmentId: string, fileSha256s: readonly string[]) => Promise<void>;
+  /** המרשם כפי שנקרא לאחרונה, למי שעובד ברצף ואינו ממתין לרינדור. */
+  current: () => ResearchFileSnapshot | null;
+  /** שומר ייצוא שנבדק, בתור של שאר ההעלאות, ורושם אותו אחרי שכל קבציו נשמרו. */
+  storeExport: (review: ReviewedExport, replaces: ResearchEnrichment | null, signal?: AbortSignal) => Promise<StoreResult>;
+  /** ארבע הפעולות של איסוף העשרות זורקות `ResearchFileError`, ואינן קוראות את המרשם מחדש. */
+  createBatch: (input: NewEnrichmentBatch) => Promise<string>;
+  cancelBatch: (batch: EnrichmentBatch) => Promise<void>;
+  updateBatchItem: (item: Pick<EnrichmentBatchItem, 'id' | 'version'>, patch: EnrichmentItemPatch) => Promise<void>;
+  approveReference: (input: NewEnrichmentReferenceApproval) => Promise<FileActionOutcome>;
   archiveFile: (file: ResearchFile, archived: boolean) => Promise<FileActionOutcome>;
   archiveEnrichment: (enrichment: ResearchEnrichment, archived: boolean) => Promise<FileActionOutcome>;
   /** העלאת ספר שלם, עבור מהדורה שכבר רשומה. אינה זורקת. מנוהלת ב-`BookUploadsProvider`. */

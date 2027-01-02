@@ -1,5 +1,6 @@
 import type { ResearchAcquisition } from './acquisition';
 import type { BookPackage } from './bookPackage';
+import type { EnrichmentCollectionRecords } from './enrichmentCollection';
 import type { PupilMapperVariant } from './gaze';
 
 /**
@@ -108,6 +109,8 @@ export interface ResearchFileSnapshot {
   acquisitions: ResearchAcquisition[] | null;
   /** חבילות הספרים. `null` – מיגרציה 0019 לא הורצה: התמונות נשמרות, בלי תיעוד החבילה ובלי ה-ZIP. */
   packages: BookPackage[] | null;
+  /** אצוות האיסוף ואישורי תמונות הייחוס. `null` – מיגרציה 0022 לא הורצה. */
+  collection: EnrichmentCollectionRecords | null;
 }
 
 /** רישום של קובץ לפני ההעלאה. המיקום, הגרסה והמצב נקבעים במסד. */

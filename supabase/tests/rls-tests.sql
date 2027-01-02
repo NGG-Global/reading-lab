@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Reading Lab – database security and integrity tests
 -- =============================================================================
--- Run AFTER the schema was installed (setup.sql, or migrations 0001–0019).
+-- Run AFTER the schema was installed (setup.sql, or migrations 0001–0022).
 --
 -- How to run: paste the whole file into the Supabase SQL Editor and press Run.
 -- The result is one table: the first row is the summary, failed tests come next.
@@ -52,7 +52,8 @@ declare
     'analysis_coordinate_verifications', 'analysis_section_review_history',
     'research_files', 'research_file_recordings', 'research_enrichments', 'research_acquisitions',
     'scene_videos', 'book_packages', 'book_package_parts', 'spread_decisions',
-    'edition_structures', 'integrity_decisions'
+    'edition_structures', 'integrity_decisions',
+    'enrichment_batches', 'enrichment_batch_items', 'enrichment_reference_approvals'
   ];
   v_ids jsonb;
   v_results jsonb := '[]'::jsonb;
@@ -92,7 +93,8 @@ begin
       'aoi_set_a1', 'aoi_set_a2', 'aoi_set_b1',
       'run_l', 'file_l', 'confirmation_l', 'confirmation_l2', 'verification_l', 'review_l',
       'rf_fix', 'rf_gaze', 'rf_stim', 'rf_b', 'rf_done', 'enr_a', 'sv_a', 'sv_b',
-      'bp_a', 'bp_b', 'bt_a1', 'bt_a2', 'bt_b', 'sd_a', 'sd_b', 'es_a', 'es_b', 'in_a', 'in_b'
+      'bp_a', 'bp_b', 'bt_a1', 'bt_a2', 'bt_b', 'sd_a', 'sd_b', 'es_a', 'es_b', 'in_a', 'in_b',
+      'eb_a', 'eb_b', 'ei_a', 'ei_a2', 'ei_b', 'pe_1', 'pe_2', 'rf_img', 'ra_a'
     ]) as k;
 
     insert into auth.users (id, email)
@@ -339,6 +341,27 @@ begin
       ((v_ids ->> 'enr_a')::uuid, (v_ids ->> 'study_a')::uuid, repeat('9a', 32), array[repeat('f1', 32)],
         array[repeat('f1', 32)], 'reference_image', (v_ids ->> 'm_researcher_a')::uuid);
 
+    -- Enrichment collection (0022): one batch per study. Study A: two queued items, the
+    -- stored reference image of an export and its approved library image.
+    insert into public.research_files (id, study_id, file_kind, sha256, byte_size, mime_type, source_type,
+        image_width_px, image_height_px, validation_status, processing_status, uploaded_by_member_id) values
+      ((v_ids ->> 'rf_img')::uuid, (v_ids ->> 'study_a')::uuid, 'export_reference_image', repeat('7e', 32), 900, 'image/png',
+        'pupil_enrichment_export', 64, 40, 'valid', 'processed', (v_ids ->> 'm_researcher_a')::uuid);
+    insert into storage.objects (bucket_id, name, metadata)
+    select f.bucket_id, f.object_path, jsonb_build_object('size', f.byte_size, 'mimetype', f.mime_type)
+    from public.research_files as f where f.id = (v_ids ->> 'rf_img')::uuid;
+    update public.research_files set upload_status = 'stored' where id = (v_ids ->> 'rf_img')::uuid;
+    insert into public.enrichment_batches (id, study_id, discovered_count, started_by_member_id) values
+      ((v_ids ->> 'eb_a')::uuid, (v_ids ->> 'study_a')::uuid, 2, (v_ids ->> 'm_researcher_a')::uuid),
+      ((v_ids ->> 'eb_b')::uuid, (v_ids ->> 'study_b')::uuid, 1, (v_ids ->> 'm_admin_b')::uuid);
+    insert into public.enrichment_batch_items (id, study_id, batch_id, pupil_enrichment_id) values
+      ((v_ids ->> 'ei_a')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'eb_a')::uuid, (v_ids ->> 'pe_1')::uuid),
+      ((v_ids ->> 'ei_a2')::uuid, (v_ids ->> 'study_a')::uuid, (v_ids ->> 'eb_a')::uuid, (v_ids ->> 'pe_2')::uuid),
+      ((v_ids ->> 'ei_b')::uuid, (v_ids ->> 'study_b')::uuid, (v_ids ->> 'eb_b')::uuid, (v_ids ->> 'pe_1')::uuid);
+    insert into public.enrichment_reference_approvals (id, study_id, export_image_sha256, image_width_px, image_height_px,
+        revision, reference_image_id, decided_by_member_id) values
+      ((v_ids ->> 'ra_a')::uuid, (v_ids ->> 'study_a')::uuid, repeat('7e', 32), 64, 40, 1, (v_ids ->> 'image_a2')::uuid, (v_ids ->> 'm_researcher_a')::uuid);
+
     -- Scene videos (0018). Study A: switch on, a stored copy of recording A.
     -- Study B: switch off, a copy that was stored while it was on.
     update public.studies set video_storage_enabled = true where id = (v_ids ->> 'study_a')::uuid;
@@ -430,8 +453,8 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions')$t$,
-          'count=34'),
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions','enrichment_batches','enrichment_batch_items','enrichment_reference_approvals')$t$,
+          'count=37'),
         (2, '0. Installation', 'anon holds no privilege on any table', 'owner', null,
           $t$select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r'
@@ -443,7 +466,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions')
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions','enrichment_batches','enrichment_batch_items','enrichment_reference_approvals')
                and has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger')$t$,
           'count=0'),
         (3, '0. Installation', 'authenticated holds no DELETE or TRUNCATE privilege', 'owner', null,
@@ -457,7 +480,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions')
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions','enrichment_batches','enrichment_batch_items','enrichment_reference_approvals')
                and has_table_privilege('authenticated', c.oid, 'delete, truncate')$t$,
           'count=0'),
         (4, '0. Installation', 'authenticated and service_role cannot write to audit_log', 'owner', null,
@@ -498,7 +521,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions')
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions','enrichment_batches','enrichment_batch_items','enrichment_reference_approvals')
                and roles <> array['authenticated']::name[]$t$,
           'count=0'),
         (9, '0. Installation', 'no DELETE policy exists', 'owner', null,
@@ -512,7 +535,7 @@ begin
                                  'analysis_aoi_versions','analysis_section_reviews',
                                  'analysis_session_choices','analysis_exports','aoi_sets',
                                  'analysis_coordinate_verifications','analysis_section_review_history',
-                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions')$t$,
+                                 'research_files','research_file_recordings','research_enrichments','research_acquisitions','spread_decisions','edition_structures','integrity_decisions','enrichment_batches','enrichment_batch_items','enrichment_reference_approvals')$t$,
           'count=0'),
 
         -- ---------------------------------------------------------------- 1
@@ -1570,7 +1593,7 @@ begin
         (1906, '19. Research file storage (0015)', 'an administrator cannot change the eye_tracking switch through the API', 'admin_a', null,
           $t$update public.studies set eye_tracking_storage_enabled = false where id = '{study_a}'$t$, 'error=42501'),
         (1907, '19. Research file storage (0015)', 'a researcher reads the files of the study', 'researcher_a', null,
-          $t$select count(*) from public.research_files where study_id = '{study_a}'$t$, 'count=4'),
+          $t$select count(*) from public.research_files where study_id = '{study_a}'$t$, 'count=5'),
         (1908, '19. Research file storage (0015)', 'a viewer reads the reference images only', 'viewer_a', null,
           $t$select count(*) from public.research_files$t$, 'count=1'),
         (1909, '19. Research file storage (0015)', 'a viewer sees no recording link', 'viewer_a', null,
@@ -1584,7 +1607,7 @@ begin
         (1913, '19. Research file storage (0015)', 'a viewer of study B who is a researcher in study A sees no raw file of study B', 'researcher_a', null,
           $t$select count(*) from public.research_files where study_id = '{study_b}'$t$, 'count=0'),
         (1914, '19. Research file storage (0015)', 'a researcher lists the confirmed objects of the own study only', 'researcher_a', null,
-          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=2'),
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=3'),
         (1915, '19. Research file storage (0015)', 'an administrator of study B lists the object of study B only', 'admin_b', null,
           $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=1'),
         (1916, '19. Research file storage (0015)', 'a viewer lists the reference image and no participant data', 'viewer_a', null,
@@ -1710,7 +1733,7 @@ begin
         (1976, '19. Research file storage (0015)', 'an archived study receives no object', 'admin_a', $t$update public.studies set archived_at = now() where id = '{study_a}'$t$,
           $t$insert into storage.objects (bucket_id, name, metadata) values ('study-eye-tracking', '{study_a}/{rf_gaze}', '{"size": 4096}')$t$, 'error=42501'),
         (1977, '19. Research file storage (0015)', 'the files of an archived study stay readable for its researchers', 'admin_a', $t$update public.studies set archived_at = now() where id = '{study_a}'$t$,
-          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=2'),
+          $t$select count(*) from storage.objects where bucket_id in ('study-stimuli', 'study-enrichments', 'study-eye-tracking') and name like any (array['{study_a}/%', '{study_b}/%'])$t$, 'count=3'),
         (1978, '19. Research file storage (0015)', 'the audit log of a confirmation names the changed columns, not the values', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_done}", "version": 1, "values": {"upload_status": "stored", "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_admin_a}", "archived": false}}]')$t$,
           $t$select count(*) from public.audit_log where entity_type = 'research_files' and record_id = '{rf_done}' and action = 'update' and changed_columns @> array['upload_status', 'stored_at'] and details is null$t$, 'count=1'),
         (1979, '19. Research file storage (0015)', 'content whose copy was found damaged can be stored again', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "research_file", "kind": "update", "id": "{rf_fix}", "version": 2, "values": {"upload_status": "stored", "validation_status": "invalid", "processing_status": "processed", "archived": false}}, {"entity": "research_file", "kind": "create", "id": "{new_id}", "values": {"file_kind": "mapped_fixations", "sha256": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "byte_size": 2048, "mime_type": "text/csv", "source_type": "pupil_enrichment_export", "mapper_variant": "reference_image", "row_count": 3, "validation_status": "valid", "processing_status": "processed", "uploaded_by_member_id": "{m_researcher_a}", "recording_ids": ["{recording_a}"]}}]')$t$,
@@ -2160,7 +2183,123 @@ begin
         (2549, '25. Edition structures and integrity decisions (0021)', 'the audit log names both inserts without values', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "integrity_decision", "kind": "create", "id": "{new_id}", "values": {"finding_type": "visit_coverage", "subject_sha256": "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7", "evidence_sha256": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5", "condition_id": "{cond_a_hebrew}", "recording_id": "{recording_a}", "run_id": null, "revision": 1, "resolution": "visit_complete", "reason_code": "video_compared", "decided_by_member_id": "{m_admin_a}"}}]')$t$,
           $t$select count(*) from public.audit_log where entity_type = 'integrity_decisions' and record_id = '{new_id}' and action = 'insert' and details is null$t$, 'count=1'),
         (2550, '25. Edition structures and integrity decisions (0021)', 'the tables hold no free text, name or address', 'owner', null,
-          $t$select count(*) from information_schema.columns where table_schema = 'public' and table_name in ('edition_structures', 'integrity_decisions') and column_name ~ '(note|comment|text|name|url|path|file)'$t$, 'count=0')
+          $t$select count(*) from information_schema.columns where table_schema = 'public' and table_name in ('edition_structures', 'integrity_decisions') and column_name ~ '(note|comment|text|name|url|path|file)'$t$, 'count=0'),
+        (2600, '26. Enrichment collection (0022)', 'a researcher starts a batch with its items', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}, {"id": "{new_id2}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000002"}]}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where batch_id = '{new_id7}' and item_status = 'queued' and attempt_count = 0$t$, 'count=2'),
+        (2601, '26. Enrichment collection (0022)', 'an enrichment that is being collected is refused, and the whole batch with it', 'admin_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_admin_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}, {"id": "{new_id2}", "pupil_enrichment_id": "{pe_1}"}]}}]')$t$, 'error=23505'),
+        (2602, '26. Enrichment collection (0022)', 'the same enrichment is not listed twice in a batch', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}, {"id": "{new_id2}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}]}}]')$t$, 'error=23505'),
+        (2603, '26. Enrichment collection (0022)', 'a batch without enrichments is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": []}}]')$t$, 'error=22023'),
+        (2604, '26. Enrichment collection (0022)', 'a viewer starts no batch', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}]}}]')$t$, 'error=42501'),
+        (2605, '26. Enrichment collection (0022)', 'an administrator of another study starts no batch here', 'admin_b', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}]}}]')$t$, 'error=42501'),
+        (2606, '26. Enrichment collection (0022)', 'without the storage switch no batch starts', 'admin_b', null,
+          $t$select public.save_study_changes('{study_b}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 1, "started_by_member_id": "{m_admin_b}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}]}}]')$t$, 'error=42501'),
+        (2607, '26. Enrichment collection (0022)', 'the starter is the signed-in member, whatever was sent', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}]}}]')$t$,
+          $t$select count(*) from public.enrichment_batches where id = '{new_id7}' and started_by_member_id = '{m_admin_a}'$t$, 'count=1'),
+        (2608, '26. Enrichment collection (0022)', 'a researcher reads the batches of the study only', 'researcher_a', null,
+          $t$select count(*) from public.enrichment_batches$t$, 'count=1'),
+        (2609, '26. Enrichment collection (0022)', 'and its items only', 'researcher_a', null,
+          $t$select count(*) from public.enrichment_batch_items$t$, 'count=2'),
+        (2610, '26. Enrichment collection (0022)', 'a viewer reads no batch, item or approval', 'viewer_a', null,
+          $t$select (select count(*) from public.enrichment_batches) + (select count(*) from public.enrichment_batch_items) + (select count(*) from public.enrichment_reference_approvals)$t$, 'count=0'),
+        (2611, '26. Enrichment collection (0022)', 'a claim sets the member, the lease and the attempt by the server', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and item_status = 'running' and claimed_by_member_id = '{m_researcher_a}' and claimed_until > now() and attempt_count = 1$t$, 'count=1'),
+        (2612, '26. Enrichment collection (0022)', 'two members claiming at once: the second is refused', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select set_config('request.jwt.claims', jsonb_build_object('sub', '{admin_a}', 'role', 'authenticated', 'is_anonymous', false)::text, true)$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$, 'error=RLC01'),
+        (2613, '26. Enrichment collection (0022)', 'a member does not take over a live lease', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select set_config('request.jwt.claims', jsonb_build_object('sub', '{admin_a}', 'role', 'authenticated', 'is_anonymous', false)::text, true)$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "running"}}]')$t$, 'error=RLC01'),
+        (2614, '26. Enrichment collection (0022)', 'nor reports on the work of another member', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select set_config('request.jwt.claims', jsonb_build_object('sub', '{admin_a}', 'role', 'authenticated', 'is_anonymous', false)::text, true)$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "failed", "reason_code": "timeout"}}]')$t$, 'error=RLC01'),
+        (2615, '26. Enrichment collection (0022)', 'after the lease ended another member continues', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select set_config('request.jwt.claims', jsonb_build_object('sub', '{admin_a}', 'role', 'authenticated', 'is_anonymous', false)::text, true); select set_config('test.claims', current_setting('request.jwt.claims', true), true); reset role; alter table public.enrichment_batch_items disable trigger user; update public.enrichment_batch_items set claimed_until = now() - interval '1 second' where id = '{ei_a}'; alter table public.enrichment_batch_items enable trigger user; select set_config('request.jwt.claims', current_setting('test.claims'), true); set local role authenticated; select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "running"}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and claimed_by_member_id = '{m_admin_a}' and attempt_count = 2$t$, 'count=1'),
+        (2616, '26. Enrichment collection (0022)', 'the holder renews the lease without another attempt', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "running"}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and version = 3 and attempt_count = 1$t$, 'count=1'),
+        (2617, '26. Enrichment collection (0022)', 'a pause before the next attempt is kept by the server clock', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "queued", "reason_code": "rate_limited", "retry_after_seconds": 90}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and item_status = 'queued' and next_attempt_at = now() + interval '90 seconds' and claimed_until is null and attempt_count = 1$t$, 'count=1'),
+        (2618, '26. Enrichment collection (0022)', 'and the item is not claimed before it', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "queued", "reason_code": "rate_limited", "retry_after_seconds": 90}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 3, "values": {"item_status": "running"}}]')$t$, 'error=RLC01'),
+        (2619, '26. Enrichment collection (0022)', 'an import is recorded with its stored export', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "imported", "archive_sha256": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "archive_bytes": 4000, "group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "enrichment_id": "{enr_a}", "result": "imported", "reason_code": null, "recording_count": 1, "unmatched_count": 0, "parser_version": "pupil-export-1"}}]')$t$, 'affected=1'),
+        (2620, '26. Enrichment collection (0022)', 'not without the export', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "imported", "archive_sha256": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "archive_bytes": 4000, "group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "enrichment_id": null, "result": "imported", "reason_code": null, "recording_count": 1, "unmatched_count": 0, "parser_version": "pupil-export-1"}}]')$t$, 'error=23514'),
+        (2621, '26. Enrichment collection (0022)', 'not with another content than the stored export', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "imported", "archive_sha256": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "archive_bytes": 4000, "group_sha256": "9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b", "enrichment_id": "{enr_a}", "result": "imported", "reason_code": null, "recording_count": 1, "unmatched_count": 0, "parser_version": "pupil-export-1"}}]')$t$, 'error=23514'),
+        (2622, '26. Enrichment collection (0022)', 'a queued item is not reported as imported', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "imported", "archive_sha256": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "archive_bytes": 4000, "group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "enrichment_id": "{enr_a}", "result": "imported", "reason_code": null, "recording_count": 1, "unmatched_count": 0, "parser_version": "pupil-export-1"}}]')$t$, 'error=42501'),
+        (2623, '26. Enrichment collection (0022)', 'an imported item does not change', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "imported", "archive_sha256": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "archive_bytes": 4000, "group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "enrichment_id": "{enr_a}", "result": "imported", "reason_code": null, "recording_count": 1, "unmatched_count": 0, "parser_version": "pupil-export-1"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 3, "values": {"item_status": "queued"}}]')$t$, 'error=42501'),
+        (2624, '26. Enrichment collection (0022)', 'after an import the enrichment may be collected again', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "imported", "archive_sha256": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "archive_bytes": 4000, "group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "enrichment_id": "{enr_a}", "result": "imported", "reason_code": null, "recording_count": 1, "unmatched_count": 0, "parser_version": "pupil-export-1"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "{pe_1}"}]}}]')$t$, 'affected=1'),
+        (2625, '26. Enrichment collection (0022)', 'a failure states a reason', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "failed"}}]')$t$, 'error=23514'),
+        (2626, '26. Enrichment collection (0022)', 'a reason is a fixed code, not text', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "failed", "reason_code": "Some text 007"}}]')$t$, 'error=23514'),
+        (2627, '26. Enrichment collection (0022)', 'a failed item is queued again with a new count of attempts', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "failed", "reason_code": "timeout"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 3, "values": {"item_status": "queued"}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and item_status = 'queued' and attempt_count = 0 and completed_at is null$t$, 'count=1'),
+        (2628, '26. Enrichment collection (0022)', 'not when another batch already collects it', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "failed", "reason_code": "timeout"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "create", "id": "{new_id7}", "values": {"discovered_count": 5, "started_by_member_id": "{m_researcher_a}", "items": [{"id": "{new_id}", "pupil_enrichment_id": "{pe_1}"}]}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 3, "values": {"item_status": "queued"}}]')$t$, 'error=23505'),
+        (2629, '26. Enrichment collection (0022)', 'a changed revision waits with its content and candidate', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "needs_review", "reason_code": "changed_revision", "group_sha256": "9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b", "candidate_enrichment_id": "{enr_a}", "archive_sha256": "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5", "archive_bytes": 10}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and item_status = 'needs_review' and candidate_enrichment_id = '{enr_a}' and enrichment_id is null$t$, 'count=1'),
+        (2630, '26. Enrichment collection (0022)', 'a decision is recorded for the signed-in member and the reviewed content', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "needs_review", "reason_code": "changed_revision", "group_sha256": "9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b", "candidate_enrichment_id": "{enr_a}", "archive_sha256": "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5", "archive_bytes": 10}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 3, "values": {"item_status": "queued", "decision": "replace"}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and decision = 'replace' and decided_by_member_id = '{m_admin_a}' and group_sha256 = repeat('9b', 32) and candidate_enrichment_id = '{enr_a}'$t$, 'count=1'),
+        (2631, '26. Enrichment collection (0022)', 'a decision survives the next claim', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "needs_review", "reason_code": "changed_revision", "group_sha256": "9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b", "candidate_enrichment_id": "{enr_a}", "archive_sha256": "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5", "archive_bytes": 10}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 3, "values": {"item_status": "queued", "decision": "replace"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 4, "values": {"item_status": "running"}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and item_status = 'running' and decision = 'replace' and candidate_enrichment_id = '{enr_a}'$t$, 'count=1'),
+        (2632, '26. Enrichment collection (0022)', 'a claim does not bring a decision of its own', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running", "decision": "separate"}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where id = '{ei_a}' and decision is null$t$, 'count=1'),
+        (2633, '26. Enrichment collection (0022)', 'a decision needs a reviewed revision', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "failed", "reason_code": "timeout"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 3, "values": {"item_status": "queued", "decision": "separate"}}]')$t$, 'error=23514'),
+        (2634, '26. Enrichment collection (0022)', 'cancelling a batch closes its open items', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "update", "id": "{eb_a}", "version": 1, "values": {"cancelled": true}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where batch_id = '{eb_a}' and item_status = 'cancelled' and completed_at is not null$t$, 'count=2'),
+        (2635, '26. Enrichment collection (0022)', 'and keeps what was imported', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "imported", "archive_sha256": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "archive_bytes": 4000, "group_sha256": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a", "enrichment_id": "{enr_a}", "result": "imported", "reason_code": null, "recording_count": 1, "unmatched_count": 0, "parser_version": "pupil-export-1"}}]'); select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "update", "id": "{eb_a}", "version": 1, "values": {"cancelled": true}}]')$t$,
+          $t$select count(*) from public.enrichment_batch_items where batch_id = '{eb_a}' and item_status = 'imported'$t$, 'count=1'),
+        (2636, '26. Enrichment collection (0022)', 'a cancelled batch is not continued', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "update", "id": "{eb_a}", "version": 1, "values": {"cancelled": true}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 2, "values": {"item_status": "running"}}]')$t$, 'error=42501'),
+        (2637, '26. Enrichment collection (0022)', 'nor cancelled again', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "update", "id": "{eb_a}", "version": 1, "values": {"cancelled": true}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "update", "id": "{eb_a}", "version": 2, "values": {"cancelled": true}}]')$t$, 'error=42501'),
+        (2638, '26. Enrichment collection (0022)', 'a batch has no other change', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "update", "id": "{eb_a}", "version": 1, "values": {"cancelled": false}}]')$t$, 'error=22023'),
+        (2639, '26. Enrichment collection (0022)', 'a viewer cancels nothing', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch", "kind": "update", "id": "{eb_a}", "version": 1, "values": {"cancelled": true}}]')$t$, 'error=42501'),
+        (2640, '26. Enrichment collection (0022)', 'an item of another study is not found', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_b}", "version": 1, "values": {"item_status": "running"}}]')$t$, 'error=RLN01'),
+        (2641, '26. Enrichment collection (0022)', 'an item is not added to an existing batch through the save function', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "create", "id": "{new_id}", "values": {"batch_id": "{eb_a}", "pupil_enrichment_id": "22000000-0000-4000-8000-000000000001"}}]')$t$, 'error=22023'),
+        (2642, '26. Enrichment collection (0022)', 'an item is not deleted', 'admin_a', null,
+          $t$delete from public.enrichment_batch_items where id = '{ei_a}'$t$, 'error=42501'),
+        (2643, '26. Enrichment collection (0022)', 'the next decision on an image; the first stays', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": "{image_a1}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select count(*) from public.enrichment_reference_approvals where export_image_sha256 = repeat('7e', 32)$t$, 'count=2'),
+        (2644, '26. Enrichment collection (0022)', 'the basis, the library hash and the member come from the server', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": "{image_a1}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select count(*) from public.enrichment_reference_approvals as a join public.reference_images as i on i.id = a.reference_image_id where a.id = '{new_id}' and a.basis = 'visual' and a.library_image_sha256 = i.content_sha256 and a.decided_by_member_id = '{m_admin_a}'$t$, 'count=1'),
+        (2645, '26. Enrichment collection (0022)', 'two people deciding at once: the second is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 1, "reference_image_id": "{image_a2}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23505'),
+        (2646, '26. Enrichment collection (0022)', 'an approval is withdrawn by a revision', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'affected=1'),
+        (2647, '26. Enrichment collection (0022)', 'nothing is withdrawn twice', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id2}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 3, "reference_image_id": null, "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2648, '26. Enrichment collection (0022)', 'only the image of a stored export is approved', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f", "image_width_px": 64, "image_height_px": 40, "revision": 1, "reference_image_id": "{image_a2}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2649, '26. Enrichment collection (0022)', 'with its own dimensions', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 65, "image_height_px": 40, "revision": 2, "reference_image_id": "{image_a2}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23514'),
+        (2650, '26. Enrichment collection (0022)', 'a library image of another study is refused', 'researcher_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": "{image_b1}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=23503'),
+        (2651, '26. Enrichment collection (0022)', 'a viewer approves nothing', 'viewer_a', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": "{image_a2}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=42501'),
+        (2652, '26. Enrichment collection (0022)', 'an administrator of another study approves nothing here', 'admin_b', null,
+          $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": "{image_a2}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$, 'error=42501'),
+        (2653, '26. Enrichment collection (0022)', 'an approval is not updated, not even by the owner', 'owner', null,
+          $t$update public.enrichment_reference_approvals set basis = 'content' where id = '{ra_a}'$t$, 'error=42501'),
+        (2654, '26. Enrichment collection (0022)', 'an approval is not deleted', 'admin_a', null,
+          $t$delete from public.enrichment_reference_approvals where id = '{ra_a}'$t$, 'error=42501'),
+        (2655, '26. Enrichment collection (0022)', 'an approval changes no confirmation or section review', 'researcher_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_reference_approval", "kind": "create", "id": "{new_id}", "values": {"export_image_sha256": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e", "image_width_px": 64, "image_height_px": 40, "revision": 2, "reference_image_id": "{image_a1}", "decided_by_member_id": "{m_researcher_a}"}}]')$t$,
+          $t$select (select count(*) from public.analysis_section_reviews where id = '{review_a}' and version = 1) + (select count(*) from public.analysis_reference_confirmations where id = '{confirmation_a}' and version = 1)$t$, 'count=2'),
+        (2656, '26. Enrichment collection (0022)', 'the audit log names a claim without values', 'admin_a', $t$select public.save_study_changes('{study_a}', '[{"entity": "enrichment_batch_item", "kind": "update", "id": "{ei_a}", "version": 1, "values": {"item_status": "running"}}]')$t$,
+          $t$select count(*) from public.audit_log where entity_type = 'enrichment_batch_items' and record_id = '{ei_a}' and action = 'update' and details is null$t$, 'count=1'),
+        (2657, '26. Enrichment collection (0022)', 'the tables hold no free text, name or address', 'owner', null,
+          $t$select count(*) from information_schema.columns where table_schema = 'public' and table_name in ('enrichment_batches', 'enrichment_batch_items', 'enrichment_reference_approvals') and column_name ~ '(note|comment|text|name|url|path|title)'$t$, 'count=0')
       )
       select g.ord, g.area, g.test, g.actor, g.prepare, g.sql, g.expected from generated as g
       union all

@@ -965,6 +965,7 @@ export const ACQUISITION_REASONS = [
   'storage_not_ready',
   'study_data_unavailable',
   'experimental_disabled',
+  'enrichment_not_in_project',
   'export_not_ready',
   'address_not_found',
   'access_denied',
@@ -1189,11 +1190,12 @@ export function isEnrichmentAccessEnabled(env: EnvReader): boolean {
 // stays the supported way. Nothing is created, changed or deleted in Pupil Cloud.
 //
 // An export covers every recording of the enrichment. It is requested through the path
-// of the configured workspace and project only, and the browser stores a file only when
-// every recording in it belongs to the study.
+// of the configured workspace and project only, and only for an enrichment that the list of
+// that project names (Phase 22A). The browser stores a file only when every recording in it
+// belongs to the study. One request moves one archive: batches are driven by the browser.
 
 
-export const MAX_LISTED_ENRICHMENTS = 200;
+export const MAX_LISTED_ENRICHMENTS = 1000;
 const MAX_NAME_LENGTH = 120;
 
 export interface ListedEnrichment {
@@ -1206,6 +1208,9 @@ export interface ListedEnrichment {
    */
   reportedType: string | null;
   reportedStatus: string | null;
+  /** `created_at` and `updated_at`, when present and dates. Not documented either. */
+  reportedCreatedAt: string | null;
+  reportedUpdatedAt: string | null;
 }
 
 export interface EnrichmentListResult {
@@ -1237,6 +1242,13 @@ function token(value: unknown): string | null {
   return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_ -]{0,39}$/.test(value) ? value : null;
 }
 
+/** An RFC 3339 time, as sent. Anything else is not reported. */
+function timestamp(value: unknown): string | null {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/.test(value) && !Number.isNaN(Date.parse(value))
+    ? value
+    : null;
+}
+
 function displayName(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const clean = [...value.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, MAX_NAME_LENGTH).join('');
@@ -1250,6 +1262,8 @@ function readEnrichment(value: unknown): ListedEnrichment | null {
     name: displayName(value.name),
     reportedType: token(value.kind) ?? token(value.type),
     reportedStatus: token(value.status),
+    reportedCreatedAt: timestamp(value.created_at),
+    reportedUpdatedAt: timestamp(value.updated_at),
   };
 }
 
@@ -1295,19 +1309,25 @@ export async function handleEnrichmentImport(request: Request, deps: Acquisition
     if (!isEnrichmentAccessEnabled(deps.env)) return respond('not_configured', 'experimental_disabled');
     const { settings, supabase } = opened.scope;
 
-    if (parsed.action === 'list') {
+    const readList = async () => {
       const list = await getAcquisitionJson(settings, { kind: 'enrichment_list' }, settings.token, deps.fetchFn, pupilTimeoutMs);
       if (list.kind === 'malformed' || (list.kind === 'ok' && !Array.isArray(list.body))) {
-        return respond('error', 'unexpected_answer');
+        return { ok: false as const, response: respond('error', 'unexpected_answer') };
       }
       if (list.kind !== 'ok') {
         const { reason, retryAfterSeconds } = streamFailure(list);
-        return respond('error', reason, 200, { retryAfterSeconds });
+        return { ok: false as const, response: respond('error', reason, 200, { retryAfterSeconds }) };
       }
       const entries = list.body as unknown[];
       const read = entries.map(readEnrichment).filter((entry) => entry !== null);
-      if (read.length !== entries.length) return respond('error', 'unexpected_answer');
-      return respond('ok', null, 200, { enrichments: read.slice(0, MAX_LISTED_ENRICHMENTS), total: read.length });
+      if (read.length !== entries.length) return { ok: false as const, response: respond('error', 'unexpected_answer') };
+      return { ok: true as const, read };
+    };
+
+    if (parsed.action === 'list') {
+      const list = await readList();
+      if (!list.ok) return list.response;
+      return respond('ok', null, 200, { enrichments: list.read.slice(0, MAX_LISTED_ENRICHMENTS), total: list.read.length });
     }
 
     const refusal = await checkStorageSwitch(
@@ -1316,6 +1336,13 @@ export async function handleEnrichmentImport(request: Request, deps: Acquisition
     );
     if (refusal !== null) {
       return refusal === 'study_data_unavailable' ? respond('error', refusal, 503) : respond('refused', refusal, 403);
+    }
+    // The identifier comes from the browser: it is used only when the list of the configured
+    // project names it. An unread list is a failure, never a permission.
+    const list = await readList();
+    if (!list.ok) return list.response;
+    if (!list.read.some((entry) => entry.enrichmentId === parsed.enrichmentId)) {
+      return respond('refused', 'enrichment_not_in_project', 403);
     }
     const archive = await openArchiveStream({
       fetchFn: deps.fetchFn,

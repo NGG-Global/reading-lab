@@ -61,6 +61,9 @@ const TABLES = [
   'spread_decisions',
   'edition_structures',
   'integrity_decisions',
+  'enrichment_batches',
+  'enrichment_batch_items',
+  'enrichment_reference_approvals',
 ];
 
 const allCodeOf = (list) => list.map(({ sql }) => code(sql)).join('\n');
@@ -93,6 +96,7 @@ describe('supabase/setup.sql', () => {
       '0019_book_packages.sql',
       '0020_spread_decisions_and_operational_exports.sql',
       '0021_edition_structures_and_integrity_decisions.sql',
+      '0022_enrichment_collection.sql',
     ]);
     const lines = code(setupSql).split('\n').map((line) => line.trim());
     expect(lines.filter((line) => line === 'begin;')).toHaveLength(1);
@@ -515,5 +519,39 @@ describe('edition structures and integrity decisions (0021)', () => {
     };
     expect(save('0020_').filter((line) => !save('0021_').includes(line))).toEqual([]);
     expect(save('0021_').filter((line) => !save('0020_').includes(line)).join('\n')).not.toMatch(/delete from|update public/);
+  });
+});
+
+describe('enrichment collection (0022)', () => {
+  const sql = code(migrations.find((entry) => entry.name.startsWith('0022_'))?.sql ?? '');
+
+  it('deletes nothing, grants viewers nothing and changes no switch', () => {
+    expect(sql).not.toMatch(/grant [^;]*delete[^;]*enrichment_/);
+    expect(sql).not.toMatch(/for (delete|all)\b/);
+    expect(sql).not.toMatch(/storage\.(objects|buckets)/);
+    for (const table of ['enrichment_batches', 'enrichment_batch_items', 'enrichment_reference_approvals']) {
+      const select = new RegExp(`create policy \\w+ on public\\.${table}\\s+for select[^;]*;`).exec(sql)?.[0] ?? '';
+      expect(select).toContain('private.research_reader_study_ids()');
+    }
+    const own = sql.slice(0, sql.indexOf('function public.save_study_changes'));
+    expect(own).not.toMatch(/(update|alter table) public\.(studies|recordings|research_|analysis_|reference_images)/);
+  });
+
+  it('keeps reference approvals append-only', () => {
+    expect(sql).toContain('grant select, insert on table public.enrichment_reference_approvals to authenticated;');
+    expect(sql).not.toMatch(/update public\.enrichment_reference_approvals/);
+  });
+
+  it('allows one open item per enrichment', () => {
+    expect(sql).toMatch(/create unique index enrichment_batch_items_one_open[^;]*pupil_enrichment_id[^;]*'queued', 'running'/);
+  });
+
+  it('only adds to the save function', () => {
+    const save = (name) => {
+      const text = code(migrations.find((entry) => entry.name.startsWith(name))?.sql ?? '');
+      return text.slice(text.indexOf('function public.save_study_changes'), text.indexOf('comment on function public.save_study_changes')).split('\n');
+    };
+    expect(save('0021_').filter((line) => !save('0022_').includes(line))).toEqual([]);
+    expect(save('0022_').filter((line) => !save('0021_').includes(line)).join('\n')).not.toMatch(/delete from/);
   });
 });

@@ -1,8 +1,10 @@
 import { FileArchive, FileUp, FlaskConical, FolderOpen, Trash2 } from 'lucide-react';
 import { useId, useState, type ChangeEvent } from 'react';
 import { useGazeImport } from '../../hooks/useGazeImport';
+import { useResearchFiles } from '../../hooks/useResearchFiles';
 import { useCapabilities, useReviewerCode } from '../../hooks/useWorkspace';
 import type { PupilGroupIssue, StudyDataset } from '../../models';
+import { approvedReferenceOf } from '../../services/enrichmentReferences';
 import { buildDemoPupilExport } from '../../services/demoPupilExport';
 import {
   listAllReferenceChoices,
@@ -103,7 +105,10 @@ function GroupReport({
   const headingId = useId();
   const { group, analysis } = report;
   const [single] = report.referenceMatches;
-  const suggested = report.referenceMatches.length === 1 ? single : undefined;
+  const { snapshot } = useResearchFiles();
+  const approved =
+    group.referenceImage === null ? null : approvedReferenceOf(dataset, snapshot?.collection ?? null, group.referenceImage.sha256);
+  const suggested = approved?.choice ?? (report.referenceMatches.length === 1 ? single : undefined);
   const [choice, setChoice] = useState<string>(report.confirmation?.imageId ?? suggested?.imageId ?? NO_CHOICE);
   const choices = listAllReferenceChoices(dataset);
   const options = [
@@ -228,7 +233,11 @@ function GroupReport({
 
       <div className="space-y-2">
         <h4 className="text-xs font-semibold text-ink-2">שיוך לתמונת ייחוס</h4>
-        {group.referenceImage === null ? null : report.referenceMatches.length === 0 ? (
+        {group.referenceImage === null ? null : approved !== null ? (
+          <p className="text-sm text-ink-2">
+            {`התמונה שבייצוא כבר אושרה כ-${referenceChoiceLabel(approved.choice)}${approved.approval.decidedBy === null ? '' : ` (${approved.approval.decidedBy})`}. האישור חל על כל ייצוא שנושא אותה בדיוק.`}
+          </p>
+        ) : report.referenceMatches.length === 0 ? (
           <p className="text-sm text-ink-2">
             לא נמצאה בספרייה תמונה זהה בתוכנה. Pupil Cloud עשוי לשמור את התמונה בקידוד אחר, ולכן אין בכך הוכחה לדבר;
             יש לבחור את הגרסה ידנית.

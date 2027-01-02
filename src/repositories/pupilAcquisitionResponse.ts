@@ -53,6 +53,7 @@ export const ACQUISITION_SERVICE_REASONS = [
   'storage_not_ready',
   'study_data_unavailable',
   'experimental_disabled',
+  'enrichment_not_in_project',
   'export_not_ready',
   'address_not_found',
   'access_denied',
@@ -74,8 +75,9 @@ export const ASSET_ISSUES = [
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CHECKED_AT = /^\d{4}-\d{2}-\d{2}T[\d:.]{5,15}Z$/;
 const REPORTED = /^[A-Za-z][A-Za-z0-9_ -]{0,39}$/;
+const REPORTED_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 const CONTROL = /\p{C}/u;
-const MAX_ENRICHMENTS = 200;
+const MAX_ENRICHMENTS = 1000;
 const MAX_NAME = 120;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -167,7 +169,11 @@ function readEnrichment(value: unknown): CloudEnrichment | null {
   const isReported = (text: unknown): text is string | null =>
     text === null || (typeof text === 'string' && REPORTED.test(text));
   if (!isReported(reportedType) || !isReported(reportedStatus)) return null;
-  return { enrichmentId, name, reportedType, reportedStatus };
+  // השדות נוספו בשלב 22A: פונקציה מותקנת קודמת אינה מחזירה אותם, והם "לא דווחו".
+  const { reportedCreatedAt = null, reportedUpdatedAt = null } = value;
+  const isTime = (text: unknown): text is string | null => text === null || (typeof text === 'string' && REPORTED_TIME.test(text));
+  if (!isTime(reportedCreatedAt) || !isTime(reportedUpdatedAt)) return null;
+  return { enrichmentId, name, reportedType, reportedStatus, reportedCreatedAt, reportedUpdatedAt };
 }
 
 export function parseEnrichmentListBody(

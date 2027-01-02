@@ -4,6 +4,10 @@ import type {
   AcquisitionOutcome,
   BookPackage,
   BookPackagePart,
+  EnrichmentBatch,
+  EnrichmentBatchItem,
+  EnrichmentCollectionRecords,
+  EnrichmentReferenceApproval,
   PupilMapperVariant,
   ResearchAcquisition,
   ResearchEnrichment,
@@ -33,6 +37,11 @@ export const RESEARCH_FILE_COLUMNS = {
     'id, edition_id, version_number, source_type, content_sha256, reference_image_ids, archive_count, package_status, created_by_member_id, created_at, completed_at, archived_at, version',
   packageParts:
     'id, package_id, archive_number, archive_sha256, archive_byte_size, part_number, part_count, sha256, byte_size, upload_status, version',
+  batches: 'id, discovered_count, started_by_member_id, started_at, cancelled_by_member_id, cancelled_at, version',
+  batchItems:
+    'id, batch_id, pupil_enrichment_id, item_status, attempt_count, next_attempt_at, claimed_by_member_id, claimed_until, archive_sha256, archive_bytes, group_sha256, enrichment_id, candidate_enrichment_id, result, reason_code, recording_count, unmatched_count, parser_version, decision, decided_by_member_id, completed_at, updated_at, version',
+  approvals:
+    'id, export_image_sha256, image_width_px, image_height_px, revision, reference_image_id, library_image_sha256, basis, decided_by_member_id, decided_at',
 } as const;
 
 const text = z.string().min(1);
@@ -158,6 +167,124 @@ const packagePartRow = z.object({
   version: count,
 });
 
+const batchRow = z.object({
+  id: text,
+  discovered_count: count.nullable(),
+  started_by_member_id: text,
+  started_at: text,
+  cancelled_by_member_id: text.nullable(),
+  cancelled_at: text.nullable(),
+  version: count,
+});
+
+const batchItemRow = z.object({
+  id: text,
+  batch_id: text,
+  pupil_enrichment_id: text,
+  item_status: vocabulary<EnrichmentBatchItem['status']>({
+    queued: true,
+    running: true,
+    imported: true,
+    needs_review: true,
+    failed: true,
+    cancelled: true,
+  }),
+  attempt_count: count,
+  next_attempt_at: text.nullable(),
+  claimed_by_member_id: text.nullable(),
+  claimed_until: text.nullable(),
+  archive_sha256: text.nullable(),
+  archive_bytes: z.number().nullable(),
+  group_sha256: text.nullable(),
+  enrichment_id: text.nullable(),
+  candidate_enrichment_id: text.nullable(),
+  result: vocabulary<NonNullable<EnrichmentBatchItem['result']>>({ imported: true, already_imported: true, revision: true }).nullable(),
+  reason_code: text.nullable(),
+  recording_count: count.nullable(),
+  unmatched_count: count.nullable(),
+  parser_version: text.nullable(),
+  decision: vocabulary<NonNullable<EnrichmentBatchItem['decision']>>({ replace: true, separate: true }).nullable(),
+  decided_by_member_id: text.nullable(),
+  completed_at: text.nullable(),
+  updated_at: text,
+  version: count,
+});
+
+const approvalRow = z.object({
+  id: text,
+  export_image_sha256: text,
+  image_width_px: count,
+  image_height_px: count,
+  revision: count,
+  reference_image_id: text.nullable(),
+  library_image_sha256: text.nullable(),
+  basis: vocabulary<NonNullable<EnrichmentReferenceApproval['basis']>>({ content: true, visual: true }).nullable(),
+  decided_by_member_id: text,
+  decided_at: text,
+});
+
+function mapCollection(
+  rows: { batches: unknown; items: unknown; approvals: unknown; membershipId: string },
+  codes: ReadonlyMap<string, string | null>,
+): EnrichmentCollectionRecords {
+  const codeOf = (memberId: string | null) => (memberId === null ? null : (codes.get(memberId) ?? null));
+  return {
+    batches: parseRows(batchRow, rows.batches, 'enrichment_batches').map(
+      (row): EnrichmentBatch => ({
+        id: row.id,
+        discoveredCount: row.discovered_count,
+        startedBy: codeOf(row.started_by_member_id),
+        startedAt: row.started_at,
+        cancelledBy: codeOf(row.cancelled_by_member_id),
+        cancelledAt: row.cancelled_at,
+        version: row.version,
+      }),
+    ),
+    items: parseRows(batchItemRow, rows.items, 'enrichment_batch_items').map(
+      (row): EnrichmentBatchItem => ({
+        id: row.id,
+        batchId: row.batch_id,
+        pupilEnrichmentId: row.pupil_enrichment_id,
+        status: row.item_status,
+        attemptCount: row.attempt_count,
+        nextAttemptAt: row.next_attempt_at,
+        claimedBy: codeOf(row.claimed_by_member_id),
+        isClaimedByMe: row.claimed_by_member_id === rows.membershipId,
+        claimedUntil: row.claimed_until,
+        archiveSha256: row.archive_sha256,
+        archiveBytes: row.archive_bytes,
+        groupSha256: row.group_sha256,
+        enrichmentId: row.enrichment_id,
+        candidateEnrichmentId: row.candidate_enrichment_id,
+        result: row.result,
+        reasonCode: row.reason_code,
+        recordingCount: row.recording_count,
+        unmatchedCount: row.unmatched_count,
+        parserVersion: row.parser_version,
+        decision: row.decision,
+        decidedBy: codeOf(row.decided_by_member_id),
+        completedAt: row.completed_at,
+        updatedAt: row.updated_at,
+        version: row.version,
+      }),
+    ),
+    approvals: parseRows(approvalRow, rows.approvals, 'enrichment_reference_approvals').map(
+      (row): EnrichmentReferenceApproval => ({
+        id: row.id,
+        exportImageSha256: row.export_image_sha256,
+        widthPx: row.image_width_px,
+        heightPx: row.image_height_px,
+        revision: row.revision,
+        referenceImageId: row.reference_image_id,
+        libraryImageSha256: row.library_image_sha256,
+        basis: row.basis,
+        decidedBy: codeOf(row.decided_by_member_id),
+        decidedAt: row.decided_at,
+      }),
+    ),
+  };
+}
+
 function mapPackages(packages: unknown, parts: unknown, codes: ReadonlyMap<string, string | null>): BookPackage[] {
   const partsOf = new Map<string, BookPackagePart[]>();
   for (const row of parseRows(packagePartRow, parts, 'book_package_parts')) {
@@ -205,6 +332,11 @@ export function mapResearchFileRows(rows: {
   /** `null` – מיגרציה 0019 לא הורצה. */
   packages: unknown;
   parts: unknown;
+  /** `null` – מיגרציה 0022 לא הורצה. */
+  batches: unknown;
+  items: unknown;
+  approvals: unknown;
+  membershipId: string;
 }): ResearchFileSnapshot {
   const [switches] = parseRows(switchRow, [rows.switches], 'studies');
   const codes = new Map(
@@ -284,5 +416,6 @@ export function mapResearchFileRows(rows: {
             }),
           ),
     packages: rows.packages === null || rows.parts === null ? null : mapPackages(rows.packages, rows.parts, codes),
+    collection: rows.batches === null || rows.items === null || rows.approvals === null ? null : mapCollection(rows, codes),
   };
 }

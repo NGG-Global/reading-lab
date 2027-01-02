@@ -556,3 +556,22 @@ On 28 December 2026 the project owner reported that the application found no sce
 file name rule accepted whole numbers only, while a published export has decimal times
 ([`phase-10b2-remote-playback.md`](phase-10b2-remote-playback.md), "Scene video format"); the rule was
 corrected. The correction has not been confirmed on a live recording.
+
+## 11. Centralised enrichment collection (Phase 22A)
+
+Checked on 2 January 2027, without a token. **No address was called with credentials.** The specification still has
+version 2.0 and 47 paths; its SHA-256 is `1d49d30d9114c8503ced7f8281f612a40377270aba13043e6d657a719bd39f30`, which differs
+from the copy of 23 December 2026. Its only enrichment paths are `…/enrichments/{eid}/aois:export` (POST) and
+`…/enrichments/{eid}/aois:stats` (GET, POST). It documents no enrichment list, no export, no enrichment object and no
+processing states.
+
+| Capability | Support | Used by 22A |
+| ---------- | ------- | ----------- |
+| `GET …/projects/{pid}/enrichments/` | Official example code only; the examples read `id` and `name` | Yes, behind the experimental switch. Type, status and dates are passed on when present and otherwise shown as unavailable. |
+| `GET …/projects/{pid}/enrichments/{eid}/export` | Official example code only | Yes, behind the same switch, and only for an enrichment the verified project lists |
+| `aois:stats`, `aois:export` | Specification | No |
+| Recordings or reference image of an enrichment without its export | Not found | Read from the export |
+| Creating, running, changing or deleting an enrichment | Unsupported, and forbidden by the project rules | No |
+
+The example notebooks were not read again in this phase; their description is the one in section 8. Edge Function limits
+(256 MB, 2 seconds of CPU, 150 seconds of wall clock on the Free plan) were read again and are unchanged.

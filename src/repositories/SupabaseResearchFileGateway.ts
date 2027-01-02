@@ -2,7 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   BookPackage,
   BookPackagePart,
+  EnrichmentBatch,
+  EnrichmentBatchItem,
+  EnrichmentItemPatch,
   NewBookPackage,
+  NewEnrichmentBatch,
+  NewEnrichmentReferenceApproval,
   NewResearchAcquisition,
   NewResearchEnrichment,
   NewResearchFile,
@@ -115,7 +120,7 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
         .maybeSingle();
       if (switches.error) throw new ResearchFileError(classifyRegistryError(switches.error, switches.status));
       if (switches.data === null) throw new ResearchFileError('forbidden');
-      const [members, files, recordings, enrichments, acquisitions, packages, parts] = await Promise.all([
+      const [members, files, recordings, enrichments, acquisitions, packages, parts, batches, items, approvals] = await Promise.all([
         table('study_members', COLUMNS.studyMembers),
         table('research_files', RESEARCH_FILE_COLUMNS.files),
         table('research_file_recordings', RESEARCH_FILE_COLUMNS.recordings),
@@ -125,8 +130,25 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
         // שתי הטבלאות נוספו במיגרציה 0019. בלעדיהן התמונות נשמרות כרגיל.
         table('book_packages', RESEARCH_FILE_COLUMNS.packages).catch(nullWhenNotReady),
         table('book_package_parts', RESEARCH_FILE_COLUMNS.packageParts).catch(nullWhenNotReady),
+        // שלוש הטבלאות נוספו במיגרציה 0022. בלעדיהן אין איסוף באצווה, והייבוא הידני פועל.
+        table('enrichment_batches', RESEARCH_FILE_COLUMNS.batches).catch(nullWhenNotReady),
+        table('enrichment_batch_items', RESEARCH_FILE_COLUMNS.batchItems).catch(nullWhenNotReady),
+        table('enrichment_reference_approvals', RESEARCH_FILE_COLUMNS.approvals).catch(nullWhenNotReady),
       ]);
-      return mapResearchFileRows({ switches: switches.data, members, files, recordings, enrichments, acquisitions, packages, parts });
+      return mapResearchFileRows({
+        switches: switches.data,
+        members,
+        files,
+        recordings,
+        enrichments,
+        acquisitions,
+        packages,
+        parts,
+        batches,
+        items,
+        approvals,
+        membershipId: this.scope.membershipId,
+      });
     } catch (error) {
       if (error instanceof AccessError) {
         throw new ResearchFileError(error.code === 'session_expired' ? 'session_expired' : error.code === 'network' ? 'network' : 'failed');
@@ -265,6 +287,65 @@ export class SupabaseResearchFileGateway implements ResearchFileGateway {
       values: {
         file_sha256s: [...(patch.fileSha256s ?? enrichment.fileSha256s)],
         archived: patch.archived ?? enrichment.archivedAt !== null,
+      },
+    });
+  }
+
+  async createBatch({ enrichmentIds, discoveredCount }: NewEnrichmentBatch): Promise<string> {
+    const id = this.newId();
+    await this.write({
+      entity: 'enrichment_batch',
+      kind: 'create',
+      id,
+      values: {
+        discovered_count: discoveredCount,
+        started_by_member_id: this.scope.membershipId,
+        items: enrichmentIds.map((enrichmentId) => ({ id: this.newId(), pupil_enrichment_id: enrichmentId })),
+      },
+    });
+    return id;
+  }
+
+  async cancelBatch(batch: EnrichmentBatch): Promise<void> {
+    await this.write({ entity: 'enrichment_batch', kind: 'update', id: batch.id, version: batch.version, values: { cancelled: true } });
+  }
+
+  async updateBatchItem(item: Pick<EnrichmentBatchItem, 'id' | 'version'>, patch: EnrichmentItemPatch): Promise<void> {
+    await this.write({
+      entity: 'enrichment_batch_item',
+      kind: 'update',
+      id: item.id,
+      version: item.version,
+      values: {
+        item_status: patch.status,
+        retry_after_seconds: patch.retryAfterSeconds ?? null,
+        archive_sha256: patch.archiveSha256 ?? null,
+        archive_bytes: patch.archiveBytes ?? null,
+        group_sha256: patch.groupSha256 ?? null,
+        enrichment_id: patch.enrichmentId ?? null,
+        candidate_enrichment_id: patch.candidateEnrichmentId ?? null,
+        result: patch.result ?? null,
+        reason_code: patch.reasonCode ?? null,
+        recording_count: patch.recordingCount ?? null,
+        unmatched_count: patch.unmatchedCount ?? null,
+        parser_version: patch.parserVersion ?? null,
+        decision: patch.decision ?? null,
+      },
+    });
+  }
+
+  async approveReference(input: NewEnrichmentReferenceApproval): Promise<void> {
+    await this.write({
+      entity: 'enrichment_reference_approval',
+      kind: 'create',
+      id: this.newId(),
+      values: {
+        export_image_sha256: input.exportImageSha256,
+        image_width_px: input.widthPx,
+        image_height_px: input.heightPx,
+        revision: input.revision,
+        reference_image_id: input.referenceImageId,
+        decided_by_member_id: this.scope.membershipId,
       },
     });
   }

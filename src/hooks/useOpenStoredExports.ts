@@ -1,10 +1,13 @@
 import { useCallback, useState } from 'react';
 import type { ResearchEnrichment, ResearchFileFailure } from '../models';
 import { toResearchFileFailure } from '../repositories';
+import { confirmationFromApproval } from '../services/enrichmentReferences';
 import type { PupilExportGroup } from '../services/pupilExport';
 import { openStoredEnrichment, type OpenStoredResult } from '../services/pupilStorage';
 import { useGazeImport } from './useGazeImport';
 import { useResearchFiles } from './useResearchFiles';
+import { useStudyData } from './useStudyData';
+import { useCanEdit } from './useWorkspace';
 
 export interface OpenedExport {
   groupSha256: string;
@@ -34,7 +37,9 @@ export function countFixationRows(groups: readonly PupilExportGroup[]): number {
 /** פותח ייצואים שמורים מהמאגר לעבודה, באותו מסלול של קבצים שנבחרו במכשיר. */
 export function useOpenStoredExports() {
   const { snapshot, download } = useResearchFiles();
-  const { pupilGroups, addPupilGroups } = useGazeImport();
+  const { pupilGroups, addPupilGroups, runRecords, referenceConfirmations, confirmReference } = useGazeImport();
+  const { dataset } = useStudyData();
+  const canEdit = useCanEdit();
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<readonly OpenedExport[]>([]);
 
@@ -71,6 +76,15 @@ export function useOpenStoredExports() {
           }
           const [outcome] = addPupilGroups([result.group]);
           if (outcome?.status === 'added') rows += added;
+          // תמונה שאושרה בעבר לפי תוכנה: אותו שיוך מוחל, אלא אם כבר הוחלט עליו בריצה. המקטעים אינם מאושרים.
+          const imageSha = result.group.referenceImage?.sha256;
+          const isDecided =
+            referenceConfirmations[result.group.id] !== undefined ||
+            (runRecords?.confirmations.some((entry) => entry.groupSha256 === result.group.id) ?? false);
+          if (canEdit && dataset !== null && imageSha !== undefined && !isDecided) {
+            const confirmation = confirmationFromApproval(dataset, snapshot.collection, imageSha);
+            if (confirmation !== null) confirmReference(result.group.id, confirmation);
+          }
           results.push({ ...base, status: outcome?.status ?? 'failed', missingFiles: result.missingFiles });
         } catch (error) {
           results.push(
@@ -84,7 +98,7 @@ export function useOpenStoredExports() {
       setBusy(false);
       return results;
     },
-    [snapshot, download, pupilGroups, addPupilGroups],
+    [snapshot, download, pupilGroups, addPupilGroups, runRecords, referenceConfirmations, confirmReference, dataset, canEdit],
   );
   return { open, busy, opened };
 }

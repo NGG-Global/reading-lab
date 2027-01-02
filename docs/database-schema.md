@@ -136,7 +136,7 @@ after the preflight query. A project that ran 0001–0007 needs 0008, 0009 and
 only 0010, after its preflight query. A project that ran 0001–0010 needs 0011
 and 0012; one that ran 0001–0011 needs 0012 and 0013; one that ran 0001–0012
 needs 0013 to 0015; one that ran 0001–0013 needs 0014 and 0015, and one that ran
-0001–0014 needs 0015; in every case 0016 to 0021 follow, in order.
+0001–0014 needs 0015; in every case 0016 to 0022 follow, in order.
 
 ## Entity-relationship diagram
 
@@ -427,6 +427,14 @@ active member, written by administrators only, never updated or deleted. `refere
 identity and of its evidence, resolution, reason code, member and time, with optional references to the condition,
 recording and run. No measurement and no free text. Readable by every active member, written by administrators and
 researchers, never updated or deleted.
+
+### 37–39. Enrichment collection (migration 0022)
+
+`enrichment_batches` (who started a collection, when, how many enrichments were listed, cancellation),
+`enrichment_batch_items` (one enrichment in one batch: status, lease, attempts, archive and export hashes, parser
+version, result or reason code, decision) and `enrichment_reference_approvals` (append-only: which library image an
+export image with exactly this SHA-256 shows). Readable and writable by administrators and researchers only. They hold
+no enrichment name, file name, participant code or measurement.
 
 ## Cross-study integrity
 
@@ -1119,6 +1127,18 @@ object is checked when a copy is confirmed. Tests from 2200. Design: `scene-vide
 - The database does **not** check that an export has no open conflict: the block is in the interface.
 - No existing row, policy or switch changes. No preflight query. Tests 2500–2554.
 - **Deployment:** not reported as run (`phase-21b-deployment.md`). A frontend of 21B loads the study without it.
+
+## Enrichment collection (migration 0022)
+
+- **Item guard:** an item is claimed for ten minutes; another member is refused (`RLC01`) until the lease ends. Allowed
+  transitions: queued → running or cancelled; running → any; failed → queued; needs review → queued or cancelled;
+  imported and cancelled are final. An enrichment is open in one batch at a time. `imported` requires an active
+  stored export of the study with the same content hash. Attempts, member and times are set by the database.
+- **Batch guard:** only cancellation changes a batch; it closes the open items and cannot be undone.
+- **Approval guard:** the export image must be stored in the study with the same dimensions; the revision follows the
+  last one, otherwise `23505`; the basis (`content` or `visual`) is computed by the database.
+- No existing row, policy or switch changes. No preflight query. Tests 2600–2657.
+- **Deployment:** not reported as run (`phase-22a-deployment.md`). A frontend of 22A loads the study without it.
 
 ## Mapping to the TypeScript model
 

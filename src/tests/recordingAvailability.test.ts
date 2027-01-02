@@ -20,6 +20,7 @@ const EMPTY: ResearchFileSnapshot = {
   enrichments: [],
   acquisitions: [],
   packages: [],
+    collection: null,
 };
 
 let serial = 0;

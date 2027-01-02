@@ -7,6 +7,7 @@ import type {
   StudyDataset,
 } from '../models';
 import { excludeArchived } from './archive';
+import { approvedReferenceOf } from './enrichmentReferences';
 import type { FileBook } from './fileCenter';
 import { findReferenceMatches, listAllReferenceChoices, type GazeReferenceChoice } from './gazeImport';
 import { findIntactApprovedSet } from './localMeasurement';
@@ -115,7 +116,8 @@ export function lastImportOf(snapshot: ResearchFileSnapshot | null, enrichmentId
 /* ---------- אחרי השמירה ---------- */
 
 export type FollowUpReference =
-  | { status: 'exact' | 'confirmed'; choice: GazeReferenceChoice }
+  /** `approved` – אושר פעם אחת לתמונה זהה בתוכנה, ומשמש כל ייצוא שנושא אותה (שלב 22A). */
+  | { status: 'exact' | 'confirmed' | 'approved'; choice: GazeReferenceChoice }
   | { status: 'several' | 'none' | 'no_image' };
 
 export interface EnrichmentFollowUp {
@@ -125,7 +127,7 @@ export interface EnrichmentFollowUp {
   approvedAoi: AoiSet | null;
 }
 
-/** מה כבר ידוע על ייצוא שמור לקראת מדידה. שיוך שאושר בריצה קודם להתאמה לפי תוכן. */
+/** מה כבר ידוע על ייצוא שמור לקראת מדידה. שיוך שאושר בריצה קודם לאישור התמונה, ושניהם להתאמה לפי תוכן. */
 export function followUpOf(dataset: StudyDataset, snapshot: ResearchFileSnapshot, enrichment: ResearchEnrichment): EnrichmentFollowUp {
   const { files } = filesOfEnrichment(snapshot.files, enrichment);
   const image = files.find((file) => file.kind === 'export_reference_image');
@@ -136,11 +138,12 @@ export function followUpOf(dataset: StudyDataset, snapshot: ResearchFileSnapshot
       .flatMap((entry) => (entry.referenceImageId === null ? [] : [entry.referenceImageId])),
   );
   const manual = listAllReferenceChoices(dataset).filter((choice) => confirmed.has(choice.imageId));
-  const matches = manual.length > 0 ? manual : image === undefined ? [] : findReferenceMatches(dataset, image.sha256);
+  const approved = image === undefined ? null : approvedReferenceOf(dataset, snapshot.collection, image.sha256);
+  const matches = manual.length > 0 ? manual : approved !== null ? [approved.choice] : image === undefined ? [] : findReferenceMatches(dataset, image.sha256);
   const [choice] = matches;
   const reference: FollowUpReference =
     matches.length === 1 && choice !== undefined
-      ? { status: manual.length > 0 ? 'confirmed' : 'exact', choice }
+      ? { status: manual.length > 0 ? 'confirmed' : approved !== null ? 'approved' : 'exact', choice }
       : { status: matches.length > 1 ? 'several' : image === undefined ? 'no_image' : 'none' };
   const libraryImage = 'choice' in reference ? dataset.referenceImages.find((entry) => entry.id === reference.choice.imageId) : undefined;
   return {

@@ -132,7 +132,7 @@ export function buildEnrichmentInventory(input: EnrichmentInventoryInput): Enric
           : null;
     const confirmedId =
       report?.confirmedChoice?.imageId ??
-      (storedChoice?.status === 'confirmed' ? storedChoice.choice.imageId : null) ??
+      (storedChoice?.status === 'confirmed' || storedChoice?.status === 'approved' ? storedChoice.choice.imageId : null) ??
       own.find((section) => section.isReferenceConfirmed)?.imageId ??
       null;
     // השיוך שאושר הוא המקום של הייצוא. תוכן זהה מחזק אותו רק כשמדובר באותה תמונה.

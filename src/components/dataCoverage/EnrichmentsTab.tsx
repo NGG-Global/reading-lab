@@ -174,6 +174,13 @@ export function EnrichmentsTab({ state }: { state: CoverageState }) {
           </>
         )}
       </Card>
+      <p className="text-sm text-ink-2">
+        איסוף מרוכז, החלטות ואישור תמונות ייחוס נמצאים בעמוד{' '}
+        <Link to="/enrichments" className="text-accent-ink underline underline-offset-2">
+          ניהול העשרות
+        </Link>
+        .
+      </p>
       {snapshot !== null ? <EnrichmentImportCard dataset={dataset} snapshot={snapshot} nameHint={nameHint} /> : null}
       {canEdit ? (
         <p className="text-sm text-ink-2">

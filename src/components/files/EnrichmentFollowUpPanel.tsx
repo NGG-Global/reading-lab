@@ -11,7 +11,7 @@ import { LtrText } from '../ui/LtrText';
 import { fileBookTitle } from './fileText';
 import { OpenedExports } from './OpenedExports';
 
-const REFERENCE_TEXT: Record<Exclude<FollowUpReference['status'], 'exact' | 'confirmed'>, string> = {
+const REFERENCE_TEXT: Record<Exclude<FollowUpReference['status'], 'exact' | 'confirmed' | 'approved'>, string> = {
   several: 'כמה תמונות בספרייה זהות בתוכנן. הבחירה נעשית בעמוד הניתוח.',
   none: 'אין בספרייה תמונה זהה בתוכנה. ייתכן ש-Pupil Cloud קודד אותה מחדש; השיוך נבחר ידנית בעמוד הניתוח.',
   no_image: 'בייצוא השמור אין תמונת ייחוס, ולכן אי אפשר לאמת את הקואורדינטות שלו.',
@@ -65,7 +65,7 @@ export function EnrichmentFollowUpPanel({
         <dt className="text-ink-2">תמונת הייחוס</dt>
         <dd className="text-ink">
           {'choice' in reference
-            ? `${referenceChoiceLabel(reference.choice)} – ${reference.status === 'exact' ? 'תוכן זהה; השיוך ממתין לאישור' : 'השיוך אושר בריצה'}`
+            ? `${referenceChoiceLabel(reference.choice)} – ${reference.status === 'exact' ? 'תוכן זהה; השיוך ממתין לאישור' : reference.status === 'approved' ? 'השיוך אושר לתמונה זו, ומשמש כל ייצוא שנושא אותה' : 'השיוך אושר בריצה'}`
             : REFERENCE_TEXT[reference.status]}
         </dd>
         <dt className="text-ink-2">אזורי עניין מאושרים</dt>

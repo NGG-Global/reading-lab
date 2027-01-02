@@ -772,7 +772,7 @@ the pilot**; the local acceptance guide is `docs/acceptance-phase13b.md`.
   added. Hidden and system entries (`.DS_Store`, `__MACOSX`) are skipped.
   `gaze.csv`, raw recording files, `info.json` and media are listed as "not
   used" and never opened. Limits (provisional): 32 MiB and 200,000 rows per
-  CSV, 50 MiB per reference image, 1,000 entries per selection, 40 folders.
+  CSV, 50 MiB per reference image, 1,000 entries per selection, 120 folders.
 - **Recognition.** A file is recognised only when every documented column of
   one documented structure is present (headers compared without a byte order
   mark, with Unicode white space and zero-width characters folded and letter
@@ -1402,6 +1402,18 @@ Both are append-only; the highest revision applies. Both lists are `null` when m
 version 12 carries them; an older file is read without them. Visits, findings and blocked files are derived and never
 stored: `phase-21b-data-integrity.md`.
 
+### Centralised enrichment collection (Phase 22A)
+
+`EnrichmentBatch`, `EnrichmentBatchItem` and `EnrichmentReferenceApproval` (`models/enrichmentCollection.ts`) belong to
+the file registry, not to `StudyDataset` or the backup; `ResearchFileSnapshot.collection` is `null` when migration 0022
+has not run. An item records which Pupil Cloud enrichment was read, the SHA-256 and size of the archive, the content
+hash of the export, the parser version, the number of recordings and either a result (`imported`, `already_imported`,
+`revision`) or a reason code. It never holds a name.
+
+An approval binds the SHA-256 of an export's reference image to one library image revision. It applies to every export
+with exactly that image, confirms no coordinates and approves no section. The highest revision applies; a withdrawal is
+a new revision. Rules, states and limits: `phase-22a-enrichment-collection.md`.
+
 ## Editing, archiving and undo
 
 Phase 4 lets the team edit records in memory. The rules follow from the model:
@@ -1956,6 +1968,10 @@ These points were decided provisionally and should be confirmed:
     it is counted and reported); who may decide that a visit was fully measured, and from what evidence; whether an
     excluded visit should remove part of a measurement (today nothing is split); which findings stop an export; the
     reason codes; and whether the database should enforce the block (`phase-21b-data-integrity.md`).
+50. **Enrichment collection (Phase 22A).** Whether Pupil Labs permits the list and export addresses; the processing
+    states Pupil Cloud really reports; when to collect, since every change of an enrichment needs its sections approved
+    again; who may approve a reference image that is not identical to the library, and whether a second person is needed;
+    how long replaced versions are kept; the ten-minute lease, two parallel downloads and three attempts (provisional).
 
 ## מילון נתונים
 

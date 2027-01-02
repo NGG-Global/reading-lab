@@ -34,7 +34,7 @@ export function categoryOfKind(kind: ResearchFileKind): ResearchFileCategory {
 }
 
 export function emptyResearchFileSnapshot(): ResearchFileSnapshot {
-  return { enabled: { stimuli: false, enrichments: false, eye_tracking: false }, files: [], enrichments: [], acquisitions: null, packages: null };
+  return { enabled: { stimuli: false, enrichments: false, eye_tracking: false }, files: [], enrichments: [], acquisitions: null, packages: null, collection: null };
 }
 
 /** הסוגים של ייצוא הקלטה שהמסד מקבל: לפני מיגרציה 0016 – קיבועים ומבט בלבד. */

@@ -10,9 +10,12 @@ import {
 } from '../hooks/researchFilesContext';
 import { useReportUnsaved } from '../hooks/useReportUnsaved';
 import { useCanEdit } from '../hooks/useWorkspace';
-import type { NewResearchAcquisition, NewResearchEnrichment, ResearchFile, ResearchFileFailure, ResearchFileSnapshot } from '../models';
+import type { NewResearchAcquisition, NewResearchEnrichment, ResearchEnrichment, ResearchFile, ResearchFileFailure, ResearchFileSnapshot } from '../models';
 import { ResearchFileError, toResearchFileFailure, type ResearchFileGateway } from '../repositories';
 import { downloadOriginalArchives, storeBookPackage } from '../services/bookPackageStore';
+import { storeReviewedExport } from '../services/exportStore';
+import type { ReviewedExport } from '../services/enrichmentImport';
+import type { StoreResult } from '../services/enrichmentCollector';
 import { downloadVerified, reconcileReservedFile, storeResearchFile } from '../services/researchFileStore';
 
 interface Batch {
@@ -262,6 +265,12 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
     [gateway],
   );
 
+  const storeExport = useCallback(
+    (review: ReviewedExport, replaces: ResearchEnrichment | null, signal?: AbortSignal): Promise<StoreResult> =>
+      enqueue(() => storeReviewedExport({ gateway, current: () => snapshotRef.current, refresh }, review, replaces, signal)),
+    [gateway, enqueue, refresh],
+  );
+
   const act = useCallback(
     async (action: () => Promise<void>): Promise<FileActionOutcome> => {
       try {
@@ -297,6 +306,12 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
       recordAcquisition,
       createEnrichment,
       addEnrichmentFiles,
+      current: () => snapshotRef.current,
+      storeExport,
+      createBatch: (input) => gateway.createBatch(input),
+      cancelBatch: (batch) => gateway.cancelBatch(batch),
+      updateBatchItem: (item, patch) => gateway.updateBatchItem(item, patch),
+      approveReference: (input) => act(() => gateway.approveReference(input)),
       archiveFile: (file, archived) => act(() => gateway.update(file, { archived })),
       archiveEnrichment: (enrichment, archived) => act(() => gateway.updateEnrichment(enrichment, { archived })),
       storeBook: async (request, options) => {
@@ -339,6 +354,7 @@ export function ResearchFilesProvider({ gateway, children }: { gateway: Research
       recordAcquisition,
       createEnrichment,
       addEnrichmentFiles,
+      storeExport,
       act,
     ],
   );

@@ -22,7 +22,7 @@ const PREFIX = 'coverage';
 const TABS: readonly { id: CoverageTab; label: string }[] = [
   { id: 'overview', label: 'סקירה כללית' },
   { id: 'matrix', label: 'מטריצת כיסוי' },
-  { id: 'enrichments', label: 'ניהול העשרות' },
+  { id: 'enrichments', label: 'ייצואים וחוסרים' },
   { id: 'readiness', label: 'מוכנות לניתוח' },
   { id: 'issues', label: 'בעיות לטיפול' },
 ];

@@ -38,18 +38,15 @@ function demoEnrichments(dataset: StudyDataset): (CloudEnrichment & { entries: P
     name: `העשרת הדגמה ${String(index + 1)}`,
     reportedType: 'reference-image-mapper',
     reportedStatus: 'success',
+    reportedCreatedAt: null,
+    reportedUpdatedAt: null,
     entries,
   }));
 }
 
 export function listDemoEnrichments(dataset: StudyDataset): Promise<CloudEnrichment[]> {
   return Promise.resolve(
-    demoEnrichments(dataset).map(({ enrichmentId, name, reportedType, reportedStatus }) => ({
-      enrichmentId,
-      name,
-      reportedType,
-      reportedStatus,
-    })),
+    demoEnrichments(dataset).map(({ entries: _entries, ...listed }) => listed),
   );
 }
 

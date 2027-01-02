@@ -456,3 +456,37 @@ describe('the upload request', () => {
     expect(signedOut.request).toBeNull();
   });
 });
+
+describe('the collection of enrichments (phase 22A)', () => {
+  const ITEM = { id: 'item-1', version: 3 };
+
+  it('sends a batch, an item and an approval through the one save function, without a name', async () => {
+    const { fake, gateway } = gatewayOver();
+    await gateway.createBatch({ enrichmentIds: ['00000000-0000-4000-8000-0000000000e1'], discoveredCount: 4 });
+    await gateway.updateBatchItem(ITEM, { status: 'running' });
+    await gateway.approveReference({ exportImageSha256: 'd'.repeat(64), widthPx: 64, heightPx: 40, revision: 1, referenceImageId: 'image-1' });
+    expect(fake.rpcCalls.map((call) => call.name)).toEqual(['save_study_changes', 'save_study_changes', 'save_study_changes']);
+    const sent = JSON.stringify(fake.rpcCalls);
+    expect(sent).toContain('"discovered_count":4');
+    expect(sent).toContain('"item_status":"running"');
+    expect(sent).toContain('"decided_by_member_id":"member-1"');
+    expect(sent).not.toMatch(/"name":"(?!save_study_changes)/);
+  });
+
+  it('loads a study whose database does not have the tables yet, and reports it', async () => {
+    const tables = tableResponder(TABLES);
+    const { gateway } = gatewayOver((call) => (call.table.startsWith('enrichment_') ? failure(404, 'PGRST205') : tables(call)));
+    const snapshot = await gateway.load();
+    expect(snapshot.collection).toBeNull();
+    expect(snapshot.enrichments).toHaveLength(1);
+  });
+
+  it('reads the records of its own study only', async () => {
+    const batch = { id: 'batch-1', study_id: 'study-a', discovered_count: 2, item_count: 1, started_by_member_id: 'member-1', started_at: '2026-12-28T08:00:00Z', cancelled_by_member_id: null, cancelled_at: null, version: 1 };
+    const { gateway } = gatewayOver(
+      tableResponder({ ...TABLES, enrichment_batches: [batch, { ...batch, id: 'batch-2', study_id: 'study-b' }], enrichment_batch_items: [], enrichment_reference_approvals: [] }),
+    );
+    const snapshot = await gateway.load();
+    expect(snapshot.collection?.batches.map((entry) => entry.id)).toEqual(['batch-1']);
+  });
+});

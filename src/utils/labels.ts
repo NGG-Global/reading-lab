@@ -820,6 +820,7 @@ export const PUPIL_SERVICE_REASON_MESSAGES: Record<PupilServiceReason, string> =
   storage_not_ready: 'מאגר הקבצים טרם הוגדר במסד (מיגרציה 0015).',
   experimental_disabled:
     'הגישה הניסיונית להעשרות כבויה בשרת. הכתובות אינן במפרט הרשמי של Pupil Cloud, ולכן רק מנהל/ת יכול/ה להפעיל אותה. אפשר לייבא ייצוא שהורד ידנית.',
+  enrichment_not_in_project: 'ההעשרה אינה ברשימת ההעשרות של פרויקט המחקר, ולכן לא נמשכה.',
   export_not_ready: 'Pupil Cloud עדיין אינו מוכן לייצא את ההקלטה. אפשר לנסות שוב מאוחר יותר.',
   address_not_found: 'Pupil Cloud לא מצא את הייצוא: המזהה שגוי, או שהכתובת אינה נתמכת. אין ללמוד מכך שהנתונים חסרים.',
   access_denied: 'לאסימון שבשרת אין הרשאה לייצוא זה ב-Pupil Cloud.',

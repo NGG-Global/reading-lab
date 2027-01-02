@@ -188,6 +188,7 @@ export function acquisitionRecordOf(
 }
 
 const RECORDING_ONLY = new Set<PupilServiceReason>([
+  'enrichment_not_in_project',
   'recording_not_in_project',
   'recording_not_in_study',
   'recording_unavailable',

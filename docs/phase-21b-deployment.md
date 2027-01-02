@@ -48,7 +48,7 @@ from (values
 | true | false | true | false | false | 2 | true |
 
 לאחר מכן מריצים את `supabase/tests/rls-tests.sql` לפי [`supabase-setup.md`](supabase-setup.md), סעיף 8.
-הצפוי: 835 בדיקות, כולן `PASS`, כולל הקבוצה של 0021 (2500–2554).
+הצפוי: 835 בדיקות, כולן `PASS` (899 בקובץ הנוכחי, שמניח גם את 0022), כולל הקבוצה של 0021 (2500–2554).
 
 ## ג. פרסום
 

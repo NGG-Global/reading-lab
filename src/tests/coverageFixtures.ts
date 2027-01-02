@@ -201,6 +201,7 @@ export function snapshotOf(files: readonly ResearchFile[] = [], enrichments: rea
     enrichments: [...enrichments],
     acquisitions: [],
     packages: [],
+    collection: null,
   };
 }
 
